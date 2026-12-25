@@ -91,12 +91,17 @@ func TestMapFaults(t *testing.T) {
 		{"correct", fn + "remove", func(*mir.Func) {}, ""},
 		{"entries used after growing", fn + "__resize", without(setsField(1)), "null pointer"},
 		{"index used after it is freed", fn + "__resize", func(f *mir.Func) {
+			var size *mir.Operand // of the index, which is made before it is cleared
 			each(f, func(s mir.Stmt) []mir.Stmt {
+				if o, ok := op(s); ok && o == hir.MemAlloc && size == nil {
+					size = &s.(*mir.Assign).X.(*mir.Intrinsic).Args[0]
+				}
 				if o, ok := op(s); ok && o == hir.MemZero {
 					// free(m.table) right after it is made
 					a := *s.(*mir.Assign)
 					in := *a.X.(*mir.Intrinsic)
 					in.Op = hir.MemFree
+					in.Args = []mir.Operand{in.Args[0], *size}
 					a.X = &in
 					return []mir.Stmt{s, &a}
 				}

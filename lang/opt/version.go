@@ -881,9 +881,22 @@ func mentioned(b *mir.Block, f func(mir.LocalID)) {
 type renamer struct {
 	local func(mir.LocalID) mir.LocalID
 	row   func(mir.Place) (mir.Place, int)
+	// behind, if set, has for a borrow the place it is of: what the borrow points
+	// to is named by that place instead.
+	behind map[mir.LocalID]mir.Place
 }
 
 func (ren renamer) place(p mir.Place) mir.Place {
+	if q, ok := ren.behind[p.Local]; ok {
+		proj := slices.Clone(q.Proj)
+		for _, j := range p.Proj[1:] { // the first is the borrow's deref
+			if j.Kind == mir.ProjIndex {
+				j.Idx = ren.operand(j.Idx)
+			}
+			proj = append(proj, j)
+		}
+		return mir.Place{Local: q.Local, Proj: proj}
+	}
 	from := 0
 	if ren.row != nil {
 		p, from = ren.row(p)

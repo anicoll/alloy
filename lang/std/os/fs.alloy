@@ -229,7 +229,9 @@ func __temp(dir string, pattern string, is_dir bool) Result[(int, string)] {
 			after = i + 1
 		}
 	}
-	where += "/"
+	if where[len(where) - 1] != '/' {  // macOS's TMPDIR ends in one
+		where += "/"
+	}
 	where += pattern[:at]
 	suffix := pattern[after:].clone()
 	var buf [512]uint64
@@ -342,7 +344,8 @@ func Walk(root string, visit func(string, FileInfo) WalkAction) Result[void] {
 
 // ---- signals ----
 
-// A Signal is received from a channel made by os/signal.
+// A Signal is received from a channel made by os/signal. Its number is Linux's
+// on every system.
 type Signal int
 
 const Interrupt Signal = 2 // the same as SIGINT

@@ -34,7 +34,7 @@ func (g countedGen) list() string {
 
 func (g countedGen) stmt(i string) string {
 	x := func() string { return g.list() + "[" + g.index(i) + "]" }
-	switch g.r.Intn(18) {
+	switch g.r.Intn(26) {
 	case 0, 1, 2, 3:
 		return "acc = acc*3 + " + x()
 	case 4, 5, 6:
@@ -57,6 +57,20 @@ func (g countedGen) stmt(i string) string {
 		return "acc += len(xs[" + g.of("k", i, "0") + ":" + g.of("m", i, i+"+k", "hi") + "])"
 	case 15:
 		return "acc += twice(" + x() + ")"
+	case 17, 18: // small functions, which opt/inline.go copies into the loop
+		return "acc = acc*3 + " + g.of("at("+strings.Replace(g.list(), "arr", "arr[:]", 1)+", ", "g.at(k, ", "g.at(m, ", "g.cell(", "g.cell(", "at(row(c, "+g.of("m", "k", "m+1")+"), ") + g.index(i) + ")"
+	case 19:
+		return "acc += slot(" + i + ", " + g.of("k", "m", "s") + ") + xs[slot(" + g.index(i) + ", " + g.of("k", "0", "-1") + ")]"
+	case 20:
+		return "swap(" + g.of("xs", "ys", "c[m]", "c[k]", "g.cells") + ", " + g.index(i) + ", " + g.of(i, "k", "m", "0") + ")"
+	case 21:
+		return "g.put(" + g.index(i) + ", " + g.of("acc", i, x()) + ")"
+	case 22:
+		return "acc += g.turn(" + g.index(i) + ")"
+	case 23:
+		return "acc ^= take(" + g.of("k", "m", "s", "acc", "h[0]", "g.w") + ", " + g.of(i, "s", "1") + ")"
+	case 24:
+		return "if Some(v) := maybe(" + g.of("xs", "ys", "c[m]") + ", " + g.index(i) + ") {\nacc += v\n}"
 	case 16:
 		return "for j := 0; j < " + g.of("m", "hi", "len(ys)", i) + "; j++ {\nacc += " + g.list() + "[" + g.index("j") + "] ^ j\n}"
 	}
@@ -116,6 +130,51 @@ func clip(xs mut []int) {
 }
 
 func twice(x int) int { return 2 * x }
+
+func at(xs []int, i int) int { return xs[i] }
+
+func row(c [][]int, i int) &[]int { return c[i] }
+
+func slot(i int, k int) int { return i + k }
+
+func maybe(xs []int, i int) Option[int] {
+	if i < 0 || i >= len(xs) {
+		return None
+	}
+	return Some(xs[i])
+}
+
+func swap(xs mut []int, i int, j int) {
+	t := xs[i]
+	xs[i] = xs[j]
+	xs[j] = t
+}
+
+func take(n mut int, by int) int {
+	old := n
+	n += by & 1
+	return old
+}
+
+func (g Grid) at(x int, y int) int { return g.cells[y*g.w+x] }
+
+func (g Grid) cell(i int) int {
+	if i < 0 {
+		return -1
+	}
+	if i >= len(g.cells) {
+		return -2
+	}
+	return g.cells[i]
+}
+
+func (g mut Grid) put(i int, v int) { g.cells[i] = v }
+
+func (g mut Grid) turn(i int) int {
+	g.w = g.w ^ 1
+	g.cells[i]++
+	return g.w + g.cells[i]
+}
 
 func table(n int, a int) []int {
 	t := make([]int, n)

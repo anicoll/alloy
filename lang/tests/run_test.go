@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -100,6 +101,13 @@ func command(dir, stdin string, limit time.Duration, name string, args ...string
 	return out.String(), errOut.String(), code
 }
 
+// needs skips a program that uses a device this system doesn't have.
+func needs(t *testing.T, text []byte) {
+	if runtime.GOOS == "darwin" && bytes.Contains(text, []byte("/dev/full")) {
+		t.Skip("macOS has no /dev/full")
+	}
+}
+
 func runCase(t *testing.T, alloyc, src string) {
 	t.Run(filepath.Base(base(src)), func(t *testing.T) {
 		t.Parallel()
@@ -117,6 +125,7 @@ func runCase(t *testing.T, alloyc, src string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		needs(t, text)
 		memcheck := os.Getenv("ALLOY_MEMCHECK") == "valgrind" && !usesTasks.Match(text)
 		if memcheck {
 			args = append(args, "-cpu", "baseline", "-g")

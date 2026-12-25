@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +37,9 @@ func main() {
 // A panic prints the Alloy functions it happened in, with their lines, at every
 // optimisation level; and a debugger sees lines and values.
 func TestTraceAndDebugger(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("stack traces are there on Linux only")
+	}
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang is not installed")
 	}

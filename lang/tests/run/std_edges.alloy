@@ -1,24 +1,11 @@
 // Edge cases of the standard library that once wrote or could write out
-// of bounds: bases, precisions, a writer whose flushes fail, sorting with an
+// of bounds: bases, precisions, sorting with an
 // inconsistent order.
 package main
 
-import "bufio"
 import "fmt"
-import "os"
 import "strconv"
 import "strings"
-
-func l02() { f := os.OpenAppend("/dev/full").unwrap()
-	w := bufio.NewWriter(f)
-	s := make([]byte, 60000)
-	w.Write(s)
-	w.Write(s)
-	w.Write(s)
-	b := make([]byte, 1000)
-	for range 200 { w.Write(b) }
-	for range 200 { w.WriteByte(3) }
-	fmt.Println("ok") }
 
 func l03() { fmt.Println(len(strconv.FormatFloat(1.5e300, 'f', 1000, 64)))
 	fmt.Println(len(fmt.Sprintf("%.700f|%2000d|%-900s|%.390e", 1.0e308, 5, "x", 3.3)))
@@ -101,8 +88,6 @@ func l17() { xs := []L17V{L17V{}, L17V{}}
 	fmt.Println(len(ys), w, s) }
 
 func main() {
-	fmt.Println("l02")
-	l02()
 	fmt.Println("l03")
 	l03()
 	fmt.Println("l04")

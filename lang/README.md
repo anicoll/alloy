@@ -9,9 +9,18 @@ An early draft. It can build real command-line programs, but it is new: expect
 compiler bugs, missing library functions and changes to the language. What may
 change, how a change is announced, and how to update code is in
 [docs/STABILITY.md](docs/STABILITY.md); releases are listed in
-[CHANGELOG.md](CHANGELOG.md). It has been developed and tested on Linux (amd64);
-macOS is untested.
-It is separate from the `alloy` tool in the rest of this repository.
+[CHANGELOG.md](CHANGELOG.md).
+
+| System | State |
+| --- | --- |
+| Linux amd64 | Developed and measured here; everything is tested. |
+| Linux arm64 | The programs, library and runtime tests run in CI. |
+| macOS arm64 | As Linux arm64, with Apple's clang. |
+| macOS amd64 | Written, but nothing has run it. |
+
+On macOS a panic prints its message and line but no stack trace, and the
+scheduler sleeps and wakes through pthreads, which is slower than Linux's futex.
+`--sanitize=thread` is tested there; `--sanitize=address` and `--pgo` are not.
 
 ## Install
 
@@ -32,7 +41,8 @@ sudo apt-get install clang-18 lld-18
 export PATH=/usr/lib/llvm-18/bin:$PATH
 ```
 
-With `ld.lld` on the `PATH` programs are also optimised at link time.
+With `ld.lld` on the `PATH` programs are also optimised at link time. On macOS the
+clang of Xcode 16.3 or later is new enough (`xcode-select --install`).
 
 Or build it with Go 1.27 or later:
 
@@ -50,7 +60,9 @@ go install ./cmd/alloyc
 ```
 
 `alloyc version` names the release, or the exact commit, however it was
-installed. `ALLOYC_CC` names another C compiler, such as `clang-18`.
+installed. `ALLOYC_CC` names another C compiler, such as `clang-18`. It may be a
+script that runs clang with a `--target` and a sysroot: `alloyc` then builds for
+that system.
 
 ## Quick start
 

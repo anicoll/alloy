@@ -31,8 +31,13 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   index of every round is in range; if so the copy runs, otherwise the loop as
   written, which panics where it must. The bounds, offsets, factors and lengths must not
   change in the loop, the counter only by a constant at the end of a round. An index looked
-  up in a list (`x[cols[i]]`) keeps its check, and so do checks inside functions the
-  loop calls, such as `img.at(x, y)`: those are inlined only later, by LLVM.
+  up in a list (`x[cols[i]]`) keeps its check.
+- **Small functions with a check are copied into loops first** (`opt/inline.go`), so that the
+  checks inside `img.at(x, y)` or `grid.set(x, y, v)` count as the loop's own. This holds for
+  functions of up to 40 statements that check a bound or return an `int` (`g.idx(x, y)`), without
+  loops, drops or other calls, and which don't store through one borrow while they have another.
+  LLVM inlines the rest: for arithmetic on floats and for closures ours gained nothing, or lost.
+  Stack traces still show the function, its line and the line of the call.
 - **No gather instructions** on x86. LLVM vectorises lookups such as `t[idx[i]]` and strides
   with them, and they are slow on many CPUs: such loops took 2 to 5 times as long as without.
 - **Numbers and headers never alias** (`codegen/alias.go`). Storing into a list
@@ -53,6 +58,15 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 - **Small lists live in the frame** (`opt/stack.go`): literals, and `make([]T, n)`
   with a constant `n` up to 256 bytes, if they are never appended to, moved or
   lent mutably as a whole.
+- **Boxes and environments live in the frame** (`opt/frame.go`): a `box(v)`,
+  `&T{..}` or the captures of an `own func` of up to 256 bytes that can't outlive
+  the function cost no allocation. Reading, changing and lending one (to tasks
+  too) is fine, and so is moving it to another local. Returning, storing,
+  sending or capturing it, or passing it to an `own` parameter, puts it on the
+  heap; a func value may also go to an `own` parameter of a function that only
+  calls it. A frame takes 1 KiB of them, that of a function that may call itself
+  (through a func value or an interface too) 64 bytes, so that recursion doesn't
+  need much more stack.
 - **Loops that append every round reserve first** (`check/room.go`): `for _, x := range
   xs { out = append(out, f(x)) }` allocates `out` once. Not if the loop has a
   `break`, `continue`, `return` or `?`: then give `out` its room yourself.
@@ -165,7 +179,9 @@ defaults, so with gather instructions, which is why it loses fft: without them i
 
 - **spmv** (16 % behind) checks `x[cols[i]]` each time, and its rows of 1 to 16 numbers are too
   short to pay for looking up the row. With rows of up to 200 it is 3 % behind.
-- **blur** (7 %): the checks inside `img.at(x, y)`, see above.
+- **blur** lost its 7 % when small functions came to be copied into loops first: its checks were
+  inside `img.at(x, y)`. It now takes 25 ms where the compiler before took 46 and the C 43 (best of
+  11, taking turns, another machine), and runs 55 % fewer instructions.
 - **fft** lost against the compiler before: its loop is now free of checks, so LLVM vectorises it,
   which doesn't pay here; `clang -fno-vectorize` makes the C faster too.
 - **matrix2d**: the same instructions, but rows lie 6144 bytes apart. The C takes as long if

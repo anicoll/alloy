@@ -102,7 +102,7 @@ extern func getpid() int32          // C function, no body
 | `[]T` | owned growable list |
 | `[N]T` | inline array |
 | `map[K]V` | hash map, `K` must be `comparable` |
-| `*T` | owned heap box of one `T`. Never nil. Fields auto-dereference. `&T{..}` and `box(v)` create one. |
+| `*T` | owned heap box of one `T`. Never nil. Fields auto-dereference. `&T{..}` and `box(v)` create one. The compiler may keep one that can't outlive its function in the frame. |
 | `struct`, `enum` | |
 | `(A, B)` | tuple, mainly for several results: `a, b := f()` |
 | `func(A, mut B, own C) R` | function value; closures allowed |
@@ -383,7 +383,11 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - map: `m[k]` yields `Option[&V]`; `m[k] = v`; `m[k] += x` starts from zero;
   `get(k)`, `get_mut(k)`, `get_or(k, d)`, `has(k)`, `insert(k, v)`,
   `remove(k) Option[V]`, `reserve(n)`, `keys()`, `values()`, `clear()`, `len(m)`.
-  Iteration order is insertion order if nothing was removed.
+  Iteration order is insertion order if nothing was removed; `remove` moves the
+  last entry into the place of the removed one. A map holds at most 2^31 entries.
+  Hashes have no secret or random part, so whoever chooses the keys can choose
+  keys that collide, and then each operation takes time in proportion to their
+  number: limit how many keys you take from an untrusted source.
 - Option: `is_some is_none unwrap expect(msg) or(v) or_else(f) map(f) and_then(f)
   take ok_or(msg)`, and `cloned()` on an `Option[&T]`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
@@ -506,7 +510,9 @@ optimise the library like user code.
 - `unchecked_get(xs, i) &T`, `likely(b)`, `unlikely(b)`.
 - `extern func rt_...` calls the C runtime. A program can't declare an `rt_`
   name. It can declare other C functions; the compiler trusts their signatures,
-  so this is the one place where a program can break memory safety. Close a
+  so this is the one place where a program can break memory safety. Don't
+  declare one that takes `...` in C, such as `printf`: on some systems
+  (macOS on arm64) it finds its arguments elsewhere. Close a
   descriptor that `os` or `net` gave out with its `Close`, not with C's `close`:
   the scheduler must know that the number is free again.
 - `func [T any] (s mut []T) append(v own T)`: type parameters before the
@@ -525,6 +531,7 @@ sides to show what binds tighter (`a*b + c`, `x[i+1 : n]`).
 
 After the message and the line of a panic comes `stack trace:` with the Alloy
 functions it happened in, innermost first, inlined ones included, each with
-`file:line` (Linux, unless built with `--sanitize`). `ALLOY_BACKTRACE=0` in the
+`file:line` (Linux, unless built with `--sanitize`; elsewhere there is only the
+message and its line). `ALLOY_BACKTRACE=0` in the
 environment leaves it out. A tail call may leave its caller out. `-g` also
 describes variables and types for a debugger.

@@ -7,7 +7,6 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
-#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -61,16 +60,19 @@ RT_NOINLINE int64_t rt_spawn(const uint8_t *argv, int64_t argv_len, const uint8_
   posix_spawnattr_init(&at);
   rt_out_flush();  // what was printed comes before the child's output
   if (flags & PIPE_IN) atomic_store(&rt_child_pipes, true);
-  if (((flags & PIPE_IN) && pipe2(in, O_CLOEXEC)) || ((flags & PIPE_OUT) && pipe2(out, O_CLOEXEC)) ||
-      ((flags & PIPE_ERR) && pipe2(err, O_CLOEXEC)))
+  if (((flags & PIPE_IN) && os_pipe(in)) || ((flags & PIPE_OUT) && os_pipe(out)) ||
+      ((flags & PIPE_ERR) && os_pipe(err)))
     rc = errno;
   if (!rc) {
     if (flags & PIPE_IN) posix_spawn_file_actions_adddup2(&fa, in[0], 0);
     else if (flags & NULL_IN) posix_spawn_file_actions_addopen(&fa, 0, "/dev/null", O_RDONLY, 0);
+    else os_spawn_inherit(&fa, 0);
     if (flags & PIPE_OUT) posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+    else os_spawn_inherit(&fa, 1);
     if (flags & PIPE_ERR) posix_spawn_file_actions_adddup2(&fa, err[1], 2);
     else if (flags & MERGE_ERR) posix_spawn_file_actions_adddup2(&fa, 1, 2);
-    if (cwd) rc = posix_spawn_file_actions_addchdir_np(&fa, cwd);
+    else os_spawn_inherit(&fa, 2);
+    if (cwd) rc = os_spawn_chdir(&fa, cwd);
   }
   if (!rc) {
     // The child starts with default signal handling and nothing blocked.
@@ -79,7 +81,7 @@ RT_NOINLINE int64_t rt_spawn(const uint8_t *argv, int64_t argv_len, const uint8_
     sigemptyset(&none);
     posix_spawnattr_setsigdefault(&at, &all);
     posix_spawnattr_setsigmask(&at, &none);
-    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | OS_SPAWN_FLAGS);
     rt_before_block();
     rc = av[0] ? posix_spawnp(&pid, av[0], &fa, &at, av, ev) : ENOENT;
     rt_after_block();
@@ -178,9 +180,7 @@ RT_NOINLINE bool rt_communicate(int64_t pid, int32_t *fds, const uint8_t *input,
   close_if(o);
   close_if(e);
   fds[0] = fds[1] = fds[2] = -1;
-  struct timespec zero = {0, 0};
-  while (sigtimedwait(&pipes, NULL, &zero) == SIGPIPE) {
-  }
+  os_take_sigpipe();
   pthread_sigmask(SIG_SETMASK, &old, NULL);
   *out = ob.p;
   *out_len = ob.len;
@@ -195,12 +195,11 @@ RT_NOINLINE bool rt_communicate(int64_t pid, int32_t *fds, const uint8_t *input,
 // ended it (also put in *sig), or -errno. A cancelled task kills the child.
 RT_NOINLINE int64_t rt_wait(int64_t pid, int64_t *sig) {
   *sig = 0;
-  int fd = (int)syscall(SYS_pidfd_open, (pid_t)pid, 0);
+  int fd = os_child_open((pid_t)pid);
   if (fd >= 0) {
     for (;;) {
-      struct pollfd p = {fd, POLLIN, 0};
       rt_before_block();
-      int n = poll(&p, 1, 50);
+      int n = os_child_wait(fd, 50);
       rt_after_block();
       if (n > 0) break;
       if (rt_cancelled()) kill((pid_t)pid, SIGKILL);
@@ -216,28 +215,29 @@ RT_NOINLINE int64_t rt_wait(int64_t pid, int64_t *sig) {
   rt_after_block();
   if (r < 0) return -(int64_t)err;
   if (WIFSIGNALED(status)) {
-    *sig = WTERMSIG(status);
-    return 128 + WTERMSIG(status);
+    *sig = os_sig_std(WTERMSIG(status));
+    return 128 + *sig;
   }
   return WEXITSTATUS(status);
 }
 
-int64_t rt_kill(int64_t pid, int64_t sig) { return kill((pid_t)pid, (int)sig) < 0 ? -(int64_t)errno : 0; }
+int64_t rt_kill(int64_t pid, int64_t sig) { return kill((pid_t)pid, os_sig_native((int)sig)) < 0 ? -(int64_t)errno : 0; }
 
-// ---- signals ----
+// ---- signals: masks have bit n for signal n in Linux's numbers ----
 
 static _Atomic uint64_t pending;
 
-static void on_signal(int sig) { atomic_fetch_or(&pending, (uint64_t)1 << sig); }
+static void on_signal(int sig) { atomic_fetch_or(&pending, (uint64_t)1 << os_sig_std(sig)); }
 
 static void set_handlers(uint64_t mask, void (*h)(int)) {
   for (int sig = 1; sig < 64; sig++) {
-    if (!(mask >> sig & 1) || sig == SIGKILL || sig == SIGSTOP || sig == SIGSEGV) continue;
+    int native = os_sig_native(sig);
+    if (!(mask >> sig & 1) || native == SIGKILL || native == SIGSTOP || os_is_fault(native)) continue;
     struct sigaction sa = {0};
     sa.sa_handler = h;
     sa.sa_flags = SA_RESTART;
     sigemptyset(&sa.sa_mask);
-    sigaction(sig, &sa, NULL);
+    sigaction(native, &sa, NULL);
   }
 }
 

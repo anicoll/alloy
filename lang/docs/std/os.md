@@ -613,7 +613,8 @@ String is the form ls prints: "drwxr-xr-x".
 type Signal int
 ```
 
-A Signal is received from a channel made by os/signal.
+A Signal is received from a channel made by os/signal. Its number is Linux's
+on every system.
 
 ```
 func (s Signal) String() string

@@ -39,7 +39,22 @@
   __asm__ volatile("mrs %0, tpidr_el0\n\tadd %0, %0, #:tprel_hi12:" #sym ", lsl #12" \
                    "\n\tadd %0, %0, #:tprel_lo12_nc:" #sym : "=r"(out))
 #endif
+#if defined(__APPLE__)
+// A thread-local is found by calling the loader. The function for each does
+// that, noinline and with an answer the compiler can't know.
+#undef RT_TLS_ADDR
+#define RT_TLS_ADDR(sym, out) ((out) = rt_tls_addr_##sym())
+#define RT_TLS __thread
+#define RT_TLS_ACCESSOR(type, sym)                 \
+  static RT_NOINLINE type *rt_tls_addr_##sym(void) { \
+    type *p = &sym;                                \
+    __asm__ volatile("" : "+r"(p) : : "memory");    \
+    return p;                                      \
+  }
+#else
 #define RT_TLS __thread __attribute__((used, tls_model("local-exec")))
+#define RT_TLS_ACCESSOR(type, sym)  // after each RT_TLS; macOS needs it
+#endif
 
 static inline void rt_relax(void) {
 #if defined(__x86_64__)
@@ -65,6 +80,8 @@ static inline void rt_spin_lock(rt_spin *l) {
   if (RT_UNLIKELY(atomic_exchange_explicit(l, 1, memory_order_acquire))) rt_spin_slow(l);
 }
 static inline void rt_spin_unlock(rt_spin *l) { atomic_store_explicit(l, 0, memory_order_release); }
+
+#include "os.h"
 
 // True once worker threads exist. Set before the first one is created.
 extern RT_HIDDEN bool rt_mt;

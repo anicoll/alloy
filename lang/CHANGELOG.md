@@ -9,6 +9,7 @@ promises.
 
 ### Added
 
+- `alloyc` runs on arm64 Linux and on macOS, and builds programs for them.
 - Pushing a `lang/vX.Y.Z` tag builds `alloyc` and publishes a GitHub
   release with a Linux amd64 archive, checksums and notes from this file.
   `alloyc version` now names the release, or the exact commit, however it

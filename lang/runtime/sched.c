@@ -21,12 +21,10 @@
 #include "netpoll.h"
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/futex.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -153,6 +151,7 @@ typedef struct rt_worker {
 } __attribute__((aligned(64))) rt_worker;
 
 RT_TLS RT_HIDDEN rt_worker *rt_tls_worker;
+RT_TLS_ACCESSOR(rt_worker *, rt_tls_worker)
 bool rt_mt;
 bool rt_seeded_on;
 
@@ -191,8 +190,8 @@ static struct {
   _Atomic int64_t next;  // earliest deadline
 } timers = {.next = NEVER};
 
-static _Atomic(rt_worker *) poller;  // the idle worker sleeping in epoll_wait
-static _Atomic int64_t polled_at;    // the last look at epoll
+static _Atomic(rt_worker *) poller;  // the idle worker sleeping in rt_poll_wait
+static _Atomic int64_t polled_at;    // the last look at the descriptors
 
 static _Atomic int64_t live_stacks;
 static int64_t max_stacks = INT64_MAX;
@@ -219,12 +218,13 @@ uint32_t rt_rand(void) {
   return w->rng = x;
 }
 
-// ---- context switch: callee-saved registers only ----
+// ---- context switch: callee-saved registers only (macOS: ctx_darwin.S) ----
 
 RT_HIDDEN void rt_ctx_switch(void **save_sp, void *new_sp);
 RT_HIDDEN void rt_task_trampoline(void);
 
 #if defined(__x86_64__)
+#ifndef __APPLE__
 __asm__(
     ".pushsection .text\n"
     ".p2align 4\n"
@@ -247,6 +247,7 @@ __asm__(
     "  .cfi_endproc\n"
     ".size rt_task_trampoline,.-rt_task_trampoline\n"
     ".popsection\n");
+#endif
 
 // A stack that calls fn(arg) when first switched to. fn must not return.
 static void *ctx_make(uint8_t *top, void (*fn)(void *), void *arg) {
@@ -258,6 +259,7 @@ static void *ctx_make(uint8_t *top, void (*fn)(void *), void *arg) {
   return sp;
 }
 #else
+#ifndef __APPLE__
 __asm__(
     ".pushsection .text\n"
     ".p2align 4\n"
@@ -285,6 +287,7 @@ __asm__(
     "  .cfi_endproc\n"
     ".size rt_task_trampoline,.-rt_task_trampoline\n"
     ".popsection\n");
+#endif
 
 static void *ctx_make(uint8_t *top, void (*fn)(void *), void *arg) {
   uint64_t *sp = (uint64_t *)(top - 16) - 20;
@@ -480,7 +483,7 @@ static void trim_stacks(void) {
   while (tail) {
     uint8_t *s = tail;
     tail = STACK_LINK(s);
-    madvise(s - STACK_SIZE, STACK_SIZE - page, MADV_DONTNEED);
+    os_discard(s - STACK_SIZE, STACK_SIZE - page);
     rt_spin_lock(&gq.lock);
     STACK_LINK(s) = gq.cold;
     gq.cold = s;
@@ -543,7 +546,7 @@ static inline void ring_push_locked(rt_worker *w, rt_task *t) {
 static struct {
   rt_task **v;
   size_t len, cap;
-  uint64_t points;
+  uint64_t points, busy;  // tasks picked; those since there last was none
 } sq;
 
 static RT_NOINLINE void sq_push(rt_task *t) {
@@ -782,23 +785,10 @@ void rt_sleep_ns(int64_t ns) {
 
 // ---- idle workers ----
 
-static void futex_wait(_Atomic uint32_t *w, uint32_t val, int64_t deadline) {
-  struct timespec ts, *tp = NULL;
-  if (deadline != NEVER) {
-    ts.tv_sec = deadline / 1000000000;
-    ts.tv_nsec = deadline % 1000000000;
-    tp = &ts;  // absolute, CLOCK_MONOTONIC
-  }
-  syscall(SYS_futex, w, FUTEX_WAIT_BITSET_PRIVATE, val, tp, NULL, FUTEX_BITSET_MATCH_ANY);
-}
-static void futex_wake(_Atomic uint32_t *w) {
-  syscall(SYS_futex, w, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
-}
-
 static inline void monitor_kick(void) {
   if (RT_UNLIKELY(atomic_load(&mon.asleep))) {
     atomic_fetch_add(&mon.word, 1);
-    futex_wake(&mon.word);
+    os_futex_wake(&mon.word);
   }
 }
 
@@ -819,7 +809,7 @@ static RT_NOINLINE void wake_one(void) {
     return;
   }
   atomic_store(&w->park, 1);
-  futex_wake(&w->park);
+  os_futex_wake(&w->park);
   if (atomic_load(&poller) == w) rt_poll_break();
   monitor_kick();
 }
@@ -884,16 +874,16 @@ static RT_NOINLINE void retire(rt_worker *w) {
   }
   rt_spin_unlock(&idle.lock);
   if (go)
-    while (!atomic_load(&w->park)) futex_wait(&w->park, 0, NEVER);
+    while (!atomic_load(&w->park)) os_futex_wait(&w->park, 0, NEVER);
 }
 
 static void ready_ring(rt_task *t, void *w) { ring_push(w, t); }
 
-// A look at epoll without waiting, when nobody is sleeping in it. True if it
+// A look at the descriptors without waiting, when nobody sleeps watching them. True if it
 // queued something.
 static RT_NOINLINE bool poll_now(rt_worker *w) {
   if (atomic_load_explicit(&poller, memory_order_relaxed)) return false;
-  struct epoll_event ev[RT_POLL_EVENTS];
+  rt_poll_event ev[RT_POLL_EVENTS];
   int n = rt_poll_wait(ev, 0);
   atomic_store_explicit(&polled_at, rt_mono_ns(), memory_order_relaxed);
   if (!n) return false;
@@ -912,7 +902,7 @@ static bool poll_sleep(rt_worker *w, int64_t deadline) {
   if (!atomic_load(&rt_poll_waiters)) return false;
   rt_worker *none = NULL;
   if (!atomic_compare_exchange_strong(&poller, &none, w)) return false;
-  struct epoll_event ev[RT_POLL_EVENTS];
+  rt_poll_event ev[RT_POLL_EVENTS];
   int n = 0;
   // Pairs with wake_one: it sets park, then looks at poller.
   if (!atomic_load(&w->park)) n = rt_poll_wait(ev, deadline);
@@ -974,7 +964,7 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
       }
       if (poll_sleep(w, deadline)) continue;
       while (!atomic_load(&w->park)) {
-        futex_wait(&w->park, 0, deadline);
+        os_futex_wait(&w->park, 0, deadline);
         if (deadline != NEVER && rt_mono_ns() >= deadline) break;
       }
     }
@@ -983,7 +973,8 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
 }
 
 // The seeded scheduler's clock is virtual: the earliest sleeper wakes when
-// nothing else can run, or now and then so that a polling loop isn't stuck.
+// nothing else can run, or when something always can for long, so that a polling
+// loop isn't stuck.
 static void seeded_timer(void) {
   rt_task *t = NULL;
   rt_spin_lock(&timers.lock);
@@ -997,8 +988,16 @@ static void seeded_timer(void) {
   if (t) sq_push(t);
 }
 
+#define GRACE_MIN 10000000
+#define GRACE_MAX 100000000
+
 static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
-  if (++sq.points % 1024 == 0) seeded_timer();
+  sq.points++;
+  sq.busy = sq.len ? sq.busy + 1 : 0;
+  if (sq.busy == 1024) {
+    seeded_timer();
+    sq.busy = 0;
+  }
   while (gq.head) {  // tasks that waited for a stack
     sq_push(gq.head);
     gq.head = gq.head->qnext;
@@ -1006,16 +1005,17 @@ static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
   }
   gq.tail = NULL;
   if (poll_wanted() && (!sq.len || sq.points % 64 == 0)) {
-    // Real descriptors: give them a moment before a virtual timer fires.
-    struct epoll_event ev[RT_POLL_EVENTS];
-    int n = 0;
-    if (!sq.len)
-      n = rt_poll_wait(ev, atomic_load(&timers.next) == NEVER ? NEVER : rt_mono_ns() + 10000000);
-    else
-      n = rt_poll_wait(ev, 0);
-    rt_poll_dispatch(ev, n, ready_ring, w);
-    while (!sq.len && atomic_load(&timers.next) == NEVER && atomic_load(&rt_poll_waiters))
-      rt_poll_dispatch(ev, rt_poll_wait(ev, NEVER), ready_ring, w);
+    // Real descriptors: give them a moment before a virtual timer fires. macOS
+    // delivers even to this machine from a thread of the kernel's own, so what
+    // was just sent may be on its way. An event may be for nobody: look again.
+    rt_poll_event ev[RT_POLL_EVENTS];
+    int64_t until = 0, next = atomic_load(&timers.next);
+    if (!sq.len) {
+      int64_t gap = next - vnow;
+      until = next == NEVER ? NEVER : rt_mono_ns() + (gap < GRACE_MIN ? GRACE_MIN : gap > GRACE_MAX ? GRACE_MAX : gap);
+    }
+    do rt_poll_dispatch(ev, rt_poll_wait(ev, until), ready_ring, w);
+    while (!sq.len && (until == NEVER || rt_mono_ns() < until));
   }
   if (!sq.len) seeded_timer();
   if (!sq.len) {
@@ -1297,7 +1297,7 @@ static void activate_spare(void) {
     if (!start_thread(w)) atomic_fetch_sub(&nactive, 1);  // an empty slot stays
   } else {
     atomic_store(&w->park, 1);
-    futex_wake(&w->park);
+    os_futex_wake(&w->park);
   }
 }
 
@@ -1336,7 +1336,7 @@ static void *monitor_main(void *arg) {
       rt_spin_lock(&gq.lock);
       if (gq.nstacks > WARM_STACKS && now + TRIM_NS < due) due = now + TRIM_NS;
       rt_spin_unlock(&gq.lock);
-      futex_wait(&mon.word, seq, due);
+      os_futex_wait(&mon.word, seq, due);
       atomic_store(&mon.asleep, false);
       continue;
     }
@@ -1354,7 +1354,7 @@ static void *monitor_main(void *arg) {
     // Every worker computing: nobody is looking at the descriptors.
     if (atomic_load(&rt_poll_waiters) && !atomic_load(&poller) &&
         rt_mono_ns() - atomic_load(&polled_at) >= MONITOR_NS) {
-      struct epoll_event ev[RT_POLL_EVENTS];
+      rt_poll_event ev[RT_POLL_EVENTS];
       int n = rt_poll_wait(ev, 0);
       atomic_store(&polled_at, rt_mono_ns());
       if (rt_poll_dispatch(ev, n, ready_global, NULL)) {
@@ -1370,15 +1370,7 @@ static void *monitor_main(void *arg) {
   }
 }
 
-static int cpu_count(void) {
-  cpu_set_t set;
-  if (sched_getaffinity(0, sizeof set, &set) == 0) {
-    int n = CPU_COUNT(&set);
-    if (n > 0) return n;
-  }
-  long n = sysconf(_SC_NPROCESSORS_ONLN);
-  return n > 0 ? (int)n : 1;
-}
+static int cpu_count(void) { return os_cpu_count(); }
 int64_t rt_num_cpus(void) { return cpu_count(); }
 
 static RT_COLD void start_workers(void) {
@@ -1619,17 +1611,13 @@ static void root_entry(void *env, void *result) {
 static void init_limits(void) {
   void *m = mmap(NULL, GUARD_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (m != MAP_FAILED) {
-    guard_advice = madvise(m, GUARD_SIZE, MADV_GUARD_INSTALL) == 0;
+    // An emulator may take advice it doesn't know for a hint and ignore it, so
+    // see whether the page is really out of reach.
+    guard_advice = madvise(m, GUARD_SIZE, MADV_GUARD_INSTALL) == 0 && access(m, F_OK) != 0 && errno == EFAULT;
     munmap(m, GUARD_SIZE);
   }
   if (!guard_advice) {
-    long maps = 65530;
-    int fd = open("/proc/sys/vm/max_map_count", O_RDONLY);
-    if (fd >= 0) {
-      char b[32] = {0};
-      if (read(fd, b, sizeof b - 1) > 0 && atol(b) > 0) maps = atol(b);
-      close(fd);
-    }
+    long maps = os_max_maps();
     max_stacks = maps > 8192 ? (maps - 4096) / 2 : maps / 4;
   }
   const char *env = getenv("ALLOY_MAX_STACKS");
@@ -1651,6 +1639,9 @@ int main(int argc, char **argv) {
   sigaction(SIGSEGV, &sa, &asan_segv);
 #else
   sigaction(SIGSEGV, &sa, NULL);
+#endif
+#ifdef __APPLE__
+  sigaction(SIGBUS, &sa, NULL);  // what a guard page gives there
 #endif
   init_limits();
   const char *seed = getenv("ALLOY_SCHED_SEED");
