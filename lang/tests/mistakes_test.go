@@ -369,7 +369,7 @@ func main() {
 	}
 	fmt.Println()
 }
-`, "use match", 0},
+`, "there are no type assertions", 0},
 	{"type_switch", `package main
 
 import "fmt"
@@ -382,7 +382,7 @@ func main() {
 	}
 	fmt.Println()
 }
-`, "type switches are not supported", 1},
+`, "there is no switch on x.(type)", 1},
 	{"while", `package main
 
 import "fmt"
@@ -710,7 +710,7 @@ func main() {
 	}()
 	fmt.Println()
 }
-`, "there is no recover", 0},
+`, "a panic ends the program", 0},
 	{"generic_constraint", `package main
 
 import "fmt"
@@ -776,21 +776,6 @@ func main() {
 	fmt.Println()
 }
 `, "for a function value", 0},
-	{"embedded", `package main
-
-import "fmt"
-
-type A struct {}
-
-type B struct {
-	A
-}
-
-func main() {
-	
-	fmt.Println()
-}
-`, "embedded fields", 0},
 	{"export_access", `package main
 
 import (

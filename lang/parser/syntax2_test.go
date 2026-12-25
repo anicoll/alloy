@@ -42,8 +42,8 @@ func init() {
 
 func TestErrors2(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
-		{"func f(c <-chan int) {}", "a channel type has no direction"},
-		{"func f(c chan<- int) {}", "a channel type has no direction"},
+		{"func f(c <-chan int) {}", "channels have no direction"},
+		{"func f(c chan<- int) {}", "channels have no direction"},
 		{"func f() (n int, err error) {}", "results have no names"},
 		{"func f() { goto x }", "there is no goto"},
 		{"type T interface { int | string }", "an interface can't list types"},
