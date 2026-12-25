@@ -24,9 +24,9 @@ type Map[K comparable, V any] struct {
 	table rawptr[uint32] // 2 * cap slots, then the r of cap entries
 	ents  rawptr[__Entry[K, V]]
 	mask  uint64 // cap - 1, plus FAR if an entry may be 32 or more pairs from its home
-	ones  uint64 // the bits that are 1 in the marks of a pair of slots: mask and the top one
 	n     int
 	cap   int
+	ones  uint64 // the bits that are 1 in the marks of a pair of slots: mask and the top one
 }
 
 const __FAR uint64 = 1 << 63
@@ -70,7 +70,7 @@ func (m Map[K, V]) __find(k K, h uint64) int {
 		// This makes a slot with the mark of k the entry number, and any other
 		// something above mask. Which of the two it is can't be predicted, so
 		// there is no branch on that.
-		w := ptr_load(ptr_add(ptr_cast[uint64](m.table), int(pair))) ^ marks
+		w := m.__slots(pair) ^ marks
 		a := uint32(w)
 		b := uint32(w >> 32)
 		i := min(a, b)
@@ -110,11 +110,17 @@ func (m Map[K, V]) __r(i int) rawptr[uint32] {
 	return ptr_add(m.table, m.cap * 2 + i)
 }
 
+// __slots reads both slots of a pair, which becomes one load.
+func (m Map[K, V]) __slots(pair uint64) uint64 {
+	p := ptr_add(m.table, int(pair * 2))
+	return uint64(ptr_load(ptr_add(p, 1))) << 32 | uint64(ptr_load(p))
+}
+
 // __free is the first free slot for r.
 func (m Map[K, V]) __free(r uint64) int {
 	pair := r & m.mask
 	for {
-		w := ptr_load(ptr_add(ptr_cast[uint64](m.table), int(pair)))
+		w := m.__slots(pair)
 		if w >> 32 == 0 {
 			return __free_in(w, pair)
 		}
