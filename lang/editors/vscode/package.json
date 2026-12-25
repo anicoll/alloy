@@ -4,7 +4,7 @@
   "description": "Highlighting and language server support for Alloy (.alloy)",
   "version": "0.1.0",
   "publisher": "alloy",
-  "license": "MIT",
+  "license": "Apache-2.0 WITH LLVM-exception",
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Programming Languages"],
   "main": "./extension.js",

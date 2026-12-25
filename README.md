@@ -222,3 +222,10 @@ and the research decision.
 The [closeout](docs/audit/closeout/README.md) contained the last open P1
 (NATIVE-OPAQUE-001), qualified every verification label by its evidence basis,
 bounded CI and subprocess timeouts, and moved open work to issues #117 to #121.
+
+## Licence
+
+Everything in this repository, the analyser and the language in `lang/`, is
+under the [Apache License 2.0 with the LLVM exception](LICENSE)
+(`Apache-2.0 WITH LLVM-exception`), except the copied parts listed in
+[THIRD_PARTY.md](THIRD_PARTY.md), which keep their own licences.
