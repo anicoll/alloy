@@ -86,7 +86,7 @@ static inline struct rt_tcache *tcache(void) {
   return tc;
 }
 
-static RT_COLD void oom(void) { rt_panic_msg("out of memory"); }
+static RT_COLD void oom(void) { rt_fatal("out of memory"); }
 
 // glibc gives free memory at the end of its heap back to the system once it is
 // 128 KiB, so a loop that makes and drops two lists of 80 KB paid for two system

@@ -88,6 +88,13 @@ extern RT_HIDDEN bool rt_mt;
 
 // Panic with a runtime-made message and no source position.
 _Noreturn void rt_panic_msg(const char *msg);
+// The same, but the program always ends: for what is no fault of one call.
+_Noreturn void rt_fatal(const char *msg);
+// Panics in a guarded call (see sched.c).
+extern RT_HIDDEN _Atomic bool rt_guards;  // there has been one
+#define RT_GUARDS() atomic_load_explicit(&rt_guards, memory_order_relaxed)
+RT_HIDDEN bool rt_panic_guarded(bool *first);
+RT_HIDDEN _Noreturn void rt_panic_unwind(void);
 // Best-effort flush for the panic paths: never blocks.
 void rt_out_flush_panic(void);
 void rt_out_flush_waiting(void);
@@ -116,6 +123,15 @@ void rt_set_args(int argc, char **argv);
 enum { RT_RUNNING = 0, RT_WAIT_CANCEL, RT_WAIT_PLAIN, RT_CLAIMED, RT_CANCELLED };
 
 typedef struct rt_task rt_task;
+// A lock that is held, for a panic to deal with.
+typedef struct rt_held {
+  struct rt_held *next, **prev;  // prev is NULL while not listed
+  void *lock;
+  int64_t kind;
+} rt_held;
+enum { HELD_MUTEX, HELD_READ, HELD_WRITE, HELD_PERMIT };
+RT_HIDDEN void rt_held_add(rt_held *n, void *lock, int64_t kind);
+RT_HIDDEN void rt_held_drop(rt_held *n);
 rt_task *rt_current(void);
 _Atomic uint32_t *rt_wake_word(rt_task *t);
 void rt_park(rt_task *t);             // switch away until rt_ready(t)

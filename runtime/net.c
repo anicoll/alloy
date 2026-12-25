@@ -145,7 +145,7 @@ static RT_NOINLINE int resolve(const char *host, const char *port, int socktype,
 
   size_t hl = strlen(host) + 1, pl = strlen(port) + 1;
   dns_job *j = malloc(sizeof *j + hl + pl);
-  if (!j) rt_panic_msg("out of memory");
+  if (!j) rt_fatal("out of memory");
   memset(j, 0, sizeof *j);
   j->host = memcpy(j->text, host, hl);
   j->port = memcpy(j->text + hl, port, pl);

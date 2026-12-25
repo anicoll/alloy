@@ -1,12 +1,14 @@
-// Panics and exit. A panic never unwinds: flush, print, exit 2.
+// Panics and exit. A panic never unwinds: flush, print, exit 2. In a guarded
+// call it ends only that call (see sched.c).
 #include "rt_internal.h"
 #include <stdlib.h>
 #include <unistd.h>
 
-static atomic_flag panicking = ATOMIC_FLAG_INIT;
+static atomic_flag panicking = ATOMIC_FLAG_INIT;  // one is being reported
 
 // Builds "panic: MSG\n    at FILE:LINE\n" and writes it in one call.
 struct msg {
+  bool guarded;
   char b[4096];
   size_t n;
 };
@@ -27,10 +29,12 @@ static void putint(struct msg *m, int64_t v) {
   put(m, t + i, sizeof t - (size_t)i);
 }
 
-static void begin(struct msg *m) {
-  // Only the first panic reports; later ones wait for the exit.
-  if (atomic_flag_test_and_set(&panicking))
-    for (;;) pause();
+static void begin(struct msg *m, bool fatal) {
+  bool first = true;
+  m->guarded = !fatal && rt_panic_guarded(&first);
+  if (!first) rt_panic_unwind();
+  // If the program ends, only the first panic reports: later ones wait here.
+  while (atomic_flag_test_and_set_explicit(&panicking, memory_order_acquire)) usleep(100);
   rt_out_flush_panic();
   m->n = 0;
   puts_(m, "panic: ");
@@ -47,13 +51,17 @@ static _Noreturn void finish(struct msg *m, const char *file, int64_t file_len, 
   }
   rt_write(2, (const uint8_t *)m->b, (int64_t)m->n);
   rt_print_trace();
+  if (m->guarded) {
+    atomic_flag_clear_explicit(&panicking, memory_order_release);
+    rt_panic_unwind();
+  }
   _exit(2);
 }
 
-RT_COLD _Noreturn void rt_panic(const char *msg, int64_t len, const char *file, int64_t file_len,
-                                int32_t line) {
+static _Noreturn void panic(bool fatal, const char *msg, int64_t len, const char *file,
+                            int64_t file_len, int32_t line) {
   struct msg m;
-  begin(&m);
+  begin(&m, fatal);
   // Long messages go out directly so nothing is cut.
   if (len > 2048) {
     rt_write(2, (const uint8_t *)m.b, (int64_t)m.n);
@@ -65,14 +73,23 @@ RT_COLD _Noreturn void rt_panic(const char *msg, int64_t len, const char *file, 
   finish(&m, file, file_len, line);
 }
 
+RT_COLD _Noreturn void rt_panic(const char *msg, int64_t len, const char *file, int64_t file_len,
+                                int32_t line) {
+  panic(false, msg, len, file, file_len, line);
+}
+
 RT_COLD _Noreturn void rt_panic_msg(const char *msg) {
-  rt_panic(msg, (int64_t)strlen(msg), "", 0, 0);
+  panic(false, msg, (int64_t)strlen(msg), "", 0, 0);
+}
+
+RT_COLD _Noreturn void rt_fatal(const char *msg) {
+  panic(true, msg, (int64_t)strlen(msg), "", 0, 0);
 }
 
 RT_COLD _Noreturn void rt_panic_index(int64_t idx, int64_t len, const char *file, int64_t file_len,
                                       int32_t line) {
   struct msg m;
-  begin(&m);
+  begin(&m, false);
   puts_(&m, "index out of range [");
   putint(&m, idx);
   puts_(&m, "] with length ");
@@ -83,7 +100,7 @@ RT_COLD _Noreturn void rt_panic_index(int64_t idx, int64_t len, const char *file
 RT_COLD _Noreturn void rt_panic_slice(int64_t idx, int64_t len, const char *file, int64_t file_len,
                                       int32_t line) {
   struct msg m;
-  begin(&m);
+  begin(&m, false);
   puts_(&m, "slice bounds out of range [");
   putint(&m, idx);
   puts_(&m, "] with length ");
@@ -93,7 +110,7 @@ RT_COLD _Noreturn void rt_panic_slice(int64_t idx, int64_t len, const char *file
 
 RT_COLD _Noreturn void rt_panic_div(const char *file, int64_t file_len, int32_t line) {
   struct msg m;
-  begin(&m);
+  begin(&m, false);
   puts_(&m, "integer divide by zero");
   finish(&m, file, file_len, line);
 }

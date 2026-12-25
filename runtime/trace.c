@@ -108,8 +108,10 @@ static void line(const char *name, const char *file, uint32_t no) {
 RT_COLD void rt_print_trace(void) {
   const char *env = getenv("ALLOY_BACKTRACE");
   if (env && env[0] == '0' && env[1] == 0) return;
-  struct table t;
-  if (!load(&t)) return;
+  static struct table t;  // kept: a guarded panic isn't the last. Callers take turns.
+  static int loaded;
+  if (!loaded) loaded = load(&t) ? 1 : -1;
+  if (loaded < 0) return;
   struct walk w;
   w.n = 0;
   _Unwind_Backtrace(step, &w);

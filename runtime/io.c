@@ -145,7 +145,7 @@ RT_NOINLINE int64_t rt_read(int32_t fd, uint8_t *p, int64_t n) {
 static char *cpath(const uint8_t *p, int64_t n, char *buf, size_t cap) {
   if (memchr(p, 0, (size_t)n)) return NULL;
   char *s = (size_t)n < cap ? buf : malloc((size_t)n + 1);
-  if (!s) rt_panic_msg("out of memory");
+  if (!s) rt_fatal("out of memory");
   memcpy(s, p, (size_t)n);
   s[n] = 0;
   return s;
@@ -242,10 +242,10 @@ RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **
     if (n == ncap) {
       ncap = ncap ? ncap * 2 : 16;
       names = realloc(names, ncap * sizeof *names);
-      if (!names) rt_panic_msg("out of memory");
+      if (!names) rt_fatal("out of memory");
     }
     size_t l = strlen(e->d_name) + 1;
-    if (!(names[n] = malloc(l + 1))) rt_panic_msg("out of memory");
+    if (!(names[n] = malloc(l + 1))) rt_fatal("out of memory");
     names[n][0] = entry_kind(d, e);
     memcpy(names[n] + 1, e->d_name, l);
     total += l + 1;
