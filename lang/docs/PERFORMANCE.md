@@ -31,7 +31,8 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   index of every round is in range; if so the copy runs, otherwise the loop as
   written, which panics where it must. The bounds, offsets, factors and lengths must not
   change in the loop, the counter only by a constant at the end of a round. An index looked
-  up in a list (`x[cols[i]]`) keeps its check.
+  up in a list (`x[cols[i]]`) keeps its check. A loop left with such a check can't be
+  vectorised, so its copy is made for any number of rounds; other loops need four.
 - **Small functions with a check are copied into loops first** (`opt/inline.go`), so that the
   checks inside `img.at(x, y)` or `grid.set(x, y, v)` count as the loop's own. This holds for
   functions of up to 40 statements that check a bound or return an `int` (`g.idx(x, y)`), without

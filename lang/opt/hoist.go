@@ -126,6 +126,7 @@ type hoister struct {
 	fixedLen map[mir.LocalID]bool        // temporaries holding an invariant length
 	once     map[mir.Stmt]bool           // invariant checks, done by the copy
 	inHead   bool
+	onceCopy map[mir.Stmt]bool // their copies
 	out      *mir.Block
 }
 
@@ -188,6 +189,7 @@ func (h *hoister) run() {
 		h.undo(nlocals, nblocks)
 		return
 	}
+	h.trim()
 	h.rewrite()
 	for _, p := range h.l.entries {
 		switch t := p.Term.(type) {
@@ -222,7 +224,7 @@ func (h *hoister) survey() bool {
 	h.assigned, h.src = map[mir.LocalID]bool{}, map[mir.LocalID]mir.Rvalue{}
 	h.exposed, h.views = map[mir.LocalID]bool{}, map[string]*view{}
 	h.fresh, h.fixedLen, h.once = map[mir.LocalID]mir.LocalID{}, map[mir.LocalID]bool{}, map[mir.Stmt]bool{}
-	h.defs = map[mir.LocalID]int{}
+	h.defs, h.onceCopy = map[mir.LocalID]int{}, map[mir.Stmt]bool{}
 	for _, b := range h.l.g.Order {
 		for _, s := range b.Stmts {
 			switch s := s.(type) {
@@ -576,10 +578,11 @@ func (h *hoister) copyAll(stmts []mir.Stmt) bool {
 		switch s := s.(type) {
 		case *mir.StorageDead, *mir.Forget, *mir.Keep, *mir.Hold:
 		case *mir.BoundsCheck:
+			c := &mir.BoundsCheck{Idx: h.operand(s.Idx), Len: h.operand(s.Len), Slice: s.Slice, Pos: s.Pos}
 			if h.constant(s.Idx) && s.Len.Kind != mir.OpConst && len(s.Len.Place.Proj) == 0 && h.fixedLen[s.Len.Place.Local] {
-				h.once[s] = true
+				h.once[s], h.onceCopy[c] = true, true
 			}
-			h.out.Stmts = append(h.out.Stmts, &mir.BoundsCheck{Idx: h.operand(s.Idx), Len: h.operand(s.Len), Slice: s.Slice, Pos: s.Pos})
+			h.out.Stmts = append(h.out.Stmts, c)
 		case *mir.NonZero:
 			h.out.Stmts = append(h.out.Stmts, &mir.NonZero{X: h.operand(s.X), Pos: s.Pos})
 		case *mir.Assign:
@@ -607,6 +610,45 @@ func (h *hoister) copyAll(stmts []mir.Stmt) bool {
 		}
 	}
 	return true
+}
+
+// trim takes out of pre what follows the last statement the loop relies on: a
+// check it no longer has, or a view whose place is only there once an index or a
+// variant was checked. Other views name a field, so they need nothing in front
+// of them. The loop still does all the rest itself, in its first round too, and
+// for a loop of few rounds doing it twice is a good part of the work.
+func (h *hoister) trim() {
+	if h.inHead {
+		return // the guard's test needs its statements
+	}
+	view := func(s mir.Stmt) (r *mir.Ref) {
+		if a, ok := s.(*mir.Assign); ok && len(a.Dst.Proj) == 0 {
+			for _, v := range h.views {
+				if v.h == a.Dst.Local {
+					r, _ = a.X.(*mir.Ref)
+				}
+			}
+		}
+		return r
+	}
+	last := -1
+	for i, s := range h.out.Stmts {
+		if h.onceCopy[s] {
+			last = i
+		}
+		if r := view(s); r != nil && slices.ContainsFunc(r.Place.Proj, func(j mir.Proj) bool {
+			return j.Kind != mir.ProjField && j.Kind != mir.ProjDeref
+		}) {
+			last = i
+		}
+	}
+	keep := h.out.Stmts[:last+1]
+	for _, s := range h.out.Stmts[last+1:] {
+		if view(s) != nil {
+			keep = append(keep, s)
+		}
+	}
+	h.out.Stmts = keep
 }
 
 // leaveOut skips a store of plain data, remembering where it went.
