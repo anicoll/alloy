@@ -136,6 +136,8 @@ type opd struct {
 	fparam  int    // func parameter this value is, or -1
 	recast  bool   // see variable.recast
 	parts   []*opd // of a concatenation that is a single __str_concat call
+
+	noValue *ast.Pos // for a match without a value: the arm that has none
 }
 
 type utKind int
@@ -945,6 +947,10 @@ func (f *fn) windowList(o *opd) *opd {
 func (f *fn) mismatch(o *opd, want *types.Type, what string) {
 	c := f.c
 	if o.t.Kind == types.Void {
+		if o.noValue != nil {
+			f.errf(*o.noValue, armNoValue)
+			return
+		}
 		f.errf(o.pos, "%s has no value to use as %s", o.text(), what)
 		return
 	}

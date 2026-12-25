@@ -160,6 +160,11 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 			return f.inferVariant(en, fun.Name, e.Args, want, fun.Pos)
 		}
 		if f.isVariantName(fun) {
+			f.quietly(func() {
+				for i := range args {
+					f.argOpd(&args[i], nil)
+				}
+			})
 			return f.bad(fun.Pos, "undefined: %s", fun.Name).help(f, "write "+c.enumWith(f.pkg, fun.Name).d.Name+"."+fun.Name+"(..)")
 		}
 	case *ast.Selector:

@@ -1,0 +1,62 @@
+package main
+
+import "fmt"
+
+type Shape enum {
+	Dot
+	Circle(int)
+	Named(string)
+}
+
+func pick(n int, name Option[string]) Shape {
+	var s Shape = match n {
+		0 => Dot
+		1 => {
+			big := n * 100
+			if big > 50 {
+				Circle(big)
+			} else {
+				Dot
+			}
+		}
+		2 => {
+			if Some(s) := name {
+				Named(s.clone())
+			} else if n > 5 {
+				Dot
+			} else {
+				return Shape.Circle(-1)
+			}
+		}
+		_ => Circle(n)
+	}
+	return s
+}
+
+func main() {
+	fmt.Println(pick(0, None), pick(1, None), pick(2, None), pick(2, Some("x")), pick(3, None))
+	for i := range 4 {
+		word := match i % 2 {
+			0 => {
+				if i == 0 {
+					"zero"
+				} else {
+					continue
+				}
+			}
+			_ => "odd"
+		}
+		fmt.Println(i, word)
+	}
+	// Without a value it stays a statement.
+	match 1 {
+		1 => {
+			if len("a") == 1 {
+				fmt.Println("one")
+			} else {
+				fmt.Println("other")
+			}
+		}
+		_ => {}
+	}
+}

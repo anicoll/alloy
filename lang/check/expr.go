@@ -127,8 +127,13 @@ func (f *fn) valueBlock(b *ast.Block, want *types.Type, stmt bool) (*opd, bool) 
 		stmts := b.Stmts
 		var last ast.Expr
 		if n := len(stmts); n > 0 && !stmt {
-			if es, ok := stmts[n-1].(*ast.ExprStmt); ok {
-				last, stmts = es.X, stmts[:n-1]
+			switch s := stmts[n-1].(type) {
+			case *ast.ExprStmt:
+				last, stmts = s.X, stmts[:n-1]
+			case *ast.IfStmt:
+				if x := ifValue(s); x != nil {
+					last, stmts = x, stmts[:n-1]
+				}
 			}
 		}
 		term = f.stmts(stmts)

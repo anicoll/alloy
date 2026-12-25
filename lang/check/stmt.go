@@ -194,7 +194,11 @@ func (f *fn) let(name string, x hir.Expr, o *opd, pos ast.Pos) {
 	c := f.c
 	t := x.Type()
 	if t.Kind == types.Void || t.Kind == types.Never {
-		f.errf(pos, "%s has no value", orDefault(o.name, "this"))
+		if o.noValue != nil {
+			f.errf(*o.noValue, armNoValue)
+		} else {
+			f.errf(pos, "%s has no value", orDefault(o.name, "this"))
+		}
 		t = c.bad
 	}
 	if name == "_" {

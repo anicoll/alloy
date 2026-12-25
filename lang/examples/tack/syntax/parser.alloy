@@ -1,0 +1,460 @@
+package syntax
+
+type local struct {
+	name string
+	slot int
+}
+
+// funcScope is what the parser knows of a function it is inside of.
+type funcScope struct {
+	locals   []local // visible ones, innermost last
+	shared   []bool  // one for each slot
+	captures []Capture
+	captured []string // the names of captures
+}
+
+type parser struct {
+	tokens  []token
+	pos     int
+	scopes  []funcScope
+	globals []string
+	depth   int // of blocks at the top level; 0 is where globals are declared
+}
+
+// Parse reads a script. builtins are the names of the first globals.
+func Parse(src string, builtins []string) Result[Script] {
+	p := parser{tokens: lex(src)?, scopes: []funcScope{funcScope{}}, globals: builtins.clone()}
+	body := []Stmt{}
+	for !p.at(end) {
+		body.append(p.statement()?)
+	}
+	top := p.scopes.pop().unwrap()
+	main := Function{Name: "main", Slots: len(top.shared), Shared: move(top.shared), Body: body}
+	return Ok(Script{Main: shared(main), Globals: move(p.globals)})
+}
+
+// ---- tokens ----
+
+func (p parser) at(k tokenKind) bool {
+	return p.tokens[p.pos].kind == k
+}
+
+func (p parser) atWord(w string) bool {
+	return match p.tokens[p.pos].kind {
+		word(have) => have == w
+		_ => false
+	}
+}
+
+func (p parser) line() int {
+	return p.tokens[p.pos].line
+}
+
+func (p mut parser) accept(w string) bool {
+	if p.atWord(w) {
+		p.pos++
+		return true
+	}
+	return false
+}
+
+func (p parser) unexpected(want string) error {
+	return errorf("line %d: expected %s, found %v", p.line(), want, p.tokens[p.pos])
+}
+
+func (p mut parser) expect(w string) Result[void] {
+	if p.accept(w) {
+		return Ok()
+	}
+	return Err(p.unexpected("\"" + w + "\""))
+}
+
+func (p mut parser) ident() Result[string] {
+	match p.tokens[p.pos].kind {
+		name(s) => {
+			p.pos++
+			return Ok(s.clone())
+		}
+		_ => return Err(p.unexpected("a name"))
+	}
+}
+
+func (p mut parser) skipNewlines() {
+	for p.at(newline) {
+		p.pos++
+	}
+}
+
+func (p mut parser) endStatement() Result[void] {
+	if p.at(newline) {
+		p.pos++
+	} else if !p.atWord("}") && !p.at(end) {
+		return Err(p.unexpected("the end of the line"))
+	}
+	return Ok()
+}
+
+// ---- names ----
+
+func (p mut parser) top() &mut funcScope {
+	return p.scopes[len(p.scopes)-1]
+}
+
+func (p mut parser) newSlot(name string) int {
+	s := p.top()
+	slot := len(s.shared)
+	s.shared.append(false)
+	s.locals.append(local{name: name.clone(), slot: slot})
+	return slot
+}
+
+// global is the number of a global, which is made if there is none.
+func (p mut parser) global(name string) int {
+	return match p.globals.index(name) {
+		Some(i) => i
+		None => {
+			p.globals.append(name.clone())
+			len(p.globals) - 1
+		}
+	}
+}
+
+func (s funcScope) find(name string) Option[int] {
+	for i := len(s.locals) - 1; i >= 0; i-- {
+		if s.locals[i].name == name {
+			return Some(s.locals[i].slot)
+		}
+	}
+	return None
+}
+
+// capture makes a variable of a function around function f known in f, by way
+// of every function between.
+func (p mut parser) capture(f int, name string) Option[int] {
+	if f == 0 {
+		return None
+	}
+	if Some(i) := p.scopes[f].captured.index(name) {
+		return Some(i)
+	}
+	var from Capture = match p.scopes[f-1].find(name) {
+		Some(slot) => {
+			p.scopes[f-1].shared[slot] = true
+			FromSlot(slot)
+		}
+		None => FromCapture(p.capture(f-1, name)?)
+	}
+	p.scopes[f].captures.append(from)
+	p.scopes[f].captured.append(name.clone())
+	return Some(len(p.scopes[f].captures) - 1)
+}
+
+func (p mut parser) variable(name string) Expr {
+	if Some(slot) := p.top().find(name) {
+		return Local(slot)
+	}
+	if Some(i) := p.capture(len(p.scopes)-1, name) {
+		return Captured(i)
+	}
+	return Global(p.global(name))
+}
+
+// ---- statements ----
+
+func (p mut parser) block() Result[[]Stmt] {
+	p.expect("{")?
+	visible := len(p.top().locals)
+	p.depth++
+	body := []Stmt{}
+	p.skipNewlines()
+	for !p.accept("}") {
+		body.append(p.statement()?)
+		p.skipNewlines()
+	}
+	p.depth--
+	p.top().locals.truncate(visible)
+	return Ok(body)
+}
+
+func (p mut parser) statement() Result[Stmt] {
+	line := p.line()
+	if p.accept("if") {
+		s := p.ifStatement()?
+		p.endStatement()?
+		return Ok(s)
+	}
+	var s Stmt = match p.tokens[p.pos].kind {
+		word("let") => {
+			p.pos++
+			name := p.ident()?
+			p.expect("=")?
+			value := p.expr()?
+			p.declare(name, value)
+		}
+		word("while") => {
+			p.pos++
+			cond := p.expr()?
+			While(cond, p.block()?)
+		}
+		word("for") => {
+			p.pos++
+			name := p.ident()?
+			p.expect("in")?
+			over := p.expr()?
+			slot := p.newSlot(name)
+			body := p.block()?
+			_ = p.top().locals.pop()
+			For(slot, over, body, line)
+		}
+		word("return") => {
+			p.pos++
+			if p.at(newline) || p.atWord("}") {
+				Return(Nil)
+			} else {
+				Return(p.expr()?)
+			}
+		}
+		word("break") => {
+			p.pos++
+			Break
+		}
+		word("continue") => {
+			p.pos++
+			Continue
+		}
+		word("fn") if p.pos+1 < len(p.tokens) && p.nextIsName() => {
+			p.pos++
+			name := p.ident()?
+			p.namedFunction(name)?
+		}
+		_ => p.simple(line)?
+	}
+	p.endStatement()?
+	return Ok(s)
+}
+
+func (p parser) nextIsName() bool {
+	return match p.tokens[p.pos+1].kind {
+		name(_) => true
+		_ => false
+	}
+}
+
+func (p mut parser) atTop() bool {
+	return p.depth == 0 && len(p.scopes) == 1
+}
+
+func (p mut parser) declare(name string, value own Expr) Stmt {
+	if p.atTop() {
+		return SetGlobal(p.global(name), value)
+	}
+	return Declare(p.newSlot(name), value)
+}
+
+// namedFunction declares the name first, so that the function can call itself.
+func (p mut parser) namedFunction(name string) Result[Stmt] {
+	if p.atTop() {
+		g := p.global(name)
+		return Ok(SetGlobal(g, p.function(name)?))
+	}
+	slot := p.newSlot(name)
+	return Ok(Declare(slot, p.function(name)?))
+}
+
+func (p mut parser) ifStatement() Result[Stmt] {
+	cond := p.expr()?
+	then := p.block()?
+	other := []Stmt{}
+	if p.accept("else") {
+		if p.accept("if") {
+			other.append(p.ifStatement()?)
+		} else {
+			other = p.block()?
+		}
+	}
+	return Ok(If(cond, then, other))
+}
+
+// simple is an assignment or an expression on its own.
+func (p mut parser) simple(line int) Result[Stmt] {
+	e := p.expr()?
+	if !p.accept("=") {
+		return Ok(Eval(e))
+	}
+	value := p.expr()?
+	return match move(e) {
+		Local(i) => Ok(SetLocal(i, value))
+		Captured(i) => Ok(SetCaptured(i, value))
+		Global(i) => Ok(SetGlobal(i, value))
+		Index(object, key, _) => Ok(SetIndex(*object, *key, value, line))
+		_ => Err(errorf("line %d: only a variable or an element can be assigned to", line))
+	}
+}
+
+// ---- expressions ----
+
+func (p mut parser) expr() Result[Expr] {
+	left := p.andExpr()?
+	for p.accept("or") {
+		left = Or(box(left), box(p.andExpr()?))
+	}
+	return Ok(left)
+}
+
+func (p mut parser) andExpr() Result[Expr] {
+	left := p.binary(0)?
+	for p.accept("and") {
+		left = And(box(left), box(p.binary(0)?))
+	}
+	return Ok(left)
+}
+
+// operator gives the operator the parser is at, if it binds at this level.
+func (p parser) operator(level int) Option[Op] {
+	w := match p.tokens[p.pos].kind {
+		word(w) => w
+		_ => return None
+	}
+	op, at := match w {
+		"==" => (Op.Eq, 0)
+		"!=" => (Op.Ne, 0)
+		"<" => (Op.Lt, 1)
+		"<=" => (Op.Le, 1)
+		">" => (Op.Gt, 1)
+		">=" => (Op.Ge, 1)
+		"+" => (Op.Add, 2)
+		"-" => (Op.Sub, 2)
+		"*" => (Op.Mul, 3)
+		"/" => (Op.Div, 3)
+		"%" => (Op.Mod, 3)
+		_ => return None
+	}
+	if at != level {
+		return None
+	}
+	return Some(op)
+}
+
+func (p mut parser) binary(level int) Result[Expr] {
+	if level == 4 {
+		return p.unary()
+	}
+	left := p.binary(level + 1)?
+	for Some(op) := p.operator(level) {
+		line := p.line()
+		p.pos++
+		left = Binary(op, box(left), box(p.binary(level + 1)?), line)
+	}
+	return Ok(left)
+}
+
+func (p mut parser) unary() Result[Expr] {
+	line := p.line()
+	if p.accept("-") {
+		return Ok(Negate(box(p.unary()?), line))
+	}
+	if p.accept("not") {
+		return Ok(Not(box(p.unary()?)))
+	}
+	return p.postfix()
+}
+
+func (p mut parser) postfix() Result[Expr] {
+	e := p.primary()?
+	for {
+		line := p.line()
+		if p.accept("(") {
+			e = Call(box(e), p.list(")")?, line)
+		} else if p.accept("[") {
+			key := p.expr()?
+			p.expect("]")?
+			e = Index(box(e), box(key), line)
+		} else if p.accept(".") {
+			key := Expr.Text(shared(p.ident()?))
+			e = Index(box(e), box(key), line)
+		} else {
+			return Ok(e)
+		}
+	}
+}
+
+// list reads expressions up to the closing bracket.
+func (p mut parser) list(closing string) Result[[]Expr] {
+	items := []Expr{}
+	p.skipNewlines()
+	for !p.accept(closing) {
+		items.append(p.expr()?)
+		p.skipNewlines()
+		if !p.accept(",") && !p.atWord(closing) {
+			return Err(p.unexpected("\",\" or \"" + closing + "\""))
+		}
+		p.skipNewlines()
+	}
+	return Ok(items)
+}
+
+func (p mut parser) primary() Result[Expr] {
+	t := p.tokens[p.pos].clone()
+	p.pos++
+	match t.kind {
+		number(n) => return Ok(Number(n))
+		text(s) => return Ok(Expr.Text(shared(s.clone())))
+		name(s) => return Ok(p.variable(s))
+		word("nil") => return Ok(Nil)
+		word("true") => return Ok(Bool(true))
+		word("false") => return Ok(Bool(false))
+		word("fn") => return p.function("fn")
+		word("[") => return Ok(List(p.list("]")?))
+		word("{") => return p.mapLiteral()
+		word("(") => {
+			e := p.expr()?
+			p.expect(")")?
+			return Ok(e)
+		}
+		_ => {
+			p.pos--
+			return Err(p.unexpected("an expression"))
+		}
+	}
+}
+
+func (p mut parser) mapLiteral() Result[Expr] {
+	pairs := [](Expr, Expr){}
+	p.skipNewlines()
+	for !p.accept("}") {
+		key := p.expr()?
+		p.expect(":")?
+		pairs.append((key, p.expr()?))
+		p.skipNewlines()
+		if !p.accept(",") && !p.atWord("}") {
+			return Err(p.unexpected("\",\" or \"}\""))
+		}
+		p.skipNewlines()
+	}
+	return Ok(Map(pairs))
+}
+
+// function reads "(a, b) { .. }".
+func (p mut parser) function(name string) Result[Expr] {
+	p.scopes.append(funcScope{})
+	p.expect("(")?
+	params := 0
+	for !p.accept(")") {
+		if params > 0 {
+			p.expect(",")?
+		}
+		param := p.ident()?
+		_ = p.newSlot(param)
+		params++
+	}
+	body := p.block()?
+	funcScope{shared: slots, captures: captures, ..} := p.scopes.pop().unwrap()
+	return Ok(Func(shared(Function{
+		Name:     name.clone(),
+		Params:   params,
+		Slots:    len(slots),
+		Shared:   slots,
+		Captures: captures,
+		Body:     body,
+	})))
+}

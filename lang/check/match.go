@@ -145,6 +145,9 @@ func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 		}
 	}
 	r := val(m, res, e.Pos)
+	if !stmt && res.Kind == types.Void {
+		r.noValue = f.valueless(e, vals)
+	}
 	for i, v := range vals {
 		body := v.x
 		if !stmt && res.Kind != types.Void && res.Kind != types.Never {

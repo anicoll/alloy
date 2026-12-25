@@ -264,7 +264,8 @@ Go's operators and precedence, with these differences:
   ```go
   area := match s {
       Circle(r)  => 3.14 * r * r
-      Rect(w, h) => { x := w * h; x }      // a block's last expression is its value
+      Rect(w, h) => { x := w * h; x }      // a block's last expression is its value,
+                                           // also when it ends in if .. else ..
       _          => 0.0
   }
   ```
@@ -279,6 +280,7 @@ Go's operators and precedence, with these differences:
 - `User{Name: n, Age: a} := u` and `(a, (b, _)) := f()` declare the names of a
   struct or tuple pattern that always matches. As with `match`, the parts of a
   place are borrowed, the parts of a temporary or `move(u)` are moved out.
+  `for _, (a, b) := range pairs` does the same for each element, or for a key.
 - `if Some(v) := expr { } else { }` and `for Some(v) := expr { }` test one pattern.
 - `if`, `for` (all Go forms, `range` over lists, arrays, strings, maps,
   channels and integers), labelled `break`/`continue`, `switch` (expression and
@@ -375,7 +377,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `remove(k) Option[V]`, `reserve(n)`, `keys()`, `values()`, `clear()`, `len(m)`.
   Iteration order is insertion order if nothing was removed.
 - Option: `is_some is_none unwrap expect(msg) or(v) or_else(f) map(f) and_then(f)
-  take ok_or(msg)`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
+  take ok_or(msg)`, and `cloned()` on an `Option[&T]`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
   rand unicode testing json log regexp os/exec os/signal
@@ -450,7 +452,9 @@ exit, on panic, and before reading stdin when it is a terminal.
   `select` with `case v := <-ch:` (v is `Option[T]`), `case ch <- v:`, `default:`.
   `ch.clone()` makes another handle to the same channel.
 - `shared(v)` makes `shared[T]`, an atomically counted read-only handle;
-  `.clone()` adds a handle. `Mutex[T]`: `mutex(v)`, `m.with(func(v mut T) { .. })`.
+  `.clone()` adds a handle, `a.same(b)` tells whether they share a value.
+  `Mutex[T]`: `mutex(v)`, `m.with(func(v mut T) { .. })`, which returns what the
+  func does (never a borrow of `v`), `m.get()` for a copy and `m.set(v)`.
   `Atomic`: `atomic(0)`, `add(n)`, `load()`, `store(n)`, `cas(old, new)`. These
   two may be changed through a read-only borrow.
 - `parallel(items, f)` splits work into chunks over all CPUs and returns
