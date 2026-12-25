@@ -329,7 +329,8 @@ In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
 so `xs[f(xs)]` sees the list as `f` left it.
 `x*y + z` and `x*y - z` on floats may be computed with one rounding (a fused
 multiply-add), also across statements and through a conversion such as
-`float64(x*y)`; which ones are depends on the CPU. Nothing else is reordered.
+`float64(x*y)`, and when the compiler works out constants; which ones are depends
+on the CPU and the optimiser. Nothing else is reordered.
 As in Go: `min`/`max` of floats give NaN if any argument is NaN and put -0
 below +0; index expressions on the left of an assignment are evaluated before
 the value; `defer` evaluates a call's arguments when it runs (arguments that own
@@ -500,7 +501,9 @@ optimise the library like user code.
 - `unchecked_get(xs, i) &T`, `likely(b)`, `unlikely(b)`.
 - `extern func rt_...` calls the C runtime. A program can't declare an `rt_`
   name. It can declare other C functions; the compiler trusts their signatures,
-  so this is the one place where a program can break memory safety.
+  so this is the one place where a program can break memory safety. Close a
+  descriptor that `os` or `net` gave out with its `Close`, not with C's `close`:
+  the scheduler must know that the number is free again.
 - `func [T any] (s mut []T) append(v own T)`: type parameters before the
   receiver let the prelude add methods to built-in types.
 

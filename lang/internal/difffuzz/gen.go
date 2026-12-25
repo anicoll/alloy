@@ -553,6 +553,11 @@ func (g *Gen) floatExpr(t *Type) *Node {
 			// Go rejects a constant zero divisor.
 			y = typed(y, t)
 		}
+		if op == "*" {
+			// Alloy may fuse x*y+z, and does so when it folds constants, also for a
+			// CPU without the instruction. It doesn't look into a call for that.
+			return n("prod["+t.a()+"]($0, $1)", "($0 * $1)", x, y)
+		}
 		return s("($0 "+op+" $1)", x, y)
 	case 3:
 		return s("(-$0)", typed(g.expr(t), t))

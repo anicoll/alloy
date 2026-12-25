@@ -20,6 +20,10 @@ func never() bool {
 	return false
 }
 
+func prod[T number](x T, y T) T {
+	return x * y
+}
+
 func nz[T number](v T) T {
 	if v == 0 {
 		return T(3)

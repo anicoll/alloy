@@ -118,7 +118,7 @@ func (v *versioner) run() *mir.Block {
 			any = any || c
 		}
 	}
-	if !any || size > maxVersionStmts || !v.h.survey() {
+	if !any || size > maxVersionStmts || v.leaves() || !v.h.survey() {
 		return nil
 	}
 	v.inHead, v.fresh, v.rows = map[mir.LocalID]bool{}, map[mir.LocalID]mir.LocalID{}, map[string]mir.LocalID{}
@@ -272,6 +272,16 @@ func (v *versioner) run() *mir.Block {
 		})
 	}
 	return twin[l.head]
+}
+
+// leaves: a round can end the loop, by a return, a break or a `?`. LLVM doesn't
+// vectorise such a loop, so the copy would only save its checks, and it makes a
+// small function too large to be inlined.
+func (v *versioner) leaves() bool {
+	l := v.h.l
+	return slices.ContainsFunc(l.blocks, func(b *mir.Block) bool {
+		return b != l.head && slices.ContainsFunc(mir.Succs(b.Term), func(s *mir.Block) bool { return !l.in[s] })
+	})
 }
 
 // everyRound: no round gets back to the header without going through b.

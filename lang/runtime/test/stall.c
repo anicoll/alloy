@@ -1,6 +1,7 @@
 // Progress when workers can't get to things: a late timer while every worker
 // computes, and tasks queued behind a blocking read. Without the monitor these
-// hang. Run with ALLOY_THREADS=1 and 2.
+// hang. Run with ALLOY_THREADS=1 and 2. Descriptors that tasks wait for must be
+// closed by rt_close, which tells the poller that the number may be reused.
 #include "t.h"
 #include <unistd.h>
 
@@ -47,7 +48,7 @@ int32_t alloy_main(void) {
     }
     for (int i = 0; i < 4; i++) go(&s, writer, ENV(fds[i][1]));
     rt_scope_join(&s);
-    for (int i = 0; i < 4; i++) close(fds[i][0]), close(fds[i][1]);
+    for (int i = 0; i < 4; i++) rt_close(fds[i][0]), rt_close(fds[i][1]);
   }
   puts("ok");
   return 0;

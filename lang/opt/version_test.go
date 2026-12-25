@@ -71,3 +71,17 @@ func TestVersionConditional(t *testing.T) {
 		t.Errorf("copy made: %v, marked slow: %v", fast != nil, slow.Slow)
 	}
 }
+
+// A `?` in the body leaves the loop.
+func TestVersionLeft(t *testing.T) {
+	l := build(0, 1, 0, nil)
+	next := l.f.NewBlock()
+	last := len(l.body.Stmts) - 1
+	next.Stmts, l.body.Stmts = l.body.Stmts[last:], l.body.Stmts[:last:last]
+	next.Term = l.body.Term
+	cond := mir.Operand{Kind: mir.OpCopy, Place: mir.L(l.c), Type: l.f.Locals[l.c].Type}
+	l.body.Term = &mir.If{Cond: cond, Then: next, Else: l.exit}
+	if fast, _ := versioned(l); fast != nil {
+		t.Error("copy made")
+	}
+}
