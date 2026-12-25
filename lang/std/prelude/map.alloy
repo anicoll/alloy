@@ -100,7 +100,7 @@ func __mark(r uint64) uint32 {
 func (m Map[K, V]) __home(s uint64, pair uint64) uint64 {
 	mask := m.mask
 	if unlikely(mask > 0x3ffffff) { // so big, or __FAR
-		return uint64(ptr_load(m.__r(int(^s & mask)))) & mask
+		return uint64(ptr_load(m.__r(int(^s & mask & ^__FAR)))) & mask
 	}
 	return (pair - (pair - s >> 26) & 31) & mask
 }

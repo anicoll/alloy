@@ -38,7 +38,9 @@ func __hash_bytes(p rawptr[byte], n int) uint64 {
 	}
 	// Both words of a number of up to 7 digits are alike, and like n in the low
 	// bits only; with b turned round, equal hashes are as rare as by chance.
-	return __mix(a ^ 0xe7037ed1a0b428db, (b << 32 | b >> 32) ^ 0xa0761d6478bd642f ^ uint64(n))
+	// n is spread out: where it met a byte of b, keys that differ in both would
+	// be equal.
+	return __mix(a ^ 0xe7037ed1a0b428db, (b << 32 | b >> 32) ^ (uint64(n) + 1) * 0xa0761d6478bd642f)
 }
 
 // __hash_long is apart to keep what is inlined for each use of a map small.
