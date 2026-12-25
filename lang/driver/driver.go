@@ -62,9 +62,9 @@ func (t *timer) phase(name string) {
 	t.last = time.Now()
 }
 
-// emitText writes a textual artefact to Out or standard output.
+// emitText writes a textual artefact to Out, or to standard output if that is "" or "-".
 func (o *Options) emitText(b []byte) error {
-	if o.Out != "" {
+	if o.Out != "" && o.Out != "-" {
 		return os.WriteFile(o.Out, b, 0o644)
 	}
 	_, err := o.Stdout.Write(b)
