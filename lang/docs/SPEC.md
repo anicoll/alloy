@@ -382,7 +382,11 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - map: `m[k]` yields `Option[&V]`; `m[k] = v`; `m[k] += x` starts from zero;
   `get(k)`, `get_mut(k)`, `get_or(k, d)`, `has(k)`, `insert(k, v)`,
   `remove(k) Option[V]`, `reserve(n)`, `keys()`, `values()`, `clear()`, `len(m)`.
-  Iteration order is insertion order if nothing was removed.
+  Iteration order is insertion order if nothing was removed; `remove` moves the
+  last entry into the place of the removed one. A map holds at most 2^31 entries.
+  Hashes have no secret or random part, so whoever chooses the keys can choose
+  keys that collide, and then each operation takes time in proportion to their
+  number: limit how many keys you take from an untrusted source.
 - Option: `is_some is_none unwrap expect(msg) or(v) or_else(f) map(f) and_then(f)
   take ok_or(msg)`, and `cloned()` on an `Option[&T]`. Result: `is_ok is_err unwrap or(v) map(f) map_err(f)
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
