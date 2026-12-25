@@ -1,0 +1,28 @@
+// The index fails in the middle of a loop, in a copy inside a copy: what came
+// before it must have happened, and nothing after.
+package main
+
+import "fmt"
+
+type Grid struct {
+	w     int
+	cells []int
+}
+
+func (g Grid) at(x int, y int) int { return g.cells[y*g.w+x] }
+
+func (g Grid) sum(x int, y int) int { return g.at(x, y) + g.at(x+1, y) }
+
+func main() {
+	g := Grid{w: 4, cells: make([]int, 12)}
+	seen := make([]int, 8)
+	for y := range 4 {
+		for x := range 4 {
+			if y == 2 && x == 2 {
+				fmt.Println(seen, "almost")
+			}
+			seen[x+y] += 1 + g.sum(x, y)
+		}
+	}
+	fmt.Println("not reached")
+}

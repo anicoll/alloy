@@ -1,56 +1,71 @@
 package opt
 
 import (
-	"os"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/anicoll/alloy/lang/ast"
-	"github.com/anicoll/alloy/lang/hir"
 	"github.com/anicoll/alloy/lang/mir"
 	"github.com/anicoll/alloy/lang/own/flow"
 	"github.com/anicoll/alloy/lang/types"
 )
 
-var knob = func() map[string]int {
-	m := map[string]int{"size": 40, "grow": 1500, "outside": 0, "write": 1, "chain": 1, "multi": 1, "class": 2}
-	for _, kv := range strings.Split(os.Getenv("INL"), ",") {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			m[k], _ = strconv.Atoi(v)
-		}
+// inlineCalls copies small functions into the loops that call them, so that the
+// passes after it can hoist and version the bounds checks inside: the nine of
+// `img.at(x, y)` in a blur. LLVM inlines them anyway, but only after us.
+//
+// It only takes callees where that pays (measured in issue 222): those that
+// check a bound or return an int, which may become part of an index. For
+// arithmetic on floats and structs LLVM's own inliner does better, and closures
+// passed to map or fold already end up as fast as a loop written by hand.
+//
+// Sound because a callee is a leaf: no calls, loops, drops, moves out of parts
+// or raw memory. Then
+//
+//   - it can't be recursive, defer, or run anything of a task;
+//   - its locals die with the copy. Those it was given (borrowed) stay as the
+//     caller left them;
+//   - nothing LLVM knew is lost. Its inliner turns noalias parameters into alias
+//     scopes that tell the callee's own accesses apart. That can only matter
+//     if the callee stores through one parameter and reaches memory through
+//     another, and those are left to LLVM.
+//
+// Each copied statement's position says which copy it belongs to (ast.Inlined),
+// from which codegen makes the same debug information that LLVM's inliner
+// would, so a stack trace still names the callee, its line and the call's.
+func inlineCalls(p *mir.Program) {
+	in := &inliner{p: p, small: map[*mir.Func]*shape{}, seen: map[*mir.Func]bool{}}
+	for _, f := range p.Funcs {
+		in.visit(f)
 	}
-	return m
-}()
+}
+
+const (
+	maxInlineSize  = 40   // statements of a callee
+	maxChainSize   = 80   // of a function without loops that others may copy in turn
+	maxInlineTotal = 1500 // copied into one function
+)
 
 type inliner struct {
 	p     *mir.Program
-	small map[*mir.Func]*shape // nil: not inlined
-	state map[*mir.Func]int
+	small map[*mir.Func]*shape // the functions that may be copied
+	seen  map[*mir.Func]bool
 	uses  []int // of the locals of the function being worked on
 }
 
 // shape is what inlining needs to know about a callee.
 type shape struct {
 	size    int
-	checks  bool
-	writes  bool   // stores through a borrow
+	writes  bool   // it stores through a borrow
 	changed []bool // locals written, moved or mutably borrowed
-	value   []bool // locals used other than through a deref
+	value   []bool // locals used other than to reach what they point to
 }
 
-func inlineCalls(p *mir.Program) {
-	in := &inliner{p: p, small: map[*mir.Func]*shape{}, state: map[*mir.Func]int{}}
-	for _, f := range p.Funcs {
-		in.visit(f)
-	}
-}
-
+// visit works on what f calls first, then on f.
 func (in *inliner) visit(f *mir.Func) {
-	if in.state[f] != 0 || f.Extern || len(f.Blocks) == 0 {
+	if in.seen[f] || f.Extern || len(f.Blocks) == 0 {
 		return
 	}
-	in.state[f] = 1
+	in.seen[f] = true
 	for _, b := range f.Blocks {
 		for _, s := range b.Stmts {
 			if c, ok := s.(*mir.Call); ok && c.Sym != "" {
@@ -61,20 +76,24 @@ func (in *inliner) visit(f *mir.Func) {
 		}
 	}
 	in.into(f)
-	in.small[f] = measure(f)
+	if s := measure(f); s != nil {
+		in.small[f] = s
+	}
 }
 
+// measure returns nil if f is not to be copied.
 func measure(f *mir.Func) *shape {
 	s := &shape{changed: make([]bool, len(f.Locals)), value: make([]bool, len(f.Locals))}
 	if f.Cold || f.Locals[0].Type.Kind == types.Never {
 		return nil
 	}
-	ok, returns := true, 0
+	ok, returns, checks := true, false, false
 	visit := func(p mir.Place, a flow.Acc, _ *mir.Operand) {
 		whole := len(p.Proj) == 0
 		if (whole || p.Proj[0].Kind != mir.ProjDeref) && a != flow.Dead {
 			s.value[p.Local] = true
 		}
+		ok = ok && !throughRaw(f, p)
 		switch a {
 		case flow.Write, flow.BorrowMut:
 			if !ownStorage(f, p) {
@@ -107,13 +126,13 @@ func measure(f *mir.Func) *shape {
 						return nil
 					}
 				case *mir.Intrinsic:
-					if !pureOp(x.Op) || x.Op == hir.NeedsDrop {
+					if !pureOp(x.Op) {
 						return nil
 					}
 				}
 				s.size++
 			case *mir.BoundsCheck:
-				s.checks = true
+				checks = true
 				s.size++
 			case *mir.NonZero:
 				s.size++
@@ -126,35 +145,22 @@ func measure(f *mir.Func) *shape {
 		flow.Term(b.Term, visit)
 		switch b.Term.(type) {
 		case *mir.Return:
-			returns++
+			returns = true
 		case *mir.If, *mir.Switch, *mir.Panic:
 			s.size++
 		}
 	}
-	if !ok || returns == 0 || s.size > knob["size"] || knob["multi"] == 0 && len(f.Blocks) > 1 {
+	if !ok || !returns || s.size > maxInlineSize || !checks && !isInt64(f.Locals[0].Type) {
 		return nil
 	}
-	switch knob["class"] {
-	case 1:
-		if !s.checks {
-			return nil
-		}
-	case 2:
-		if !s.checks && !isInt64(f.Locals[0].Type) {
-			return nil
-		}
-	}
 	if s.writes {
-		if knob["write"] == 0 {
-			return nil
-		}
-		n := 0
+		reach := 0 // parameters that lead to memory
 		for _, l := range f.Locals[1 : 1+f.NParams] {
-			if l.Type.HoldsBorrow() || l.Type.Kind == types.RawPtr || l.Type.Kind == types.Func {
-				n++
+			if !l.Type.IsCopy() || l.Type.HoldsBorrow() || l.Type.Kind == types.RawPtr || l.Type.Kind == types.Func {
+				reach++
 			}
 		}
-		if n > 1 && knob["write"] < 2 {
+		if reach > 1 {
 			return nil
 		}
 	}
@@ -173,6 +179,17 @@ func ownStorage(f *mir.Func, p mir.Place) bool {
 	return true
 }
 
+func throughRaw(f *mir.Func, p mir.Place) bool {
+	t := f.Locals[p.Local].Type
+	for _, j := range p.Proj {
+		if t.Kind == types.RawPtr {
+			return true
+		}
+		t = j.Type
+	}
+	return false
+}
+
 // leafAfter: every call f makes can be replaced, so that f may then be copied
 // into a loop itself.
 func (in *inliner) leafAfter(f *mir.Func) bool {
@@ -186,6 +203,7 @@ func (in *inliner) leafAfter(f *mir.Func) bool {
 	return true
 }
 
+// into replaces calls in f.
 func (in *inliner) into(f *mir.Func) {
 	g := flow.NewGraph(f)
 	hot := map[*mir.Block]bool{}
@@ -202,8 +220,9 @@ func (in *inliner) into(f *mir.Func) {
 			}
 		}
 	}
-	all := knob["outside"] == 1 || !f.IsClosure && !loops && knob["chain"] == 1 && total <= 2*knob["size"] && in.leafAfter(f)
-	budget := knob["grow"]
+	// A function without loops is worth it if it can then be copied itself.
+	all := !loops && !f.IsClosure && total <= maxChainSize && in.leafAfter(f)
+	budget := maxInlineTotal
 	in.uses = make([]int, len(f.Locals))
 	for _, b := range f.Blocks {
 		mentioned(b, func(l mir.LocalID) { in.uses[l]++ })
@@ -235,9 +254,6 @@ func (in *inliner) block(f *mir.Func, b *mir.Block, budget *int) *mir.Block {
 			continue
 		}
 		*budget -= sh.size
-		if knob["v"] == 1 {
-			println(f.Sym, "<-", g.Sym, sh.size)
-		}
 		k := &inlineCopy{in: in, f: f, g: g, call: c, sites: map[*ast.Inlined]*ast.Inlined{}}
 		out = k.bind(out, sh)
 		if len(g.Blocks) == 1 {
@@ -293,6 +309,7 @@ func (k *inlineCopy) pos(p ast.Pos) ast.Pos {
 	return p
 }
 
+// site is the copy that code from in, itself a copy in the callee, belongs to in f.
 func (k *inlineCopy) site(in *ast.Inlined) *ast.Inlined {
 	if s := k.sites[in]; s != nil {
 		return s
@@ -305,6 +322,7 @@ func (k *inlineCopy) site(in *ast.Inlined) *ast.Inlined {
 	return s
 }
 
+// bind gives the callee's locals names in f and its parameters their values.
 func (k *inlineCopy) bind(out []mir.Stmt, sh *shape) []mir.Stmt {
 	k.names, k.bound = make([]mir.LocalID, len(k.g.Locals)), make([]bool, len(k.g.Locals))
 	k.ren = renamer{local: func(l mir.LocalID) mir.LocalID { return k.names[l] }, behind: map[mir.LocalID]mir.Place{}}
@@ -372,6 +390,7 @@ func (k *inlineCopy) borrowed(out []mir.Stmt, t mir.LocalID) (int, mir.Place) {
 	return -1, none
 }
 
+// stmts appends a copy of b's statements to out.
 func (k *inlineCopy) stmts(out []mir.Stmt, b *mir.Block) []mir.Stmt {
 	for _, s := range b.Stmts {
 		switch d := s.(type) {
