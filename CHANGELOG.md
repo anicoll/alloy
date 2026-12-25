@@ -41,6 +41,11 @@ promises.
 - `http.Client` leaves out `Cookie` and `Proxy-Authorization`, as it did
   `Authorization`, once a redirect leaves the first host.
 
+### Fixed
+
+- Programs built with `--sanitize` start on macOS. Leaks aren't looked for
+  there.
+
 ### Deprecated
 
 - `crypto/sha1.New` and `crypto/sha1.Sum` are deprecated: SHA-1 is

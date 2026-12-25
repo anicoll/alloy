@@ -30,7 +30,8 @@ to LLVM as `noalias`, `readonly`, `nonnull`, `dereferenceable`, `range`.
 
 `alloyc build|run --sanitize` compiles the program and the runtime with
 AddressSanitizer: out-of-bounds access, use after free, double free and leaks
-stop the program with a report. `--sanitize=thread` finds data races. Without an
+stop the program with a report (on macOS, leaks aren't looked for).
+`--sanitize=thread` finds data races. Without an
 `-O` flag they use `-O0`. The compiler is meant to make every report impossible,
 so one is a compiler or library bug. `ALLOY_SANITIZE=1 go test ./tests` runs the
 corpus this way.
