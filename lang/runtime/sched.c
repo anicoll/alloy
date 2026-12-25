@@ -1601,7 +1601,9 @@ static void root_entry(void *env, void *result) {
 static void init_limits(void) {
   void *m = mmap(NULL, GUARD_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (m != MAP_FAILED) {
-    guard_advice = madvise(m, GUARD_SIZE, MADV_GUARD_INSTALL) == 0;
+    // An emulator may take advice it doesn't know for a hint and ignore it, so
+    // see whether the page is really out of reach.
+    guard_advice = madvise(m, GUARD_SIZE, MADV_GUARD_INSTALL) == 0 && access(m, F_OK) != 0 && errno == EFAULT;
     munmap(m, GUARD_SIZE);
   }
   if (!guard_advice) {
