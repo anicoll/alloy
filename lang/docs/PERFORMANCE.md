@@ -33,7 +33,9 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   make an `Err` are laid out away from the main path (`opt/likely.go`).
 - **Copies nobody can tell from a borrow or a move are not made** (`own/improve.go`).
   `total[string(b)] += 1`, `f(x.clone())` where `f` only reads, and `x.clone()` at
-  the last use of `x` copy nothing. The compiler makes the change and runs the
+  the last use of `x` copy nothing. The parts that `strings.Split`, `SplitN` and
+  `Fields` return stay views of the string where they are only read and the string
+  doesn't change before their last use (`own/pieces.go`). The compiler makes the change and runs the
   borrow checker on the result: it stays only if the program would also have been
   accepted written that way. Types with a `clone` or `drop` method are left alone.
 - **`a + b + c` allocates once**, and `s += a + b` appends twice.
@@ -60,7 +62,9 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 - Keep results of helper calls out of the first statements of hot loops: a call
   that isn't inlined ends the part that can be hoisted.
 - Clone late. `s[a:b]`, `strings.TrimSpace`, `Scanner.Text` and borrows of
-  elements allocate nothing; `.clone()`, `string(..)` and `strings.Split` do.
+  elements allocate nothing; `.clone()` and `string(..)` do. `strings.Split`
+  allocates the list, and the parts too if you change them, move them out or
+  return the list.
 - Give a map its size too, if you know it: `make(map[string]int, n)`, `m.reserve(n)`.
   Keys over 23 bytes cost an allocation and one more cache miss per lookup.
   Integer keys are the cheapest.
@@ -124,12 +128,33 @@ Where Alloy is behind:
   list, so each lookup first follows a pointer to the word. The same C program with
   its words behind pointers takes as long as Alloy. Go's map was even in this
   run, and slower in others. Rust's default hash is made to resist attacks.
-- **lz**, **strbuild**, **nbody** and **raytrace** were 14 to 25 % behind in this run.
+- **lz**, **nbody** and **raytrace** were 14 to 25 % behind in this run.
   Built for `x86-64-v3` instead of the machine's own CPU, lz and nbody are ahead of
-  C, so there the choice of vector width decides. In strbuild `strconv.Itoa`
-  allocates a string that the C writes to a buffer.
+  C, so there the choice of vector width decides.
 - **bigint** has the same inner loop as the C++, instruction for instruction. The
   rest is unexplained.
+
+### Text and maps since then
+
+The table is older than these changes: views from `Split` and `Fields`, decimal
+numbers written and text scanned eight bytes at a time, lists that grow without
+their header going to memory, and a table for size classes. Milliseconds, best of 11
+runs that took turns, on 2026-12-25, on a busier machine: compare only within a row.
+For csvagg, logagg and lru the last column is C++.
+
+| Benchmark | Before | Now | C |
+|---|---|---|---|
+| calcexpr | 155 | 147 | 298 |
+| csvagg | 67 | 61 | 115 |
+| jsonparse | 72 | 69 | 71 |
+| logagg | 110 | 72 | 121 |
+| lru | 206 | 180 | 329 |
+| printints | 133 | 110 | 314 |
+| strbuild | 129 | 106 | 114 |
+| wordmap | 178 | 171 | 130 |
+
+readlines, runes, linkedlist, binarytrees, intmap, structlist, histogram, dijkstra,
+editdist, tryresult and closures did not change beyond the noise.
 
 ### How to measure
 
