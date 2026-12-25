@@ -53,6 +53,7 @@ package main
 
 import "strings"                    // std package
 import "./geometry"                 // directory next to this package
+import "github.com/bob/tables"      // package of another repository: see PACKAGES.md
 
 const limit = 100                   // typed or untyped constants, iota works
 
