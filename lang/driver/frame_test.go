@@ -46,6 +46,8 @@ func keepFunc(fs mut []func(int) int, f own func(int) int) { fs.append(f) }
 		{"two alive in a loop", `func f(n int) int { a := box(0); for i := 0; i < n; i++ { b := box(i); a = b }; return *a }`, 2},
 		{"too large", `func f(n int) int { p := box([40]int{}); p[0] = n; return p[0] }`, 1},
 		{"large and recursive", `func f(n int) int { p := box([9]int{}); if n > 0 { p[1] = f(n - 1) }; return p[1] }`, 1},
+		{"large and recursive through a func value", `type R struct { f func(R, int) int }; func f(e R, n int) int { p := box([9]int{}); if n > 0 { p[1] = e.f(e, n - 1) }; return p[1] }; func start() int { return f(R{f: f}, 3) }`, 1},
+		{"large and recursive through an interface", `type V interface { visit(vs []V, n int) int }; type A struct { k int }; func (a A) visit(vs []V, n int) int { return f(vs, n - 1) + a.k }; func f(vs []V, n int) int { p := box([9]int{}); if n > 0 { p[1] = vs[0].visit(vs, n) }; return p[1] }; func start() int { return f([]V{A{k: 1}}, 3) }`, 1},
 		{"small and recursive", `func f(n int) int { p := box(n); if n > 0 { *p += f(n - 1) }; return *p }`, 0},
 
 		{"closure called", `func f(n int) int { g := own func(x int) int { return x + n }; return g(1) + use(g) }`, 0},

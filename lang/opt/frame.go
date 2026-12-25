@@ -487,9 +487,40 @@ func frameSize(t *types.Type) int64 {
 	return word(n)
 }
 
-// recursive finds the functions that may be entered again while they run,
-// through calls by name. Through func values everything might be.
+// recursive finds the functions that may be entered again while they run. A
+// call of a func value or an interface method may reach every function that is
+// used as one.
 func recursive(p *mir.Program) map[*mir.Func]bool {
+	unknown := &mir.Func{} // whatever an indirect call reaches
+	calls := map[*mir.Func][]*mir.Func{}
+	edge := func(f *mir.Func, sym string) {
+		if g := p.BySym[sym]; g != nil && !g.Extern {
+			calls[f] = append(calls[f], g)
+		}
+	}
+	for _, v := range p.VTables {
+		for _, m := range v.Methods {
+			edge(unknown, m)
+		}
+	}
+	for _, f := range p.Funcs {
+		for _, b := range f.Blocks {
+			for _, s := range b.Stmts {
+				switch s := s.(type) {
+				case *mir.Call:
+					if s.Sym == "" {
+						calls[f] = append(calls[f], unknown)
+					} else {
+						edge(f, s.Sym)
+					}
+				case *mir.Assign:
+					if v, ok := s.X.(*mir.FuncVal); ok {
+						edge(unknown, v.Sym)
+					}
+				}
+			}
+		}
+	}
 	// Tarjan's strongly connected components.
 	index, low := map[*mir.Func]int{}, map[*mir.Func]int{}
 	onStack, out := map[*mir.Func]bool{}, map[*mir.Func]bool{}
@@ -500,25 +531,15 @@ func recursive(p *mir.Program) map[*mir.Func]bool {
 		low[f] = index[f]
 		stack = append(stack, f)
 		onStack[f] = true
-		for _, b := range f.Blocks {
-			for _, s := range b.Stmts {
-				c, ok := s.(*mir.Call)
-				if !ok || c.Sym == "" {
-					continue
-				}
-				g := p.BySym[c.Sym]
-				if g == nil || g.Extern {
-					continue
-				}
-				if g == f {
-					out[f] = true
-				}
-				if index[g] == 0 {
-					visit(g)
-					low[f] = min(low[f], low[g])
-				} else if onStack[g] {
-					low[f] = min(low[f], index[g])
-				}
+		for _, g := range calls[f] {
+			if g == f {
+				out[f] = true
+			}
+			if index[g] == 0 {
+				visit(g)
+				low[f] = min(low[f], low[g])
+			} else if onStack[g] {
+				low[f] = min(low[f], index[g])
 			}
 		}
 		if low[f] != index[f] {
