@@ -518,7 +518,7 @@ func (s __H2State) __ready(i int, want int) bool {
 	case __wData:
 		return s.mux.streams[i].pos < len(s.mux.streams[i].recv) || s.mux.streams[i].ended
 	}
-	if s.mux.streams[i].done || (s.mux.streams[i].ended && s.mux.streams[i].status >= 300) {
+	if s.mux.streams[i].done || s.mux.streams[i].status >= 300 {
 		return true
 	}
 	return want == __wRoom && len(s.mux.streams[i].send) - s.mux.streams[i].sent < __sendMost
@@ -639,6 +639,8 @@ func (r __H2Request) __drain(out mut []byte, limit int) Result[bool] {
 func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bool, out mut []byte, limit int) Result[bool] {
 	off := 0
 	for {
+		// A server that always has room must not get past the time limit.
+		__in_time(at)?
 		if collect {
 			_ = r.__drain(out, limit)?
 		}
@@ -647,7 +649,7 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bo
 			if s.mux.streams[i].reset {
 				return __Took{n: 0, over: true, want: 0, why: s.mux.streams[i].why.clone()}
 			}
-			if s.mux.streams[i].done || (s.mux.streams[i].ended && s.mux.streams[i].status >= 300) {
+			if s.mux.streams[i].done || s.mux.streams[i].status >= 300 {
 				return __Took{n: 0, over: true, want: 0, why: ""}
 			}
 			off += s.mux.__queue(i, data[off:])
@@ -670,6 +672,13 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bo
 		}
 		r.__until(t.want, collect, at, begun)?
 	}
+}
+
+func __in_time(at int) Result[void] {
+	if at != 0 && __now() >= at {
+		return Err(errorf("http: i/o timeout"))
+	}
+	return Ok()
 }
 
 // __read gives the next bytes of the response's body, 0 at its end, waiting at
@@ -883,6 +892,10 @@ func __pick(pool mut __Pool, key string, spare mut []shared[__H2Conn]) __Pick {
 				if s.__has_room() {
 					return 1
 				}
+				// Nothing will give an idle one room.
+				if len(s.mux.streams) == 0 {
+					return 2
+				}
 				return 0
 			})
 			if state == 2 {
@@ -1068,6 +1081,7 @@ func (c Client) __h2_exchange(q mut __H2Request, body []byte, asked bool, starte
 	packed := c.__packed(res, asked)
 	limit := c.__wire_limit(packed)
 	for !q.__drain(res.Body, limit)? {
+		__in_time(at)?
 		q.__until(__wData, false, at, begun)?
 	}
 	q.__close()

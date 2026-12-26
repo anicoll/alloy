@@ -886,6 +886,22 @@ func TestHTTP2ClientRetry(t *testing.T) {
 	})
 	check("idle, then GOAWAY", c.run("get,0,"+u+"/", "sleep=300", "post,1,"+u+"/"), []string{ok, ok}, "conn 0 stream 1", "conn 1 stream 1")
 
+	// A connection that goes silent is asked before it is used again.
+	u = c.frames(func(w *h2Conn) {
+		w.send(h2Settings, 0, 0, nil)
+		for {
+			r, more := w.request()
+			if !more {
+				return
+			}
+			note("conn %d stream %d", w.n, r.id)
+			if w.n > 0 {
+				w.reply(r.id, 1, ":status", "200")
+			}
+		}
+	})
+	check("silent", c.run("timeout=1500", "get,0,"+u+"/", "get,0,"+u+"/"), []string{"error: http: i/o timeout", ok}, "conn 0 stream 1", "conn 1 stream 1")
+
 	// The limit of streams lowered while requests run.
 	var open, most atomic.Int32
 	u = c.frames(func(w *h2Conn) {
