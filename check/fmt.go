@@ -27,7 +27,7 @@ var fmtFuncs = map[string]fmtFunc{
 	"Eprintln": {"__fmt_stderr", false, true}, "Eprint": {"__fmt_stderr", false, false}, "Eprintf": {"__fmt_stderr", true, false},
 	"Sprintln": {"__fmt_string", false, true}, "Sprint": {"__fmt_string", false, false}, "Sprintf": {"__fmt_string", true, false},
 	"Fprintln": {"", false, true}, "Fprint": {"", false, false}, "Fprintf": {"", true, false},
-	"Errorf": {"__fmt_error", true, false},
+	"Errorf":   {"__fmt_error", true, false},
 	"Appendln": {intoList, false, true}, "Append": {intoList, false, false}, "Appendf": {intoList, true, false},
 }
 
