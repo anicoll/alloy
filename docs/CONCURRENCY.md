@@ -154,9 +154,9 @@ priorities are ignored, and there is no HTTP/2 without TLS. A program that
 serves https carries the code whether it sets the field or not, about 130 KiB
 of it; one that serves only plain HTTP, or is a client, doesn't.
 
-On loopback, with Go's client as the load, a 13-byte response took 13 to 21 us
-of server CPU against 31 to 33 us for Go's server, and 1 MB downloads ran at
-1.3 to 1.4 GB/s on both, where the load generator was the limit.
+On loopback, with Go's client as the load, a 13-byte response took 12 to 22 us
+of server CPU against 30 to 36 us for Go's server, and 1 MB downloads ran at
+1.3 to 1.5 GB/s on both, where the load generator was the limit.
 
 ### Panics in handlers
 
