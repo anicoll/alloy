@@ -1,0 +1,18 @@
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() Result[void] {
+	path := os.TempDir() + "/alloy_file_sync_test"
+	f := os.Create(path)?
+	f.WriteString("data")?
+	f.SyncData()?
+	f.Sync()?
+	f.Close()?
+	fmt.Println(string(os.ReadFile(path)?))
+	os.Remove(path)?
+	return Ok()
+}

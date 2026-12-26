@@ -531,6 +531,13 @@ func (f File) Sync() Result[void]
 Sync returns when what was written has reached the disk.
 
 ```
+func (f File) SyncData() Result[void]
+```
+
+SyncData is Sync without what isn't needed to read the data back, such as the
+time of the last change: fdatasync. On macOS it is Sync.
+
+```
 func (f File) Truncate(size int) Result[void]
 ```
 
