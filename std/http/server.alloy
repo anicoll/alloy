@@ -969,10 +969,16 @@ func (t __Idle) enter(fd int, from int) bool {
 	return ok
 }
 
-func (t __Idle) leave(fd int) {
+// leave unlists fd, which was entered with from. Its reads may have been
+// interrupted, which happens only while it is listed, so here that is taken
+// back: a request that has begun to arrive is read and answered.
+func (t __Idle) leave(fd int, from int) {
 	t.shards[fd & 31].with(func(m mut map[int]int) {
 		_ = m.remove(fd)
 	})
+	if from != 0 || t.stopping.load() != 0 {
+		rt_net_interrupt(int32(fd), 0)
+	}
 }
 
 // evict ends the wait of the connection that has waited longest; false if none
@@ -1007,7 +1013,7 @@ func (t __Idle) evict() bool {
 }
 
 // stop ends the idle reads. An fd listed here is open: its task has to take the
-// lock to unlist it before closing.
+// lock to unlist it before closing. As in evict, not by a shutdown.
 func (t __Idle) stop() {
 	if t.stopping.cas(0, 1) {
 		t.quit.close()
@@ -1015,7 +1021,7 @@ func (t __Idle) stop() {
 	for i := 0; i < len(t.shards); i++ {
 		t.shards[i].with(func(m mut map[int]int) {
 			for fd, _ := range m {
-				_ = rt_net_shutdown(int32(fd), 0)
+				rt_net_interrupt(int32(fd), 1)
 			}
 		})
 	}
@@ -1268,7 +1274,7 @@ func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
 	}
 	c.SetTimeout(s.ReadHeaderTimeout)
 	done := c.Handshake()
-	idle.leave(fd)
+	idle.leave(fd, 0)
 	if Err(e) := done {
 		if idle.stopping.load() == 0 && !cancelled() {
 			fmt.Eprintf("http: %s: %s\n", remote, e.message())
@@ -1324,10 +1330,7 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 			}
 			w.c.SetReadTimeout(s.IdleTimeout)
 			got := in.fill(w.c)
-			idle.leave(fd)
-			if from != 0 {
-				rt_net_interrupt(int32(fd), 0) // evict may have set it
-			}
+			idle.leave(fd, from)
 			match got {
 				Ok(more) => {
 					if !more {

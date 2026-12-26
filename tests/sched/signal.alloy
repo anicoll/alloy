@@ -1,0 +1,28 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"time"
+)
+
+// While one task computes, others have timers due, so that threads are added
+// and later sent to sleep, the first one among them.
+func main() {
+	stop := signal.Notify(os.SIGTERM)
+	scope {
+		for i := 0; i < 8; i++ {
+			go func() {
+				for k := 0; k < 5; k++ {
+					time.Sleep(time.Millisecond)
+					for t := time.Now(); time.Since(t) < 4 * time.Millisecond; {
+					}
+				}
+			}()
+		}
+	}
+	fmt.Eprintln("ready")
+	_ = <-stop
+	fmt.Eprintln("stopped")
+}

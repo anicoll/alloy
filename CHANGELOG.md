@@ -142,6 +142,10 @@ promises.
 
 ### Fixed
 
+- `http.Server` no longer answers 400 to a request whose body is still arriving
+  when the server is told to stop.
+- A program built with `--sanitize=thread` can no longer miss a signal that it
+  waits for with `signal.Notify`.
 - With `http.Server.ContainPanics`, a panic after a 204 or 304 had been flushed
   no longer sends a second response head.
 

@@ -818,6 +818,21 @@ void rt_sleep_ns(int64_t ns) {
 
 // ---- idle workers ----
 
+// ThreadSanitizer puts a signal's handler off until the thread that got the
+// signal makes a call it intercepts or is blocked in one, and a futex wait is
+// neither: a thread asleep in one would keep the signal to itself for as long
+// as it has nothing to do. So there it wakes now and then and makes such a call.
+#define SIGNAL_LOOK_NS 20000000
+static inline void futex_wait(_Atomic uint32_t *word, uint32_t val, int64_t deadline) {
+#ifdef RT_TSAN
+  int64_t look = rt_mono_ns() + SIGNAL_LOOK_NS;
+  os_futex_wait(word, val, deadline < look ? deadline : look);
+  rt_mono_ns();
+#else
+  os_futex_wait(word, val, deadline);
+#endif
+}
+
 static inline void monitor_kick(void) {
   if (RT_UNLIKELY(atomic_load(&mon.asleep))) {
     atomic_fetch_add(&mon.word, 1);
@@ -907,7 +922,7 @@ static RT_NOINLINE void retire(rt_worker *w) {
   }
   rt_spin_unlock(&idle.lock);
   if (go)
-    while (!atomic_load(&w->park)) os_futex_wait(&w->park, 0, NEVER);
+    while (!atomic_load(&w->park)) futex_wait(&w->park, 0, NEVER);
 }
 
 static void ready_ring(rt_task *t, void *w) { ring_push(w, t); }
@@ -997,7 +1012,7 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
       }
       if (poll_sleep(w, deadline)) continue;
       while (!atomic_load(&w->park)) {
-        os_futex_wait(&w->park, 0, deadline);
+        futex_wait(&w->park, 0, deadline);
         if (deadline != NEVER && rt_mono_ns() >= deadline) break;
       }
     }
@@ -1517,7 +1532,7 @@ static void *monitor_main(void *arg) {
       if (gq.nstacks > WARM_STACKS && now + TRIM_NS < due) due = now + TRIM_NS;
       if (atomic_load(&surplus_pool.n) > 0 && now + TRIM_NS < due) due = now + TRIM_NS;
       rt_spin_unlock(&gq.lock);
-      os_futex_wait(&mon.word, seq, due);
+      futex_wait(&mon.word, seq, due);
       atomic_store(&mon.asleep, false);
       continue;
     }
