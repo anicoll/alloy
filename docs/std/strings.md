@@ -56,7 +56,7 @@ EqualFold reports whether a and b are equal when case is ignored.
 func Fields(s string) []string
 ```
 
-Fields splits around runs of white space.
+Fields splits around runs of white space, as unicode.IsSpace has it.
 
 ```
 func HasPrefix(s string, prefix string) bool
@@ -184,7 +184,7 @@ TrimRight cuts the runes in cutset off the end.
 func TrimSpace(s string) &string
 ```
 
-TrimSpace cuts white space off both ends.
+TrimSpace cuts white space, as unicode.IsSpace has it, off both ends.
 
 ```
 func TrimSuffix(s string, suffix string) &string

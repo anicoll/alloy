@@ -7,6 +7,11 @@ promises.
 
 ## [Unreleased]
 
+### Changed
+
+- `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
+  white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
+
 ### Added
 
 - Packages from other git repositories, each at a fixed version: `alloy.mod`
