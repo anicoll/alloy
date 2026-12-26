@@ -178,10 +178,10 @@ that uses `http.Client` carries the code, about 110 KB of it, whether it sets
 the field or not.
 
 On loopback, against Go's server and then Alloy's, 64 tasks with a 13-byte
-response made about 40 k and 100 k requests a second over one HTTP/2
-connection, against 90 k and 130 k over 64 HTTP/1.1 ones; Go's HTTP/2 client
-made 34 k and 60 k. 1 MB downloads are slower than over HTTP/1.1: about 400
-and 650 a second against 1000 and 2600, and 600 for Go's client.
+response made about 30 k and 75 k requests a second over one HTTP/2
+connection, against 75 k and 110 k over 64 HTTP/1.1 ones; Go's HTTP/2 client
+made 25 k and 45 k. 1 MB downloads are slower than over HTTP/1.1: about 450
+and 500 a second against 1000 and 2500, and 500 for Go's client.
 
 ### Panics in handlers
 
