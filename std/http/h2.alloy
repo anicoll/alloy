@@ -57,9 +57,9 @@ const __maxStreams = 100
 const __maxFrame = 16384
 const __streamWindow = 65535
 const __connWindow = 1048576
-const __sendMost = 65536 // of a response, waiting in its stream
-const __allowance = 2000 // for what costs the server and gives nothing
-const __refill = 100     // of it, each second
+const __sendMost = 65536  // of a response, waiting in its stream
+const __allowance = 10000 // for what costs the server and gives nothing
+const __refill = 1000     // of it, each second
 const __resetsKept = 128
 const __queuedMost = 262144 // of frames waiting, before no more are read
 
@@ -228,17 +228,22 @@ func (m mut __Mux) __abandon(id int, code int) {
 // SETTINGS, window updates, resets and the like. It refills with time and with
 // the data that moves. False once it is spent, which ends the connection.
 func (m mut __Mux) __cost(n int) bool {
-	m.budget -= n
-	if m.budget >= __allowance / 2 {
-		return true
-	}
-	now := __now()
-	steps := (now - m.refilled) / (1000000000 / __refill)
-	if steps > 0 {
-		m.budget = min(__allowance, m.budget + steps)
-		m.refilled = now
-	}
+	each := 1000000000 / __refill
+	steps := (__now() - m.refilled) / each
+	m.refilled += steps * each
+	m.budget = min(__allowance, m.budget + steps) - n
 	return m.budget > 0
+}
+
+// __blame resets a stream for what the client sent. That costs it as much as a
+// reset of its own, or it could have the server reset streams without end
+// (CVE-2025-8671).
+func (m mut __Mux) __blame(id int, code int) int {
+	m.__abandon(id, code)
+	if !m.__cost(10) {
+		return __eCalm
+	}
+	return __eNone
 }
 
 func (m mut __Mux) __earn(n int) {
@@ -325,7 +330,7 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 		// Frames for a stream that the server reset were sent before the client
 		// knew. Others are an error.
 		if (i < 0 && !m.resets.contains(id)) || (i >= 0 && m.streams[i].quit) {
-			m.__abandon(id, __eClosed)
+			return m.__blame(id, __eClosed)
 		}
 		if !m.__cost(1) {
 			return __eCalm
@@ -333,20 +338,17 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 		return __eNone
 	}
 	if m.streams[i].ended {
-		m.__abandon(id, __eClosed)
-		return __eNone
+		return m.__blame(id, __eClosed)
 	}
 	if n > m.streams[i].room {
-		m.__abandon(id, __eFlow)
-		return __eNone
+		return m.__blame(id, __eFlow)
 	}
 	m.streams[i].room -= n
 	m.streams[i].used += pad
 	m.streams[i].got += length
 	want := m.streams[i].length
 	if want >= 0 && (m.streams[i].got > want || (end && m.streams[i].got != want)) {
-		m.__abandon(id, __eProtocol)
-		return __eNone
+		return m.__blame(id, __eProtocol)
 	}
 	start := 0
 	if flags & __padded != 0 {
@@ -445,12 +447,11 @@ func (m mut __Mux) __widen(id int, data []byte) int {
 		return __eNone
 	}
 	if n == 0 {
-		m.__abandon(id, __eProtocol)
-		return __eNone
+		return m.__blame(id, __eProtocol)
 	}
 	m.streams[i].window += n
 	if m.streams[i].window > 0x7fffffff {
-		m.__abandon(id, __eFlow)
+		return m.__blame(id, __eFlow)
 	}
 	__nudge(m.wake)
 	return __eNone
@@ -472,9 +473,10 @@ func (m mut __Mux) __control(kind int, flags int, id int, data []byte) int {
 			return __eProtocol
 		}
 		if len(data) != 5 {
-			m.__abandon(id, __eSize)
-		} else if __get32(data, 0) & 0x7fffffff == id {
-			m.__abandon(id, __eProtocol)
+			return m.__blame(id, __eSize)
+		}
+		if __get32(data, 0) & 0x7fffffff == id {
+			return m.__blame(id, __eProtocol)
 		}
 	case __fReset:
 		if id == 0 || id > m.last || id & 1 == 0 {

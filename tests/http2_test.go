@@ -209,6 +209,16 @@ func main() Result[void] {
 		_ = body.Read(buf)?
 		panic("in a stream")
 	})
+	s.Handle("POST /sleepbody/{ms}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		time.Sleep(time.Duration(strconv.Atoi(r.Param("ms"))?) * time.Millisecond)
+		fmt.Fprintf(w, "%d", len(r.Body))
+		return Ok()
+	})
+	s.Handle("GET /p204", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteHeader(204)
+		w.Flush()?
+		panic("after 204")
+	})
 	l := net.Listen("tcp", "127.0.0.1:0")?
 	_ = os.Stdout.WriteString(l.Addr() + "\n")?
 	if mode == "stop" {
@@ -966,13 +976,13 @@ func TestHTTP2Malformed(t *testing.T) {
 		}, "431 0"},
 		{"a header block too large", func(w *h2Wire) {
 			w.send(h2Headers, 1, 1, make([]byte, 16000))
-			for i := 0; i < 8; i++ {
+			for i := 0; i < 17; i++ {
 				w.send(h2Continuation, 0, 1, make([]byte, 16000))
 			}
 		}, "goaway 11"},
 		{"endless empty CONTINUATION", func(w *h2Wire) {
 			w.send(h2Headers, 1, 1, nil)
-			for i := 0; i < 500; i++ {
+			for i := 0; i < 2000; i++ {
 				w.send(h2Continuation, 0, 1, nil)
 			}
 		}, "goaway 11"},
@@ -1309,5 +1319,232 @@ func TestHTTP2Curl(t *testing.T) {
 	got, err := cmd.CombinedOutput()
 	if err != nil || string(got) != "posted 2;5242880 0 2" {
 		t.Errorf("curl: %q %v", got, err)
+	}
+}
+
+// Bodies that Handle routes collect are let go on again as soon as the oldest
+// has arrived, not when its handler returns.
+func TestHTTP2CollectedBodies(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	c := f.client(t)
+	h2Do(t, c, "GET", "https://"+addr+"/hello", nil)
+	var wg sync.WaitGroup
+	start := time.Now()
+	for i, ms := range []string{"8000", "0"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			time.Sleep(time.Duration(i) * 10 * time.Millisecond)
+			_, got := h2Do(t, c, "POST", "https://"+addr+"/sleepbody/"+ms, bytes.NewReader(make([]byte, 9000000)))
+			if got != "9000000" {
+				t.Errorf("sleepbody/%s: %q", ms, got)
+			}
+			if d := time.Since(start); ms == "0" && d > 6*time.Second {
+				t.Errorf("the second body waited for the first handler: %v", d)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// cutOff sends what next makes, n times at most, then a PING: the server must
+// have said ENHANCE_YOUR_CALM before it answers that.
+func (w *h2Wire) cutOff(what string, n int, next func(id uint32) []byte) {
+	w.t.Helper()
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for i := 0; i < n; i++ {
+			if _, err := w.c.Write(next(uint32(2*i + 1))); err != nil {
+				return
+			}
+		}
+		w.send(h2Ping, 0, 0, make([]byte, 8))
+	}()
+	for {
+		fr, err := w.read()
+		got := ""
+		switch {
+		case err != nil:
+			got = "closed: " + err.Error()
+		case fr.kind == h2GoAway:
+			got = fmt.Sprintf("goaway %d", binary.BigEndian.Uint32(fr.data[4:]))
+		case fr.kind == h2Ping:
+			got = "still there"
+		default:
+			continue
+		}
+		if got != "goaway 11" {
+			w.t.Errorf("%s: %s", what, got)
+		}
+		break
+	}
+	w.c.Close()
+	<-sent
+}
+
+// A reset that the client makes the server send costs it as much as one of its
+// own (CVE-2025-8671).
+func TestHTTP2ProvokedResets(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	u32 := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	var w *h2Wire
+	get := func(id uint32) []byte { return h2Bytes(h2Headers, 5, id, w.head("GET", "/slow/20")) }
+	post := func(id uint32, path string, extra ...string) []byte {
+		return h2Bytes(h2Headers, 4, id, w.head("POST", path, extra...))
+	}
+	for name, next := range map[string]func(uint32) []byte{
+		"DATA after the end": func(id uint32) []byte { return append(get(id), h2Bytes(h2Data, 0, id, []byte("x"))...) },
+		"a window of 0":      func(id uint32) []byte { return append(get(id), h2Bytes(h2Window, 0, id, u32(0))...) },
+		"a window too large": func(id uint32) []byte { return append(get(id), h2Bytes(h2Window, 0, id, u32(0x7fffffff))...) },
+		"a short PRIORITY":   func(id uint32) []byte { return append(get(id), h2Bytes(h2Priority, 0, id, []byte{0})...) },
+		"PRIORITY on itself": func(id uint32) []byte {
+			return append(get(id), h2Bytes(h2Priority, 0, id, append(u32(id), 0))...)
+		},
+		"HEADERS on itself": func(id uint32) []byte {
+			return h2Bytes(h2Headers, 5|32, id, append(append(u32(id), 0), w.head("GET", "/hello")...))
+		},
+		"a wrong length": func(id uint32) []byte {
+			return append(post(id, "/count", "content-length", "5"), h2Bytes(h2Data, 1, id, []byte("x"))...)
+		},
+		"bad trailers": func(id uint32) []byte {
+			return append(post(id, "/count"), h2Bytes(h2Headers, 4, id, lit("a", "b"))...)
+		},
+	} {
+		w = dialH2(t, f, addr)
+		w.cutOff(name, 1500, next)
+	}
+}
+
+// Header lists over the limit are paid for wherever they come.
+func TestHTTP2HeaderBombs(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	// A name of 4000 bytes in the table, then fields that each copy it.
+	bomb := append([]byte{0x40, 0x7f, 0xa1, 0x1e}, bytes.Repeat([]byte("a"), 4000)...)
+	bomb = append(bomb, 0)
+	for len(bomb) < 60000 {
+		bomb = append(bomb, 0x7e, 0)
+	}
+	block := func(id uint32) []byte {
+		b := h2Bytes(h2Headers, 1, id, bomb[:16000])
+		b = append(b, h2Bytes(h2Continuation, 0, id, bomb[16000:32000])...)
+		b = append(b, h2Bytes(h2Continuation, 0, id, bomb[32000:48000])...)
+		return append(b, h2Bytes(h2Continuation, 4, id, bomb[48000:])...)
+	}
+	w := dialH2(t, f, addr)
+	w.cutOff("in trailers", 300, func(id uint32) []byte {
+		return append(h2Bytes(h2Headers, 4, id, w.head("POST", "/count")), block(id)...)
+	})
+	w = dialH2(t, f, addr)
+	w.get(1, "/wait")
+	w.send(h2GoAway, 0, 0, make([]byte, 8))
+	w.cutOff("after the client's GOAWAY", 300, func(id uint32) []byte { return block(id + 2) })
+}
+
+// A client may cancel many requests at once, but not without end.
+func TestHTTP2ResetAllowance(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	w := dialH2(t, f, addr)
+	cancel := func(id uint32) []byte {
+		return append(h2Bytes(h2Headers, 5, id, w.head("GET", "/wait")), h2Bytes(h2Reset, 0, id, []byte{0, 0, 0, 8})...)
+	}
+	// As a browser does that leaves a page, several times over.
+	id := uint32(1)
+	for range 8 {
+		b := []byte{}
+		for range 100 {
+			b = append(b, cancel(id)...)
+			id += 2
+		}
+		w.c.Write(b)
+		time.Sleep(100 * time.Millisecond)
+	}
+	w.get(id, "/status/204")
+	if got := w.outcome(id); got != "204 0" {
+		t.Fatalf("after 800 cancelled requests: %s", got)
+	}
+	first := id + 2
+	w.cutOff("cancelling without end", 3000, func(i uint32) []byte { return cancel(first + i - 1) })
+}
+
+// A header block over the limit is answered, unless it is far over.
+func TestHTTP2LargeHeaderBlock(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	w := dialH2(t, f, addr)
+	send := func(id uint32, block []byte) {
+		for first := true; first || len(block) > 0; first = false {
+			k := min(len(block), 16384)
+			kind, flags := byte(h2Continuation), byte(0)
+			if first {
+				kind, flags = h2Headers, 1
+			}
+			if k == len(block) {
+				flags |= 4
+			}
+			w.send(kind, flags, id, block[:k])
+			block = block[k:]
+		}
+	}
+	send(1, w.head("GET", "/hello", "cookie", strings.Repeat("~", 70000)))
+	if got := w.outcome(1); got != "431 0" {
+		t.Errorf("70 KB: %s", got)
+	}
+	w.get(3, "/status/204")
+	if got := w.outcome(3); got != "204 0" {
+		t.Errorf("after a 431: %s", got)
+	}
+	send(5, make([]byte, 300000))
+	if got := w.outcome(5); got != "goaway 11" {
+		t.Errorf("300 KB: %s", got)
+	}
+}
+
+// A 204 that has been flushed has begun: a panic after it sends no second one.
+func TestHTTP2FlushedNoContent(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	old, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: f.ca.pool()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	old.SetDeadline(time.Now().Add(20 * time.Second))
+	fmt.Fprintf(old, "GET /p204 HTTP/1.1\r\nHost: x\r\n\r\n")
+	got, _ := io.ReadAll(old)
+	if !bytes.HasPrefix(got, []byte("HTTP/1.1 204 ")) || bytes.Count(got, []byte("HTTP/1.1")) != 1 {
+		t.Errorf("HTTP/1.1: %q", got)
+	}
+	w := dialH2(t, f, addr)
+	w.get(1, "/p204")
+	heads := 0
+	for {
+		fr, err := w.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fr.id == 1 && fr.kind == h2Headers {
+			heads++
+		}
+		if fr.id == 1 && (fr.kind == h2Reset || fr.flags&1 != 0) {
+			break
+		}
+	}
+	w.send(h2Ping, 0, 0, make([]byte, 8))
+	for {
+		fr, err := w.read()
+		if err != nil || fr.kind == h2Ping {
+			break
+		}
+		if fr.id == 1 && fr.kind == h2Headers {
+			heads++
+		}
+	}
+	if heads != 1 {
+		t.Errorf("HTTP/2: %d response heads", heads)
 	}
 }

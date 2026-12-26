@@ -195,8 +195,9 @@ func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) _
 		none.code = m.__control(kind, flags, id, data)
 		return none
 	}
-	// The block is compressed: what it stands for is limited as it is decoded.
-	if len(m.block) > most {
+	// Up to a few times the limit it is decoded and answered with 431: the
+	// table has to see all of it, or the connection ends.
+	if len(m.block) > 4 * most {
 		none.code = __eCalm
 		return none
 	}
@@ -212,12 +213,20 @@ func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) _
 func (m mut __Mux) __headers(id int, most int) __Step {
 	none := __Step{code: 0, start: 0, req: None, full: false}
 	fields := __Fields{text: []byte{}, marks: []int{}, size: 0, limit: most, over: false}
+	// A block over the limit as sent is over it, however little it stands for.
+	fields.over = len(m.block) > most
 	ok := m.hpack.__decode(m.block, fields)
 	if list_cap(m.block) > __maxFrame {
 		m.block = []byte{}
 	}
 	if !ok {
 		none.code = __ePack
+		return none
+	}
+	// A list over the limit can take the most work to see through: it is paid
+	// for before anything else is made of it.
+	if fields.over && !m.__cost(100) {
+		none.code = __eCalm
 		return none
 	}
 	if id <= m.last {
@@ -240,7 +249,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 		return none
 	}
 	if m.self {
-		m.__abandon(id, __eProtocol)
+		none.code = m.__blame(id, __eProtocol)
 		return none
 	}
 	status := 431
@@ -257,12 +266,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 		} else {
 			m.__answer(id, status)
 		}
-		// A list over the limit can take the most work to see through.
-		cost := 10
-		if fields.over {
-			cost = 100
-		}
-		if !m.__cost(cost) {
+		if !m.__cost(10) {
 			none.code = __eCalm
 		}
 		return none
@@ -327,8 +331,7 @@ func (m mut __Mux) __trailers(id int, fields __Fields) int {
 	}
 	want := m.streams[i].length
 	if bad || (want >= 0 && m.streams[i].got != want) {
-		m.__abandon(id, __eProtocol)
-		return __eNone
+		return m.__blame(id, __eProtocol)
 	}
 	m.streams[i].ended = true
 	__nudge(m.streams[i].rd)
@@ -927,6 +930,10 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 		mux.get().with(func(m mut __Mux) {
 			i := m.__find(id)
 			m.streams[i].collect = false
+			// The next oldest may go on now, past the limit.
+			for j := 0; j < len(m.streams); j++ {
+				m.__give(j)
+			}
 		})
 	}
 	if status < 0 {

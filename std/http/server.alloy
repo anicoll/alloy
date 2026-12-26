@@ -456,6 +456,7 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		if !w.sent {
 			w.__start(-2, w.__compressible(), false)
 			w.sent = true
+			atomic_store(w.begun, 1)
 			w.__check(w.c.Respond(w.out, []byte{}, false))?
 		}
 		w.body.clear()
@@ -565,14 +566,24 @@ type Server struct {
 	// handshake agreed on "h2", so give the listener NextProtos "h2" before
 	// "http/1.1". There is no HTTP/2 without TLS.
 	//
-	// A connection has at most 100 streams open, a header list at most
-	// MaxHeaderBytes, and its header table 4 KB. It may hold 64 KB of each
-	// request body that a handler hasn't read and of each response that the
-	// client hasn't taken; bodies for Handle routes are held whole, and past
-	// MaxBodyBytes and 1 MB together one at a time goes on. A client that sends
-	// frames that do no work, or resets its requests, faster than about 100 a
-	// second after the first 2000, is cut off. WriteTimeout also limits each
-	// write to the connection, and ReadHeaderTimeout each header block.
+	// A connection has at most 100 streams open, and a header table of 4 KB.
+	// A header list over MaxHeaderBytes is answered with 431; a header block
+	// over four times that, as sent, ends the connection. A connection may hold
+	// 64 KB of each request body that a handler hasn't read and of each response
+	// that the client hasn't taken. Bodies for Handle routes are held whole, and
+	// past MaxBodyBytes together only the oldest that is still arriving goes on.
+	//
+	// Against floods each connection has an allowance of 10000, which comes back
+	// at 1000 a second and also with each response sent in full (20) and every
+	// 512 bytes of body either way (1). A reset costs 10, whether the client
+	// sends it or makes the server send it, as does a request that is refused; a
+	// header list over the limit 100 more; most frames that carry no work, such
+	// as PING, SETTINGS and window updates, 1. So a client may cancel about 1000
+	// requests at once, and 100 a second after that. One that spends it all is
+	// cut off with ENHANCE_YOUR_CALM.
+	//
+	// WriteTimeout also limits each write to the connection, and
+	// ReadHeaderTimeout each header block.
 	HTTP2 bool
 	// ContainPanics: a panic in a handler answers 500 and ends only that request.
 	// Otherwise it ends the program, as everywhere else. Nothing is unwound: what
