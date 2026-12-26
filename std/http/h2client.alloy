@@ -789,7 +789,7 @@ func (r __H2Request) __empty(per time.Duration) Result[bool] {
 	r.__until(__wData, __h2_in(per), __now())?
 	return Ok(r.h.get().st.with(func(s mut __H2State) bool {
 		i := s.mux.__find(r.id)
-		return s.mux.streams[i].ended && s.mux.streams[i].pos == len(s.mux.streams[i].recv)
+		return s.mux.streams[i].ended && !s.mux.streams[i].reset && s.mux.streams[i].pos == len(s.mux.streams[i].recv)
 	}))
 }
 
