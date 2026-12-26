@@ -91,7 +91,7 @@ type ResponseWriter struct {
 	// For a HandleStream route: the limit on each write, and the gate that the
 	// request body's "100 Continue" goes through.
 	per  time.Duration
-	gate Option[shared[Atomic]]
+	gate Option[shared[__Flags]]
 }
 
 func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]], begun rawptr[int]) ResponseWriter {
@@ -127,14 +127,20 @@ func (w mut ResponseWriter) __arm() {
 // after it, or in the middle of it. A client that was answered without being
 // asked for its body may send it or not, so its connection ends.
 func (w mut ResponseWriter) __claim() {
-	if Some(g) := w.gate {
-		for !g.cas(0, 3) && g.load() == 1 {
-			time.Sleep(time.Millisecond)
-		}
-		if g.load() == 3 {
+	if Some(f) := w.gate {
+		if __shut_gate(f) {
 			w.close = true
 		}
 	}
+}
+
+// __shut_gate waits out a "100 Continue" that is being written and lets none
+// follow. True if the client was never asked.
+func __shut_gate(f shared[__Flags]) bool {
+	for !f.gate.cas(0, 3) && f.gate.load() == 1 {
+		time.Sleep(time.Millisecond)
+	}
+	return f.gate.load() == 3
 }
 
 // __takePacker readies a compressor: one that another response has given back,
@@ -593,6 +599,9 @@ func (s mut Server) Handle(pattern string, handler own func(Request, mut Respons
 // returns that Err answers 413, 400 or 408. What a handler leaves unread is
 // read and thrown away if it is at most 256 KB, else the connection is closed.
 //
+// A client that waits for "100 Continue" is asked by the first Read, so read
+// before the response is flushed: after that such a Read is an Err.
+//
 // On such a route ReadTimeout and WriteTimeout limit each read and each write,
 // not the whole request and response, so that long transfers aren't cut off.
 func (s mut Server) HandleStream(pattern string, handler own func(Request, mut BodyReader, mut ResponseWriter) Result[void]) {
@@ -1030,30 +1039,50 @@ func __refuse(w mut ResponseWriter, status int) {
 
 // __last answers with an error and ends the connection.
 func __last(w mut ResponseWriter, status int) {
+	if __last_words(w, status) {
+		_ = w.c.CloseWrite()
+		__linger(w, false)
+	}
+}
+
+func __last_words(w mut ResponseWriter, status int) bool {
 	w.close = true
 	w.Error(status, StatusText(status))
 	w.c.SetTimeout(2 * time.Second)
-	if w.__finish().is_err() {
-		return
-	}
-	__linger(w)
+	return w.__finish().is_ok()
 }
 
-// __linger ends the sending side, then reads on for a moment.
-func __linger(w mut ResponseWriter) {
-	_ = w.c.CloseWrite()
+// __linger reads on for a moment after the sending side has ended. After a
+// shutdown of the reading side, 0 only says that nothing has arrived yet.
+func __linger(w mut ResponseWriter, shut bool) {
 	w.c.SetReadTimeout(500 * time.Millisecond)
+	started := time.Now()
 	junk := make([]byte, 4096)
 	for i := 0; i < 256; i++ {
 		match w.c.Read(junk) {
 			Ok(n) => {
 				if n == 0 {
-					return
+					if !shut || time.Since(started) > 500 * time.Millisecond {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
 				}
 			}
 			Err(_) => return
 		}
 	}
+}
+
+// __recall takes the connection back from the handles of a request's body,
+// whose stop flag is set. busy says that a Read was in progress then: it is
+// woken, and the connection can't be read as before.
+func __recall(c __Stream, body shared[Mutex[__Body]], busy bool) {
+	if busy {
+		_ = rt_net_shutdown(c.Fd(), 0)
+	}
+	// A Read holds the lock: once it is ours, none has the connection.
+	body.get().with(func(b mut __Body) {
+	})
 }
 
 // __greet does the handshake of an encrypted connection; false if it failed.
@@ -1221,7 +1250,8 @@ func __complete(w mut ResponseWriter) bool {
 	done := w.__finish()
 	w.__release()
 	if done.is_err() {
-		w.c.Abort(false)
+		// Unframed, an HTTP/1.0 response must not end as if it were whole.
+		w.c.Abort(w.http10)
 		return false
 	}
 	return !w.close
@@ -1235,9 +1265,9 @@ func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in
 	if parsed.expect && parsed.length != 0 && in.pos == in.end {
 		ask = 0
 	}
-	gate := shared(atomic(ask))
-	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), gate: gate.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: "", dead: false}))
-	w.gate = Some(gate)
+	flags := shared(__Flags{gate: atomic(ask), stop: atomic(0), busy: atomic(0)})
+	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), flags: flags.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: ""}))
+	w.gate = Some(flags.clone())
 	w.per = s.WriteTimeout
 	// Nothing is left of the header's time limit, also where there is none now.
 	w.c.SetReadTimeout(s.ReadTimeout)
@@ -1247,17 +1277,37 @@ func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in
 	} else if !s.__contained(route, parsed.req, ptr_of(body), w) {
 		return false
 	}
-	read := body.get().with(func(b mut __Body) bool {
-		return b.__end()
+	// The handler's handles are dead from here. One that another request got
+	// hold of may be in a Read: the connection can't be kept then.
+	flags.stop.store(1)
+	busy := flags.busy.load() != 0
+	keepable := !busy && body.get().with(func(b mut __Body) bool {
+		return b.__keepable()
 	})
-	if !read {
+	if !keepable {
 		w.close = true
 	}
-	keep := __complete(w)
-	if !read && !w.broken {
-		__linger(w)
+	// The answer goes out before the rest of the body is waited for.
+	done := w.__finish()
+	w.__release()
+	if done.is_err() {
+		__recall(w.c, body, busy)
+		w.c.Abort(w.http10)
+		return false
 	}
-	return keep
+	read := keepable && body.get().with(func(b mut __Body) bool {
+		return b.__drain()
+	})
+	if read && !w.close {
+		return true
+	}
+	// Closing on a client that is still sending would lose it the answer.
+	_ = w.c.CloseWrite()
+	__recall(w.c, body, busy)
+	if !read {
+		__linger(w, busy)
+	}
+	return false
 }
 
 // __contained is __dispatch with panics contained. After one it has ended the
@@ -1275,19 +1325,34 @@ func (s Server) __contained(route int, req mut Request, body rawptr[shared[Mutex
 		forget(pool)
 		return true
 	}
-	if route >= 0 {
-		ptr_ref(body).get().with(func(b mut __Body) {
-			b.dead = true
-		})
+	streamed := route >= 0
+	busy := false
+	if streamed {
+		if Some(f) := w.gate {
+			f.stop.store(1)
+			busy = f.busy.load() != 0
+			_ = __shut_gate(f)
+		}
 	}
 	ptr_store(ptr_of(w), __new_writer(conn, pool, begun))
 	ptr_store(ptr_of(req), __bad(500).req.clone())
 	if atomic_load(begun) != 0 {
+		if streamed {
+			__recall(w.c, ptr_ref(body), busy)
+		}
 		w.c.Abort(http10) // the client must not take what it got for all
 		return false
 	}
 	w.head = head
-	__last(w, 500)
+	if !streamed {
+		__last(w, 500)
+	} else if __last_words(w, 500) {
+		_ = w.c.CloseWrite()
+		__recall(w.c, ptr_ref(body), busy)
+		__linger(w, busy)
+	} else {
+		__recall(w.c, ptr_ref(body), busy)
+	}
 	return false
 }
 

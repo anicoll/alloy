@@ -172,13 +172,19 @@ type BodyReader struct {
 type __Body struct {
 	conn   rawptr[__Stream]
 	in     rawptr[__Input]
-	gate   shared[Atomic] // see __ask
+	flags  shared[__Flags]
 	frame  __Framing
 	limit  int
 	per    time.Duration
 	write  time.Duration
 	failed string
-	dead   bool
+}
+
+// __Flags is what can be looked at while a Read holds the lock.
+type __Flags struct {
+	gate Atomic // see __ask
+	stop Atomic // the handler has returned
+	busy Atomic // a Read is in progress
 }
 
 // Read gives the next bytes of the body, up to len(buf), and 0 at its end. It
@@ -206,7 +212,15 @@ func (b BodyReader) Share() BodyReader {
 }
 
 func (s mut __Body) __read(buf mut []byte) Result[int] {
-	if s.dead {
+	// busy before stop, as the server stores stop before it loads busy.
+	s.flags.busy.store(1)
+	got := s.__next(buf)
+	s.flags.busy.store(0)
+	return got
+}
+
+func (s mut __Body) __next(buf mut []byte) Result[int] {
+	if s.flags.stop.load() != 0 {
 		return Err(errorf("http: request body read after the handler returned"))
 	}
 	if len(s.failed) > 0 {
@@ -232,14 +246,19 @@ func (s mut __Body) __read(buf mut []byte) Result[int] {
 // writing from another task: 0 the client waits to be asked, 1 it is being
 // asked, 2 it was or needn't be, 3 the response began before it was.
 func (s mut __Body) __ask() Result[void] {
-	if !s.gate.cas(0, 1) {
+	if !s.flags.gate.cas(0, 1) {
+		if s.flags.gate.load() == 3 {
+			// It may send nothing: don't wait for it.
+			s.failed = "http: the response began before the client was asked for its body"
+			return Err(errorf("%s", s.failed))
+		}
 		return Ok()
 	}
 	if int(s.write) > 0 {
 		ptr_mut(s.conn).SetWriteTimeout(s.write)
 	}
 	sent := ptr_mut(s.conn).WriteString("HTTP/1.1 100 Continue\r\n\r\n")
-	s.gate.store(2)
+	s.flags.gate.store(2)
 	if Err(e) := sent {
 		s.failed = e.message().clone()
 		return Err(errorf("%s", s.failed))
@@ -250,27 +269,28 @@ func (s mut __Body) __ask() Result[void] {
 // The most of an unread body that is read so that the connection can be kept.
 const __drainMax = 262144
 
-// __end takes the body back from the handler. True if all of it has been read,
-// by the handler or here, so that the connection can carry another request.
-func (s mut __Body) __end() bool {
-	s.dead = true
-	f := s.frame
-	if f.done {
-		return true
-	}
+// __keepable: all of the body has been read, or the rest is worth trying.
+func (s __Body) __keepable() bool {
 	// A client that wasn't asked for its body may send it or not.
-	if len(s.failed) > 0 || s.gate.load() != 2 || (!f.chunked && f.left > __drainMax) {
-		return false
+	return s.frame.done || (len(s.failed) == 0 && s.flags.gate.load() == 2 && (s.frame.chunked || s.frame.left <= __drainMax))
+}
+
+// __drain reads what the handler left of a __keepable body, so that the
+// connection can carry another request. It has 2 seconds at most for all of it.
+func (s mut __Body) __drain() bool {
+	if s.frame.done {
+		return true
 	}
 	wait := 2 * time.Second
 	if int(s.per) > 0 {
 		wait = min(wait, s.per)
 	}
 	ptr_mut(s.conn).SetReadTimeout(wait)
+	started := time.Now()
 	junk := make([]byte, 16384)
-	limit := f.got + __drainMax
+	limit := s.frame.got + __drainMax
 	for !s.frame.done {
-		if s.frame.__read(ptr_mut(s.in), ptr_mut(s.conn), junk, limit, time.Duration(0)).is_err() {
+		if time.Since(started) > wait || s.frame.__read(ptr_mut(s.in), ptr_mut(s.conn), junk, limit, time.Duration(0)).is_err() {
 			return false
 		}
 	}

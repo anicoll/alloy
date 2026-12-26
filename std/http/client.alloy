@@ -822,6 +822,10 @@ func [R io.Reader] (c Client) __stream(r ClientRequest, source mut R, length int
 			body = r.Body[:]
 		}
 		res := c.__open(u, head, body, source, length, sending, method, asked, r.expect, started)?
+		if sending {
+			// Timeout doesn't count the upload against a redirect of it.
+			started = time.Now()
+		}
 		s := res.Status
 		location := res.head.get("Location").clone()
 		if !c.__follows(s, location) {
@@ -840,7 +844,18 @@ func [R io.Reader] (c Client) __stream(r ClientRequest, source mut R, length int
 		} else if sending {
 			return Err(errorf("http: %d redirect to %q: a streamed body can't be sent again", s, location))
 		}
-		// A short body of the redirect is read, to keep the connection.
+		// A short body of the redirect is read, to keep the connection, if it is
+		// all here within a second.
+		wait := time.Second
+		if int(c.Timeout) > 0 {
+			wait = min(wait, c.__left(started)?)
+		}
+		if Some(x) := res.wire {
+			x.per = time.Duration(0) // one limit for all the reads
+			if Some(conn) := x.conn {
+				conn.SetReadTimeout(wait)
+			}
+		}
 		junk := make([]byte, 4096)
 		for i := 0; i < 16; i++ {
 			match res.__read(junk) {

@@ -169,6 +169,49 @@ func main() Result[void] {
 		}
 		return Ok()
 	})
+	// The reader of /held is read by /pull, which is blocked in it when the
+	// handler of /held returns.
+	held := make(chan http.BodyReader, 8)
+	pull := held.clone()
+	s.HandleStream("POST /held", own func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		held <- body.Share()
+		time.Sleep(300 * time.Millisecond)
+		if r.Query == "panic" {
+			panic("held")
+		}
+		w.WriteString("returned")
+		return Ok()
+	})
+	s.HandleStream("GET /pull", own func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		if Some(h) := <-pull {
+			other := h.Share()
+			buf := make([]byte, 100)
+			match other.Read(buf) {
+				Ok(n) => fmt.Fprintf(w, "read %d", n)
+				Err(_) => w.WriteString("err")
+			}
+		}
+		return Ok()
+	})
+	s.HandleStream("POST /flushfirst", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("begin, ")
+		w.Flush()?
+		buf := make([]byte, 100)
+		if body.Read(buf).is_err() {
+			w.WriteString("refused")
+		}
+		return Ok()
+	})
+	s.HandleStream("POST /halfway", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("begin")
+		w.Flush()?
+		return Err(errorf("half"))
+	})
+	s.Handle("GET /half", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("begin")
+		w.Flush()?
+		return Err(errorf("half"))
+	})
 	s.Handle("/whole", func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		fmt.Fprintf(w, "whole %d", len(r.Body))
 		return Ok()
@@ -351,8 +394,9 @@ func TestHTTPStreamServer(t *testing.T) {
 		for _, request := range []string{sized("/some/3", big), chunked("/some/3", big), chunked("/some/0", big[:100000], big[:200000])} {
 			w := dialWire(t, addr)
 			go io.WriteString(w.c, request+whole)
+			// The size of a chunked body isn't known when the head goes.
 			s, _, closes := w.answer("POST")
-			if s != 200 || !closes {
+			if s != 200 || !closes && !strings.Contains(request, "chunked") {
 				t.Fatal(s, closes)
 			}
 			if b, err := w.r.ReadByte(); err == nil {
@@ -490,7 +534,10 @@ func TestHTTPStreamServer(t *testing.T) {
 					t.Fatal(err)
 				}
 				got, err := io.ReadAll(res.Body)
-				if err != nil || string(got) != strings.Repeat("tick\n", 50)+"100000" {
+				// A client that waits to be asked isn't, if the response got
+				// there first: the Read fails at once.
+				refused := expect != "" && string(got) == strings.Repeat("tick\n", 50)+"0"
+				if err != nil || !refused && string(got) != strings.Repeat("tick\n", 50)+"100000" {
 					t.Fatalf("%v %q", err, got)
 				}
 			}
@@ -507,6 +554,78 @@ func TestHTTPStreamServer(t *testing.T) {
 		w.expect(200, fmt.Sprintf("2 %d 0", sumOf("hi")))
 		w.closed()
 	})
+}
+
+// The answer doesn't wait for what the handler left, nor the connection for a
+// Read that another request's handler is in.
+func TestHTTPStreamAnswerFirst(t *testing.T) {
+	bin := buildAlloy(t, streamServer)
+	// With the default time limits, and with none for reads.
+	for _, args := range [][]string{nil, {"unlimited"}} {
+		addr, _ := startServer(t, bin, args...)
+		mode := strings.Join(args, " ")
+		soon := func(w *wire, started time.Time) {
+			t.Helper()
+			if d := time.Since(started); d > time.Second {
+				t.Error(mode, "answered after", d)
+			}
+			w.c.SetDeadline(time.Now().Add(10 * time.Second))
+		}
+		for _, request := range []string{
+			post("/some/0", "Content-Length: 50\r\n", "hello"),
+			post("/some/5", "Transfer-Encoding: chunked\r\n", "5\r\nhello\r\n"),
+		} {
+			w := dialWire(t, addr)
+			started := time.Now()
+			w.send(request)
+			if s, _, _ := w.answer("POST"); s != 200 {
+				t.Fatal(s)
+			}
+			soon(w, started)
+			w.closed()
+		}
+		// The client waits to be asked, and the response has begun.
+		w := dialWire(t, addr)
+		started := time.Now()
+		w.send(post("/flushfirst", "Content-Length: 5\r\nExpect: 100-continue\r\n", ""))
+		if s, b, _ := w.answer("POST"); s != 200 || b != "begin, refused" {
+			t.Fatal(s, b)
+		}
+		soon(w, started)
+		// Another request's handler is in a Read of this body.
+		for _, path := range []string{"/held", "/held?panic"} {
+			held := dialWire(t, addr)
+			held.send(post(path, "Content-Length: 50\r\n", ""))
+			time.Sleep(100 * time.Millisecond)
+			other := dialWire(t, addr)
+			other.send("GET /pull HTTP/1.1\r\nHost: x\r\n\r\n")
+			started := time.Now()
+			s, _, closes := held.answer("POST")
+			if (s != 200 && s != 500) || !closes {
+				t.Fatal(path, s, closes)
+			}
+			soon(held, started)
+			held.closed()
+			if s, b, _ := other.answer("GET"); s != 200 || b != "err" {
+				t.Fatal(path, s, b)
+			}
+		}
+		// A response that fails must not read as whole on HTTP/1.0.
+		for _, request := range []string{
+			"POST /halfway HTTP/1.0\r\nContent-Length: 0\r\n\r\n",
+			"GET /half HTTP/1.0\r\n\r\n",
+		} {
+			w = dialWire(t, addr)
+			w.send(request)
+			res, err := http.ReadResponse(w.r, nil)
+			if err == nil {
+				var got []byte
+				if got, err = io.ReadAll(res.Body); err == nil {
+					t.Errorf("a cut response reads as whole: %q", got)
+				}
+			}
+		}
+	}
 }
 
 // On a stream route the timeouts are for each read and write.
@@ -529,9 +648,7 @@ func TestHTTPStreamSlow(t *testing.T) {
 	w.closed()
 	w = dialWire(t, addr)
 	w.send(post("/some/0", "Content-Length: 8\r\n", "abc"))
-	if s, _, closes := w.answer("POST"); s != 200 || !closes {
-		t.Fatal(s, closes)
-	}
+	w.expect(200, "0")
 	w.closed()
 	// ReadTimeout 0 is no limit, whatever the header's was.
 	unlimited, _ := startServer(t, bin, "unlimited")
@@ -598,10 +715,12 @@ import (
 type Source struct {
 	left int
 	step int
-	fail bool
+	fail  bool
+	pause time.Duration // before each piece
 }
 
 func (s mut Source) Read(buf mut []byte) Result[int] {
+	time.Sleep(s.pause)
 	n := min(len(buf), s.step, s.left)
 	if n == 0 && s.fail {
 		return Err(errorf("source broke"))
@@ -660,7 +779,7 @@ func upload(c http.Client, url string, length int, send int, step int, expect bo
 	if expect {
 		r.SetHeader("Expect", "100-continue")
 	}
-	src := Source{left: send, step: step, fail: fail}
+	src := Source{left: send, step: step, fail: fail, pause: time.Duration(0)}
 	return c.Upload(r, src, length)
 }
 
@@ -708,6 +827,12 @@ func main() Result[void] {
 	report("307", upload(c, base + "/again", 5, 5, 10, false, false))
 	report("303", upload(c, base + "/see", 5, 5, 10, false, false))
 	report("/sized", c.Open(http.NewRequest("GET", base + "/sized")))
+	c.Timeout = 1500 * time.Millisecond
+	slow := Source{left: 8, step: 1, fail: false, pause: 300 * time.Millisecond}
+	report("slow303", c.Upload(http.NewRequest("POST", base + "/see"), slow, -1))
+	start := time.Now()
+	report("drip", c.Open(http.NewRequest("GET", base + "/drip")))
+	fmt.Println("soon", time.Since(start) < 1400 * time.Millisecond)
 	return Ok()
 }
 `
@@ -748,6 +873,9 @@ refused 403 ? "no"
 307 error: http: 307 redirect to "/echo": a streamed body can't be sent again
 303 200 ? "0 length=0"
 /sized 200 100000 "0123456789012345678901234567890123456789"
+slow303 200 ? "0 length=0"
+drip 200 100000 "0123456789012345678901234567890123456789"
+soon true
 `
 
 // streamPeer is what the Alloy client talks to. It notes the connection that
@@ -849,6 +977,20 @@ func streamPeer(t *testing.T, secure bool, ca *authority) (string, *lockedBuffer
 		case "/again":
 			io.Copy(io.Discard, r.Body)
 			http.Redirect(w, r, "/echo", 307)
+		case "/drip":
+			// A redirect whose body takes a long time.
+			w.Header().Set("Location", "/sized")
+			w.Header().Set("Content-Length", "100")
+			w.WriteHeader(302)
+			for range 100 {
+				w.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(200 * time.Millisecond):
+					io.WriteString(w, "x")
+				}
+			}
 		case "/see":
 			io.Copy(io.Discard, r.Body)
 			http.Redirect(w, r, "/echo", 303)
@@ -880,7 +1022,7 @@ func lengths(s string) string {
 	for i, l := range lines {
 		f := strings.SplitN(l, " ", 4)
 		if len(f) == 4 {
-			if n, err := strconv.Atoi(f[2]); err == nil && (n < 40 && strings.Contains("upload chunks none nochunks part expect late refused 303", f[0]) || f[0] == "/cutgzip" && n > 0) {
+			if n, err := strconv.Atoi(f[2]); err == nil && (n < 40 && strings.Contains("upload chunks none nochunks part expect late refused 303 slow303", f[0]) || f[0] == "/cutgzip" && n > 0) {
 				f[2] = "?"
 				lines[i] = strings.Join(f, " ")
 			}
@@ -914,7 +1056,7 @@ func TestHTTPStreamClient(t *testing.T) {
 					ids = append(ids, f[1])
 				}
 			}
-			want := "1 1 1 1 1 1 1 1 1 1 1 1 2 3 3 3 3 4 5 6 6 7 7 7 7 7 7 7 7 8 8 8 9 9 9 9"
+			want := "1 1 1 1 1 1 1 1 1 1 1 1 2 3 3 3 3 4 5 6 6 7 7 7 7 7 7 7 7 8 8 8 9 9 9 9 9 9 9 10"
 			if got := strings.Join(ids, " "); got != want {
 				t.Errorf("connections %s\n%s", got, log.String())
 			}
