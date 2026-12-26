@@ -256,7 +256,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 	length = parsed.length
 	rd := make(chan bool, 1)
 	wr := make(chan bool, 1)
-	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, window: m.initial, fin: false, done: false, reset: false, head: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr}))
+	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, window: m.initial, fin: false, done: false, reset: false, quit: false, head: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr}))
 	none.start = id
 	none.req = Some(box(parsed))
 	return none
@@ -280,7 +280,7 @@ func (m mut __Mux) __answer(id int, status int) {
 func (m mut __Mux) __trailers(id int, fields __Fields) int {
 	i := m.__find(id)
 	if i < 0 || m.streams[i].reset {
-		if i < 0 && !m.resets.contains(id) {
+		if (i < 0 && !m.resets.contains(id)) || (i >= 0 && m.streams[i].quit) {
 			return __eClosed
 		}
 		if !m.__cost(1) {
@@ -824,12 +824,14 @@ func __h2_run(s Server, mux shared[Mutex[__Mux]], id int, parsed own *__Parsed, 
 func (m mut __Mux) __remove(id int) {
 	i := m.__find(id)
 	m.streams[i].owner = ptr_null[byte]()
-	if m.streams[i].reset || (!m.streams[i].ended && m.streams[i].got == m.streams[i].length) {
-		// All that is to come is the mark of the end, which is let pass.
-		m.__forget(id)
-	} else if !m.streams[i].ended {
-		// Its body wasn't all wanted.
-		m.__abandon(id, __eNone)
+	if !m.streams[i].reset && !m.streams[i].ended {
+		if m.streams[i].got == m.streams[i].length {
+			// All that is to come is the mark of the end, which is let pass.
+			m.__forget(id)
+		} else {
+			// Its body wasn't all wanted.
+			m.__abandon(id, __eNone)
+		}
 	}
 	m.held -= m.streams[i].kept
 	_ = m.streams.remove(i)

@@ -52,6 +52,9 @@ func main() Result[void] {
 		s.WriteTimeout = 500 * time.Millisecond
 		s.IdleTimeout = 700 * time.Millisecond
 	}
+	if mode == "stop" {
+		s.ShutdownTimeout = 1500 * time.Millisecond
+	}
 	cancels := shared(atomic(0))
 	finished := shared(atomic(0))
 	cancelled2 := cancels.clone()
@@ -1202,6 +1205,10 @@ func TestHTTP2Shutdown(t *testing.T) {
 		got <- b
 	}()
 	time.Sleep(200 * time.Millisecond)
+	// One that outlasts ShutdownTimeout is cancelled.
+	forever := dialH2(t, f, s.addr)
+	forever.get(1, "/wait")
+	time.Sleep(50 * time.Millisecond)
 	start := time.Now()
 	s.cmd.Process.Signal(syscall.SIGTERM)
 	if o := idle.outcome(1); o != "goaway 0" {
@@ -1220,6 +1227,10 @@ func TestHTTP2Shutdown(t *testing.T) {
 	if b := <-got; b != "slow" {
 		t.Errorf("the request in progress: %q", b)
 	}
+	if o := forever.outcome(1); o != "goaway 0" {
+		t.Errorf("forever: %s", o)
+	}
+	forever.outcome(1)
 	busy.c.Close()
 	idle.c.Close()
 	stdout, stderr := s.stop(t)

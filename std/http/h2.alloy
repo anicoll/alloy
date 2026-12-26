@@ -77,6 +77,7 @@ type __H2Stream struct {
 	fin     bool         // the response ends with send
 	done    bool         // END_STREAM is queued
 	reset   bool         // by either side: nothing more goes or comes
+	quit    bool         // the client reset it, so may send nothing more
 	head    bool         // the response's HEADERS are queued
 	collect bool         // a Handle route is reading the body
 	kept    int          // of held, its part
@@ -319,7 +320,9 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 	m.__earn(length / 512)
 	i := m.__find(id)
 	if i < 0 || m.streams[i].reset {
-		if i < 0 && !m.resets.contains(id) {
+		// Frames for a stream that the server reset were sent before the client
+		// knew. Others are an error.
+		if (i < 0 && !m.resets.contains(id)) || (i >= 0 && m.streams[i].quit) {
 			m.__abandon(id, __eClosed)
 		}
 		if !m.__cost(1) {
@@ -481,6 +484,7 @@ func (m mut __Mux) __control(kind int, flags int, id int, data []byte) int {
 			if !m.__cost(10) {
 				return __eCalm
 			}
+			m.streams[i].quit = true
 			m.__kill(i)
 			__nudge(m.wake)
 			return __eNone
