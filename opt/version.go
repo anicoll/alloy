@@ -257,6 +257,9 @@ func (v *versioner) run() *mir.Block {
 	for _, b := range l.blocks {
 		t := twin[b]
 		t.Loop = b.Loop
+		if b == l.head {
+			t.Fast = true
+		}
 		for _, s := range b.Stmts {
 			if !drop[s] {
 				t.Stmts = append(t.Stmts, copyStmt(s, ren))
