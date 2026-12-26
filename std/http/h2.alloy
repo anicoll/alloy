@@ -57,6 +57,7 @@ const __maxStreams = 100
 const __maxFrame = 16384
 const __streamWindow = 65535
 const __connWindow = 1048576
+const __windowStep = 32768 // a server gives a window back in these
 const __sendMost = 65536  // of a response, waiting in its stream
 const __allowance = 10000 // for what costs the server and gives nothing
 const __refill = 1000     // of it, each second
@@ -103,6 +104,7 @@ type __Mux struct {
 	initial  int // on a new stream, as the client says
 	room     int // what the client may still send on the connection
 	unacked  int // of that, to give back
+	step     int // how much is given back at once
 	held     int // bytes of bodies that Handle routes have collected
 	most     int // of held, before only one of them goes on
 	budget   int // see __cost
@@ -125,7 +127,7 @@ type __Mux struct {
 
 func __new_mux(wake own chan bool, room_for own chan bool, most int) __Mux {
 	now := __now()
-	return __Mux{ctl: []byte{}, streams: []*__H2Stream{}, hpack: __new_hpack(), last: 0, window: 65535, initial: 65535, room: __connWindow, unacked: 0, held: 0, most: most, budget: __allowance, refilled: now, turn: 0, since: now, block: []byte{}, on: 0, ends: false, self: false, begun: 0, leaving: false, told: false, dead: false, over: false, resets: []int{}, wake: wake, room_for: room_for}
+	return __Mux{ctl: []byte{}, streams: []*__H2Stream{}, hpack: __new_hpack(), last: 0, window: 65535, initial: 65535, room: __connWindow, unacked: 0, step: __windowStep, held: 0, most: most, budget: __allowance, refilled: now, turn: 0, since: now, block: []byte{}, on: 0, ends: false, self: false, begun: 0, leaving: false, told: false, dead: false, over: false, resets: []int{}, wake: wake, room_for: room_for}
 }
 
 // __now is a time in nanoseconds that only goes forward.
@@ -287,7 +289,7 @@ func (m mut __Mux) __give(i int) {
 		}
 	}
 	n := m.streams[i].used
-	if n < 32768 || m.streams[i].ended || m.streams[i].reset {
+	if n < m.step || m.streams[i].ended || m.streams[i].reset {
 		return
 	}
 	m.streams[i].used = 0
@@ -318,7 +320,7 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 	// doesn't read holds up its own stream only, by the stream's window.
 	m.room -= n
 	m.unacked += n
-	if m.unacked >= 32768 {
+	if m.unacked >= m.step {
 		m.__note(__fWindow, 0, m.unacked)
 		m.room += m.unacked
 		m.unacked = 0

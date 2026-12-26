@@ -24,6 +24,7 @@ import (
 // what it keeps (__push).
 
 const __clientWindow = 262144 // what a response may send unread
+const __clientStep = 131072   // a WINDOW_UPDATE costs a write
 const __clientHeaders = 65536 // of a response's header list
 const __refusals = 16         // times a refused request is sent again
 
@@ -103,8 +104,9 @@ func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
 	m.ctl.append(0)
 	m.ctl.append(6) // MAX_HEADER_LIST_SIZE
 	__put32(m.ctl, __clientHeaders)
+	m.step = __clientStep
 	m.__note(__fWindow, 0, __connWindow - 65535)
-	st := __H2State{mux: m, in: __Input{buf: make([]byte, 32768), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
+	st := __H2State{mux: m, in: __Input{buf: make([]byte, 65536), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
 	return shared(__H2Conn{conn: conn, st: mutex(st)})
 }
 
@@ -1080,6 +1082,11 @@ func (c Client) __h2_exchange(q mut __H2Request, body []byte, asked bool, starte
 	res.Body = early
 	packed := c.__packed(res, asked)
 	limit := c.__wire_limit(packed)
+	length := q.h.get().st.with(func(s mut __H2State) int { return s.mux.streams[s.mux.__find(q.id)].length })
+	// Room at once for what is announced, though not on a server's word alone.
+	if length > len(res.Body) && length <= limit {
+		res.Body.reserve(min(length, 4 << 20) - len(res.Body))
+	}
 	for !q.__drain(res.Body, limit)? {
 		__in_time(at)?
 		q.__until(__wData, false, at, begun)?
