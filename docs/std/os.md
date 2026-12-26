@@ -186,11 +186,15 @@ func AppendFile(path string, data string) Result[void]
 
 AppendFile adds data to the end of the file at path, creating it if needed.
 
+Uses: files
+
 ```
 func Args() []string
 ```
 
 Args is the command line, the program's own name first.
+
+Uses: process
 
 ```
 func Chdir(path string) Result[void]
@@ -198,11 +202,15 @@ func Chdir(path string) Result[void]
 
 Chdir changes the working directory of the whole process.
 
+Uses: process
+
 ```
 func Chmod(path string, mode FileMode) Result[void]
 ```
 
 Chmod sets the permission, setuid, setgid and sticky bits of a file.
+
+Uses: files
 
 ```
 func CopyFile(src string, dst string) Result[void]
@@ -210,11 +218,15 @@ func CopyFile(src string, dst string) Result[void]
 
 CopyFile copies src over dst, keeping the permissions of a new dst.
 
+Uses: files
+
 ```
 func Create(path string) Result[File]
 ```
 
 Create opens for writing, emptying the file.
+
+Uses: files
 
 ```
 func CreateTemp(dir string, pattern string) Result[(File, string)]
@@ -223,6 +235,8 @@ func CreateTemp(dir string, pattern string) Result[(File, string)]
 CreateTemp makes and opens a new file in dir ("" is TempDir) and returns it
 with its path. The random part replaces the last "*" of pattern.
 
+Uses: files, env
+
 ```
 func Exists(path string) bool
 ```
@@ -230,11 +244,15 @@ func Exists(path string) bool
 Exists reports whether Stat succeeds: false also when the file cannot be
 looked at.
 
+Uses: files
+
 ```
 func Exit(code int)
 ```
 
 Exit ends the program with the status code. Deferred calls are not run.
+
+Uses: process
 
 ```
 func Getenv(name string) Option[string]
@@ -242,11 +260,15 @@ func Getenv(name string) Option[string]
 
 Getenv is the value of an environment variable, or None if it is not set.
 
+Uses: env
+
 ```
 func Getpid() int
 ```
 
 Getpid is the id of this process.
+
+Uses: process
 
 ```
 func Getwd() Result[string]
@@ -254,11 +276,15 @@ func Getwd() Result[string]
 
 Getwd is the working directory.
 
+Uses: process
+
 ```
 func Hostname() Result[string]
 ```
 
 Hostname is the name of the machine.
+
+Uses: env
 
 ```
 func Lstat(path string) Result[FileInfo]
@@ -266,11 +292,15 @@ func Lstat(path string) Result[FileInfo]
 
 Lstat describes a symbolic link itself.
 
+Uses: files
+
 ```
 func Mkdir(path string) Result[void]
 ```
 
 Mkdir makes one directory.
+
+Uses: files
 
 ```
 func MkdirAll(path string) Result[void]
@@ -279,11 +309,15 @@ func MkdirAll(path string) Result[void]
 MkdirAll makes a directory and any parents it needs. One that is there
 already is fine.
 
+Uses: files
+
 ```
 func MkdirTemp(dir string, pattern string) Result[string]
 ```
 
 MkdirTemp makes a new directory and returns its path.
+
+Uses: files, env
 
 ```
 func NewFile(fd int) File
@@ -291,17 +325,23 @@ func NewFile(fd int) File
 
 NewFile wraps an open descriptor, which is closed with the File.
 
+Uses: files
+
 ```
 func Open(path string) Result[File]
 ```
 
 Open opens for reading.
 
+Uses: files
+
 ```
 func OpenAppend(path string) Result[File]
 ```
 
 OpenAppend opens for writing at the end, creating the file if needed.
+
+Uses: files
 
 ```
 func OpenFile(path string, flags int, perm FileMode) Result[File]
@@ -310,11 +350,15 @@ func OpenFile(path string, flags int, perm FileMode) Result[File]
 OpenFile is the general form of Open and Create: flags are O_RDONLY and
 friends, perm the permissions of a file it makes.
 
+Uses: files
+
 ```
 func ReadDir(path string) Result[[]string]
 ```
 
 ReadDir lists the names in a directory, sorted.
+
+Uses: files
 
 ```
 func ReadDirEntries(path string) Result[[]DirEntry]
@@ -323,11 +367,15 @@ func ReadDirEntries(path string) Result[[]DirEntry]
 ReadDirEntries lists a directory, sorted by name. Unlike a Stat of each
 name, telling directories from files costs no further system call.
 
+Uses: files
+
 ```
 func ReadFile(path string) Result[[]byte]
 ```
 
 ReadFile reads a whole file.
+
+Uses: files
 
 ```
 func ReadTextFile(path string) Result[string]
@@ -335,11 +383,15 @@ func ReadTextFile(path string) Result[string]
 
 ReadTextFile reads a whole file as a string, without a second copy.
 
+Uses: files
+
 ```
 func Readlink(path string) Result[string]
 ```
 
 Readlink is what a symbolic link points to; Err if path is not one.
+
+Uses: files
 
 ```
 func Remove(path string) Result[void]
@@ -347,11 +399,15 @@ func Remove(path string) Result[void]
 
 Remove deletes a file or an empty directory.
 
+Uses: files
+
 ```
 func RemoveAll(path string) Result[void]
 ```
 
 RemoveAll removes a path and everything under it. A missing path is fine.
+
+Uses: files
 
 ```
 func Rename(oldPath string, newPath string) Result[void]
@@ -359,11 +415,15 @@ func Rename(oldPath string, newPath string) Result[void]
 
 Rename moves a file, replacing newPath if it exists.
 
+Uses: files
+
 ```
 func Stat(path string) Result[FileInfo]
 ```
 
 Stat describes a file, following symbolic links.
+
+Uses: files
 
 ```
 func Stderr() File
@@ -371,11 +431,15 @@ func Stderr() File
 
 Stderr is standard error.
 
+Uses: stdio
+
 ```
 func Stdin() File
 ```
 
 Stdin is standard input.
+
+Uses: stdio
 
 ```
 func Stdout() File
@@ -383,11 +447,15 @@ func Stdout() File
 
 Stdout is standard output.
 
+Uses: stdio
+
 ```
 func Symlink(target string, path string) Result[void]
 ```
 
 Symlink makes path a symbolic link to target.
+
+Uses: files
 
 ```
 func TempDir() string
@@ -395,11 +463,15 @@ func TempDir() string
 
 TempDir is $TMPDIR, or /tmp.
 
+Uses: env
+
 ```
 func UserHomeDir() Result[string]
 ```
 
 UserHomeDir is $HOME, or Err if that is not set.
+
+Uses: env
 
 ```
 func Walk(root string, visit func(string, FileInfo) WalkAction) Result[void]
@@ -408,6 +480,8 @@ func Walk(root string, visit func(string, FileInfo) WalkAction) Result[void]
 Walk calls visit for root and everything under it, names in order, without
 following symbolic links. The first error reading a directory ends the walk.
 
+Uses: files
+
 ```
 func WriteFile(path string, data []byte) Result[void]
 ```
@@ -415,11 +489,15 @@ func WriteFile(path string, data []byte) Result[void]
 WriteFile replaces the contents of the file at path with data, creating it
 if needed.
 
+Uses: files
+
 ```
 func WriteTextFile(path string, data string) Result[void]
 ```
 
 WriteTextFile is WriteFile for a string.
+
+Uses: files
 
 ## Types
 

@@ -54,7 +54,7 @@ func (f *fn) funcStmt(s *ast.FuncStmt) {
 			g.capture(o, s.Pos)
 		}
 	}
-	g.runBody(s.Lit.Type.Params, lf.params, s.Lit.Body)
+	g.runBody(s.Lit.Type.Params, lf.params, s.Lit.Body, nil)
 	var now []capKey
 	for _, o := range lf.outer {
 		now = append(now, capKey{pos: o.pos, name: o.name})

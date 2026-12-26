@@ -47,11 +47,15 @@ func Dial(network string, address string, cfg Config) Result[Conn]
 Dial connects to "host:port" ("tcp") or a path ("unix") and does the
 handshake. The certificate must be valid for the host, or cfg.ServerName.
 
+Uses: net
+
 ```
 func DialTimeout(network string, address string, cfg Config, d time.Duration) Result[Conn]
 ```
 
 DialTimeout is Dial with a limit on all of it together.
+
+Uses: net
 
 ```
 func Listen(network string, address string, cfg Config) Result[Listener]
@@ -60,12 +64,16 @@ func Listen(network string, address string, cfg Config) Result[Listener]
 Listen accepts on "host:port" ("tcp"; ":0" picks a port) or a path ("unix").
 cfg needs Certificates.
 
+Uses: net
+
 ```
 func LoadX509KeyPair(certFile string, keyFile string) Result[Certificate]
 ```
 
 LoadX509KeyPair reads a certificate, followed by any intermediate ones, and
 its private key from PEM files.
+
+Uses: files
 
 ```
 func NewCertPool() CertPool
@@ -302,6 +310,8 @@ func (r Dialer) Dial(network string, address string, d time.Duration) Result[Con
 
 Dial connects and does the handshake, within d if that is above 0.
 
+Uses: net
+
 ### Listener
 
 ```
@@ -329,6 +339,8 @@ func (l mut Listener) Close()
 ```
 
 Close closes the listener now.
+
+Uses: nothing
 
 ```
 func (l mut Listener) SetTimeout(d time.Duration)

@@ -452,6 +452,7 @@ func (c Client) __follows(status int, location string) bool {
 // Do sends a request and reads the whole response, following redirects. A
 // status such as 404 is not an error. A redirect from https to http that would
 // send the body again is an error.
+// Uses: net
 func (c Client) Do(r ClientRequest) Result[Response] {
 	if len(r.problem) > 0 {
 		return Err(errorf("http: %s", r.problem))
@@ -546,6 +547,7 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 
 // Get fetches a URL. It blocks until the body is read, and returns Err if the
 // exchange fails; a status such as 404 is not an error.
+// Uses: net
 func (c Client) Get(url string) Result[Response] {
 	r := NewRequest("GET", url)
 	return c.Do(r)
@@ -553,6 +555,7 @@ func (c Client) Get(url string) Result[Response] {
 
 // Post sends body to a URL with the given Content-Type. It blocks, and returns
 // Err as Get does.
+// Uses: net
 func (c Client) Post(url string, content_type string, body []byte) Result[Response] {
 	r := NewRequest("POST", url)
 	r.SetHeader("Content-Type", content_type)
@@ -562,12 +565,14 @@ func (c Client) Post(url string, content_type string, body []byte) Result[Respon
 
 // Get fetches a URL with a client of its own. Use a Client to reuse
 // connections.
+// Uses: net
 func Get(url string) Result[Response] {
 	c := NewClient()
 	return c.Get(url)
 }
 
 // Post is Client.Post with a client of its own.
+// Uses: net
 func Post(url string, content_type string, body []byte) Result[Response] {
 	c := NewClient()
 	return c.Post(url, content_type, body)

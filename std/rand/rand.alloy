@@ -32,6 +32,7 @@ func New(seed uint64) Rand {
 }
 
 // NewSeeded takes its seed from the operating system.
+// Uses: random
 func NewSeeded() Rand {
 	return New(__os_word())
 }
@@ -109,11 +110,13 @@ func Shuffle[T any](r mut Rand, xs mut []T) {
 }
 
 // Secure fills buf with random bytes from the operating system.
+// Uses: random
 func Secure(buf mut []byte) {
 	__os_fill(list_ptr(buf), len(buf))
 }
 
 // SecureIntn is Intn with operating system randomness. n must be positive.
+// Uses: random
 func SecureIntn(n int) int {
 	if n <= 0 {
 		panic("rand.SecureIntn: n must be positive")

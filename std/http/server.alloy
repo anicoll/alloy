@@ -148,6 +148,7 @@ func (w mut ResponseWriter) __release() {
 // SetHeader adds a header line. Names and values with line breaks or other
 // control bytes are refused, as are the framing headers the server sets.
 // "Connection: close" ends the connection after this response.
+// Uses: nothing
 func (w mut ResponseWriter) SetHeader(name string, value string) {
 	if !__token(name) || !__clean(value) {
 		fmt.Eprintf("http: header %q refused\n", name)
@@ -1166,11 +1167,13 @@ func __watch[T any, L __Door](s Server, l L, idle __Idle, stop chan T, finished 
 // from signal.Notify, or it is closed. Then requests in progress get
 // ShutdownTimeout to finish and idle connections are closed. Each connection is
 // a task.
+// Uses: net, stdio
 func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void] {
 	return s.__serve(l, stop, false, func(c own net.Conn) __Stream { return __Plain{c} })
 }
 
 // ServeTLSUntil is ServeUntil for https.
+// Uses: net, stdio
 func [T any] (s Server) ServeTLSUntil(l tls.Listener, stop chan T) Result[void] {
 	return s.__serve(l, stop, true, func(c own tls.Conn) __Stream { return __Secure{c} })
 }
@@ -1228,6 +1231,7 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 }
 
 // Serve is ServeUntil with no stop signal.
+// Uses: net, stdio
 func (s Server) Serve(l net.Listener) Result[void] {
 	stop := make(chan bool)
 	return s.ServeUntil(l, stop)
@@ -1235,6 +1239,7 @@ func (s Server) Serve(l net.Listener) Result[void] {
 
 // ListenAndServe listens on a TCP address and serves. It blocks, and returns
 // Err if it cannot listen or accepting fails.
+// Uses: net, stdio
 func (s Server) ListenAndServe(address string) Result[void] {
 	l := net.Listen("tcp", address)?
 	return s.Serve(l)
@@ -1242,6 +1247,7 @@ func (s Server) ListenAndServe(address string) Result[void] {
 
 // ServeTLS serves https on l, with a certificate (followed by any intermediate
 // ones) and its key from PEM files.
+// Uses: files, net, stdio
 func (s Server) ServeTLS(l own net.Listener, certFile string, keyFile string) Result[void] {
 	cfg := tls.Config{NextProtos: []string{"http/1.1"}}
 	cfg.Certificates.append(tls.LoadX509KeyPair(certFile, keyFile)?)
@@ -1251,6 +1257,7 @@ func (s Server) ServeTLS(l own net.Listener, certFile string, keyFile string) Re
 
 // ListenAndServeTLS is ListenAndServe for https, with a certificate and its key
 // from PEM files.
+// Uses: files, net, stdio
 func (s Server) ListenAndServeTLS(address string, certFile string, keyFile string) Result[void] {
 	return s.ServeTLS(net.Listen("tcp", address)?, certFile, keyFile)
 }
