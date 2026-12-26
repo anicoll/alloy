@@ -114,6 +114,9 @@ promises.
 
 ### Fixed
 
+- With `http.Server.ContainPanics`, a panic after a 204 or 304 had been flushed
+  no longer sends a second response head.
+
 - `http.Server` sends nothing after the head of a 204 or 304 response whose
   handler calls `Flush`. It used to send an empty chunk, which a client could
   take for the start of the next response.
