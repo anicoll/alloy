@@ -88,10 +88,14 @@ type ResponseWriter struct {
 	// For HEAD, set once GET would have started sending: whether that varies.
 	flushed Option[bool]
 	begun   rawptr[int] // set with sent, but where a panic can't lose it
+	// For a HandleStream route: the limit on each write, and the gate that the
+	// request body's "100 Continue" goes through.
+	per  time.Duration
+	gate Option[shared[Atomic]]
 }
 
 func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]], begun rawptr[int]) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun, per: time.Duration(0), gate: None}
 }
 
 func (w mut ResponseWriter) __reset() {
@@ -108,6 +112,25 @@ func (w mut ResponseWriter) __reset() {
 	w.close = false
 	w.encoding = 0
 	w.flushed = None
+	w.per = time.Duration(0)
+	w.gate = None
+}
+
+// __arm gives the next write its own time limit, where there is one per write.
+func (w mut ResponseWriter) __arm() {
+	if int(w.per) > 0 {
+		w.c.SetWriteTimeout(w.per)
+	}
+}
+
+// __claim is for before the response's first byte: no "100 Continue" goes out
+// after it, or in the middle of it.
+func (w ResponseWriter) __claim() {
+	if Some(g) := w.gate {
+		for !g.cas(0, 2) && g.load() != 2 {
+			time.Sleep(time.Millisecond)
+		}
+	}
 }
 
 // __takePacker readies a compressor: one that another response has given back,
@@ -302,6 +325,8 @@ func __takes_gzip(value string) bool {
 // or -2 to say neither, as for HEAD when the length isn't known. vary and
 // packed are Server.Compress's.
 func (w mut ResponseWriter) __start(length int, vary bool, packed bool) {
+	w.__claim()
+	w.__arm()
 	w.out.clear()
 	__put(w.out, "HTTP/1.1 ")
 	__put_int(w.out, w.status)
@@ -389,6 +414,7 @@ func (w mut ResponseWriter) __send_raw(data []byte) Result[void] {
 	if len(data) == 0 {
 		return Ok()
 	}
+	w.__arm()
 	if w.http10 {
 		return w.__check(w.c.Write(data))
 	}
@@ -455,6 +481,7 @@ func (w mut ResponseWriter) __finish() Result[void] {
 			w.__send_packed()?
 		}
 		if !w.http10 && !w.__bodiless() {
+			w.__arm()
 			w.__check(w.c.WriteString("0\r\n\r\n"))?
 		}
 		return Ok()
@@ -491,11 +518,13 @@ type __Route struct {
 	parts   []string
 	rest    bool // the last part is {name...}
 	handler func(Request, mut ResponseWriter) Result[void]
+	stream  Option[func(Request, mut BodyReader, mut ResponseWriter) Result[void]] // in place of handler
 }
 
 // Server routes requests to handlers, within the limits in its fields.
 type Server struct {
 	routes            []__Route
+	streams           bool // a route takes its body as a stream
 	MaxHeaderBytes    int
 	MaxBodyBytes      int
 	MaxConns          int           // 0: no limit
@@ -524,6 +553,7 @@ type Server struct {
 func NewServer() Server {
 	return Server{
 		routes:            []__Route{},
+		streams:           false,
 		MaxHeaderBytes:    65536,
 		MaxBodyBytes:      10 << 20,
 		MaxConns:          0,
@@ -548,6 +578,26 @@ func NewServer() Server {
 // again: docs/CONCURRENCY.md, "Panics in handlers", has the whole list. Return Err
 // for errors that you expect.
 func (s mut Server) Handle(pattern string, handler own func(Request, mut ResponseWriter) Result[void]) {
+	s.__add(pattern, handler, None)
+}
+
+// HandleStream is Handle for a route whose handler reads the request body
+// itself, from body, as it arrives: Request.Body is empty. MaxBodyBytes still
+// limits the body unless the handler calls body.SetLimit. Going over it, like a
+// body that is cut short or badly chunked, is an Err from Read; a handler that
+// returns that Err answers 413, 400 or 408. What a handler leaves unread is
+// read and thrown away if it is at most 256 KB, else the connection is closed.
+//
+// On such a route ReadTimeout and WriteTimeout limit each read and each write,
+// not the whole request and response, so that long transfers aren't cut off.
+func (s mut Server) HandleStream(pattern string, handler own func(Request, mut BodyReader, mut ResponseWriter) Result[void]) {
+	s.streams = true
+	s.__add(pattern, func(r Request, w mut ResponseWriter) Result[void] {
+		return Ok()
+	}, Some(handler))
+}
+
+func (s mut Server) __add(pattern string, handler own func(Request, mut ResponseWriter) Result[void], stream own Option[func(Request, mut BodyReader, mut ResponseWriter) Result[void]]) {
 	method := ""
 	path := pattern.clone()
 	space := strings.IndexByte(pattern, ' ')
@@ -568,7 +618,7 @@ func (s mut Server) Handle(pattern string, handler own func(Request, mut Respons
 			rest = true
 		}
 	}
-	s.routes.append(__Route{method: method, parts: parts, rest: rest, handler: handler})
+	s.routes.append(__Route{method: method, parts: parts, rest: rest, handler: handler, stream: stream})
 }
 
 // __split cuts a path into decoded segments; None if an escape is bad.
@@ -640,14 +690,9 @@ func (r __Route) __bind(segs []string, req mut Request) {
 	}
 }
 
-func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
-	segs := match __split(req.Path) {
-		Some(v) => v
-		None => {
-			w.Error(400, "Bad Request")
-			return
-		}
-	}
+// __find gives the route for a method and path, or -1, and whether the path has
+// routes for other methods.
+func (s Server) __find(method string, segs []string) (int, bool) {
 	best := -1
 	score := -1
 	allowed := false
@@ -657,8 +702,8 @@ func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
 			continue
 		}
 		m := s.routes[i].method.clone()
-		if len(m) == 0 || m == req.Method || (m == "GET" && req.Method == "HEAD") {
-			if n > score || (n == score && len(m) > 0 && s.routes[best].method != req.Method) {
+		if len(m) == 0 || m == method || (m == "GET" && method == "HEAD") {
+			if n > score || (n == score && len(m) > 0 && s.routes[best].method != method) {
 				best = i
 				score = n
 			}
@@ -666,6 +711,29 @@ func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
 			allowed = true
 		}
 	}
+	return (best, allowed)
+}
+
+// __streams is the route of a request if it is a HandleStream one, else -1.
+func (s Server) __streams(req Request) int {
+	if Some(segs) := __split(req.Path) {
+		best, _ := s.__find(req.Method, segs)
+		if best >= 0 && s.routes[best].stream.is_some() {
+			return best
+		}
+	}
+	return -1
+}
+
+func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
+	segs := match __split(req.Path) {
+		Some(v) => v
+		None => {
+			w.Error(400, "Bad Request")
+			return
+		}
+	}
+	best, allowed := s.__find(req.Method, segs)
 	if best < 0 {
 		if !allowed {
 			w.Error(404, "Not Found")
@@ -689,29 +757,57 @@ func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
 }
 
 func (r __Route) __call(req Request, w mut ResponseWriter) {
-	match r.handler(req, w) {
-		Ok(_) => {}
-		Err(e) => {
-			fmt.Eprintf("http: %s %s: %s\n", req.Method, req.Path, e.message())
-			if w.sent {
-				w.broken = true // the response can't be completed
-			} else {
-				w.Error(500, "Internal Server Error")
+	if Err(e) := r.handler(req, w) {
+		__failed(req, w, e, 500)
+	}
+}
+
+func __failed(req Request, w mut ResponseWriter, e error, status int) {
+	fmt.Eprintf("http: %s %s: %s\n", req.Method, req.Path, e.message())
+	if w.sent {
+		w.broken = true // the response can't be completed
+	} else {
+		w.Error(status, StatusText(status))
+	}
+}
+
+// __run_stream calls the handler of a HandleStream route. body is the server's
+// own handle: the handler's may be swapped for another.
+func (s Server) __run_stream(route int, req mut Request, body shared[Mutex[__Body]], w mut ResponseWriter) {
+	if Some(segs) := __split(req.Path) {
+		s.routes[route].__bind(segs, req)
+	}
+	given := BodyReader{state: body.clone()}
+	if Some(handler) := s.routes[route].stream {
+		if Err(e) := handler(req, given, w) {
+			// An Err over the body is the client's fault.
+			status := body.get().with(func(b mut __Body) int {
+				return b.frame.status
+			})
+			if status == 0 {
+				status = 500
 			}
+			__failed(req, w, e, status)
 		}
 	}
 }
 
 // __Answer is what __dispatch gets when it is run in a guarded call.
 type __Answer struct {
-	s   rawptr[Server]
-	req rawptr[Request]
-	w   rawptr[ResponseWriter]
+	s     rawptr[Server]
+	req   rawptr[Request]
+	w     rawptr[ResponseWriter]
+	route int // of a HandleStream route, else -1
+	body  rawptr[shared[Mutex[__Body]]]
 }
 
 func __run_answer(arg rawptr[byte]) {
 	x := ptr_ref(ptr_cast[__Answer](arg))
-	ptr_ref(x.s).__dispatch(ptr_mut(x.req), ptr_mut(x.w))
+	if x.route >= 0 {
+		ptr_ref(x.s).__run_stream(x.route, ptr_mut(x.req), ptr_ref(x.body), ptr_mut(x.w))
+	} else {
+		ptr_ref(x.s).__dispatch(ptr_mut(x.req), ptr_mut(x.w))
+	}
 }
 
 // ---- connections ----
@@ -935,6 +1031,11 @@ func __last(w mut ResponseWriter, status int) {
 	if w.__finish().is_err() {
 		return
 	}
+	__linger(w)
+}
+
+// __linger ends the sending side, then reads on for a moment.
+func __linger(w mut ResponseWriter) {
 	_ = w.c.CloseWrite()
 	w.c.SetReadTimeout(500 * time.Millisecond)
 	junk := make([]byte, 4096)
@@ -1037,6 +1138,16 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 			return
 		}
 		w.__reset()
+		route := -1
+		if s.streams {
+			route = s.__streams(parsed.req)
+		}
+		if route >= 0 {
+			if !s.__serve_stream(route, parsed, remote, in, w, idle) {
+				return
+			}
+			continue
+		}
 		length := parsed.length
 		if length != 0 {
 			if length > s.MaxBodyBytes {
@@ -1073,48 +1184,94 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 				return
 			}
 		}
-		parsed.req.RemoteAddr = remote.clone()
-		w.head = parsed.req.Method == "HEAD"
-		w.http10 = parsed.req.Proto == "HTTP/1.0"
-		w.close = parsed.close || idle.stopping.load() != 0
-		if s.Compress {
-			w.encoding = 1
-			if __takes_gzip(parsed.req.Header("Accept-Encoding")) {
-				w.encoding = 2
-			}
-		}
+		s.__prepare(parsed, remote, w, idle)
 		w.c.SetWriteTimeout(s.WriteTimeout)
 		if !s.ContainPanics {
 			s.__dispatch(parsed.req, w)
-		} else if !s.__contained(parsed.req, w) {
+		} else if !s.__contained(-1, parsed.req, ptr_null[shared[Mutex[__Body]]](), w) {
 			return
 		}
-		done := w.__finish()
-		w.__release()
-		if done.is_err() {
-			w.c.Abort(false)
-			return
-		}
-		if w.close {
+		if !__complete(w) {
 			return
 		}
 	}
 }
 
+// __prepare sets the writer up for a request.
+func (s Server) __prepare(parsed mut __Parsed, remote string, w mut ResponseWriter, idle __Idle) {
+	parsed.req.RemoteAddr = remote.clone()
+	w.head = parsed.req.Method == "HEAD"
+	w.http10 = parsed.req.Proto == "HTTP/1.0"
+	w.close = parsed.close || idle.stopping.load() != 0
+	if s.Compress {
+		w.encoding = 1
+		if __takes_gzip(parsed.req.Header("Accept-Encoding")) {
+		w.encoding = 2
+		}
+	}
+}
+
+// __complete sends what is left of a response; false if the connection is over.
+func __complete(w mut ResponseWriter) bool {
+	done := w.__finish()
+	w.__release()
+	if done.is_err() {
+		w.c.Abort(false)
+		return false
+	}
+	return !w.close
+}
+
+// __serve_stream answers a request of a HandleStream route; false if the
+// connection is over.
+func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in mut __Input, w mut ResponseWriter, idle __Idle) bool {
+	s.__prepare(parsed, remote, w, idle)
+	ask := 2
+	if parsed.expect && parsed.length != 0 && in.pos == in.end {
+		ask = 0
+	}
+	gate := shared(atomic(ask))
+	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), gate: gate.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: "", dead: false}))
+	w.gate = Some(gate)
+	w.per = s.WriteTimeout
+	w.c.SetWriteTimeout(s.WriteTimeout)
+	if !s.ContainPanics {
+		s.__run_stream(route, parsed.req, body, w)
+	} else if !s.__contained(route, parsed.req, ptr_of(body), w) {
+		return false
+	}
+	read := body.get().with(func(b mut __Body) bool {
+		return b.__end()
+	})
+	if !read {
+		w.close = true
+	}
+	keep := __complete(w)
+	if !read && !w.broken {
+		__linger(w)
+	}
+	return keep
+}
+
 // __contained is __dispatch with panics contained. After one it has ended the
 // connection and returns false: neither the request nor the writer can be trusted
 // or dropped then, only the connection.
-func (s Server) __contained(req mut Request, w mut ResponseWriter) bool {
+func (s Server) __contained(route int, req mut Request, body rawptr[shared[Mutex[__Body]]], w mut ResponseWriter) bool {
 	head := w.head
 	http10 := w.http10
 	begun := w.begun
 	conn := ptr_load(ptr_of(w.c))
 	pool := ptr_load(ptr_of(w.pool))
-	x := __Answer{s: ptr_of(s), req: ptr_of(req), w: ptr_of(w)}
+	x := __Answer{s: ptr_of(s), req: ptr_of(req), w: ptr_of(w), route: route, body: body}
 	if rt_guard(fn_ptr(__run_answer), ptr_cast[byte](ptr_of(x))) {
 		forget(conn)
 		forget(pool)
 		return true
+	}
+	if route >= 0 {
+		ptr_ref(body).get().with(func(b mut __Body) {
+			b.dead = true
+		})
 	}
 	ptr_store(ptr_of(w), __new_writer(conn, pool, begun))
 	ptr_store(ptr_of(req), __bad(500).req.clone())
