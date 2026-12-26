@@ -137,8 +137,9 @@ response keeps more: 14 to 85 KiB were measured, the most after a large one.
 
 ### HTTP/2
 
-With `Server.HTTP2`, `ServeTLS` offers HTTP/2 (RFC 9113) in the handshake. A
-connection then has a task that reads frames, a task that writes them, and two
+`ServeTLS` offers HTTP/2 (RFC 9113) in the handshake, and HTTP/1.1 to clients
+that don't know it. `srv.HTTP2 = false` leaves only HTTP/1.1. An HTTP/2
+connection has a task that reads frames, a task that writes them, and two
 for each request: the handler's is in a scope of its own, so that a reset of
 the stream cancels it alone. All end when the connection does. `ContainPanics`
 ends only the stream, and a shutdown sends GOAWAY, finishes the streams that
