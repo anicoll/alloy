@@ -354,7 +354,9 @@ itself, from body, as it arrives: Request.Body is empty. MaxBodyBytes still
 limits the body unless the handler calls body.SetLimit. Going over it, like a
 body that is cut short or badly chunked, is an Err from Read; a handler that
 returns that Err answers 413, 400 or 408. What a handler leaves unread is
-read and thrown away if it is at most 256 KB, else the connection is closed.
+thrown away if it has all arrived and is at most 256 KB; else the response
+says "Connection: close". So does one that is flushed before the body has
+been read to its end.
 
 A client that waits for "100 Continue" is asked by the first Read, so read
 before the response is flushed: after that such a Read is an Err.
