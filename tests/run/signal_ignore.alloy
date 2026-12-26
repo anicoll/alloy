@@ -1,0 +1,30 @@
+// A signal sent while it is ignored has no effect, also when it stops being
+// ignored right after.
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+)
+
+extern func kill(pid int32, sig int32) int32
+
+func main() {
+	for i := 0; i < 200; i++ {
+		signal.Ignore(os.SIGTERM)
+		_ = kill(int32(os.Getpid()), 15)
+		signal.Reset(os.SIGTERM)
+	}
+	for i := 0; i < 20; i++ {
+		signal.Ignore(os.SIGTERM)
+		_ = kill(int32(os.Getpid()), 15)
+		stop := signal.Notify(os.SIGTERM)
+		select {
+		case <-stop:
+			fmt.Println("an ignored signal came")
+		default:
+		}
+	}
+	fmt.Println("done")
+}

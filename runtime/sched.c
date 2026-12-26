@@ -28,13 +28,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#if defined(__SANITIZE_THREAD__)
-#define RT_TSAN 1
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define RT_TSAN 1
-#endif
-#endif
 #ifdef RT_TSAN  // declared here: the header is not always installed
 void *__tsan_get_current_fiber(void);
 void *__tsan_create_fiber(unsigned flags);
@@ -1819,7 +1812,8 @@ static void init_limits(void) {
 // with the fiber that was running. A task that computes and then ends would
 // take it along, and a thread asleep in a futex never makes such a call. So a
 // thread that runs no tasks and is always blocked in one gets all signals but
-// those a thread causes itself. The others inherit main's mask.
+// those a thread causes itself. The others inherit main's mask; only a thread
+// that a C library started before main can still take one.
 static void *signal_main(void *arg) {
   pthread_sigmask(SIG_SETMASK, arg, NULL);
   for (;;) pause();

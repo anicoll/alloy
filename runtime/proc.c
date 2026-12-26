@@ -237,6 +237,14 @@ static void set_handlers(uint64_t mask, void (*h)(int)) {
     sa.sa_handler = h;
     sa.sa_flags = SA_RESTART | SA_ONSTACK;  // rt_guard counts on it
     sigemptyset(&sa.sa_mask);
+#ifdef RT_TSAN
+    // All threads but one block it (see signal_main), so one that is ignored
+    // isn't dropped when it is sent, but when that thread gets to it. It must
+    // not meet the new handling then. Ignoring a signal drops what is pending.
+    struct sigaction old;
+    sigaction(native, NULL, &old);
+    if (h == SIG_DFL || old.sa_handler == SIG_IGN) signal(native, SIG_IGN);
+#endif
     sigaction(native, &sa, NULL);
   }
 }
