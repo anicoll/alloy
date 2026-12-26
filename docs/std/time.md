@@ -329,6 +329,8 @@ func After(d Duration) chan Time
 After returns a channel that yields the time once, after d. It costs one
 allocation and no task.
 
+Uses: clock
+
 ```
 func Date(year int, month Month, day int, hour int, min int, sec int, nsec int, loc Location) Time
 ```
@@ -348,6 +350,8 @@ func NewTicker(d Duration) Ticker
 ```
 
 NewTicker is a Ticker with the period d. It panics if d <= 0.
+
+Uses: clock
 
 ```
 func Now() Time
@@ -396,6 +400,8 @@ func Tick(d Duration) chan Time
 
 Tick is a ticker's channel, for a loop that never stops it.
 
+Uses: clock
+
 ```
 func Unix(sec int, nsec int) Time
 ```
@@ -429,6 +435,8 @@ func WithTimeout[T any](d Duration, f func() T) Result[T]
 WithTimeout runs f in a task. If d passes first, f is cancelled (its blocking
 calls return early and cancelled() is true) and the result is an error, once f
 has returned.
+
+Uses: nothing
 
 ## Types
 

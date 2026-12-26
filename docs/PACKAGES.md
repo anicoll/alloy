@@ -105,10 +105,10 @@ allow github.com/eve/client net env   // reads HTTPS_PROXY
 | `net` | connect, listen and look up names |
 | `exec` | run other programs, and signal and wait for processes |
 | `env` | read environment variables, the host name, and the home and temporary directories |
-| `clock` | read the time. Sleeping and timeouts need no permission |
+| `clock` | read the time, also from a timer's channel. Sleeping and `time.WithTimeout` need no permission |
 | `random` | get random numbers from the system. A generator with a given seed needs no permission |
 | `stdio` | print, log, and use standard input, output and error |
-| `process` | end the program, read its arguments and process ID, change its directory, catch signals |
+| `process` | end the program, read its arguments and process ID, find or change its directory, catch signals |
 
 A build that needs more is refused, and so are `run`, `check` and `test`:
 
@@ -131,9 +131,12 @@ to add. It never adds them itself.
   through a module that may.
 - **What it is handed is not counted.** A module can read an `os.File`, write to
   a `net.Conn`, or call a function or a method of your own types that the program
-  gave it. Whoever passes one on gives that access away. An `http.Client` or an
-  `exec.Cmd` does count, for a module that imports its package: with one it can
-  go to any address or run a program, and the compiler can't tell who made it.
+  gave it. Whoever passes one on gives that access away. A value of std does count
+  if the method called needs a permission by its documentation and the module
+  imports its package: an `http.Client` can go to any address and an `exec.Cmd`
+  runs a program, and the compiler can't tell who made it. That includes
+  `testing.T`: a module with test helpers needs `stdio` for `t.Error`, and
+  `process` for `t.Fatal`.
 - **`net` includes a look at the clock,** as timeouts need one, and `stdio` the
   time in a log line.
 - The documentation of each std function says what it needs: `Uses: files`.

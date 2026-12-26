@@ -71,6 +71,7 @@ func TestAllow(t *testing.T) {
 		{"fmt error", `"fmt"`, "func F() { fmt.Eprintln(1) }", "stdio", "dep.F -> fmt.Println"},
 		{"log", `"log"`, "func F() { log.Print(1) }", "stdio", "dep.F -> log"},
 		{"clock", `"time"`, "func F() { _ = time.Now() }", "clock", "time.Now"},
+		{"timer", `"time"`, "func F() { _ = <-time.After(1) }", "clock", "dep.F -> time.After"},
 		{"random", `"rand"`, "func F() { _ = rand.NewSeeded() }", "random", "rand.NewSeeded"},
 		{"argument of std", `"slices"` + "\n\t" + `"os"`, "func F() { _ = slices.IndexFunc([]string{\"a\"}, func(s string) bool { return os.Exists(s) }) }", "files", "os.Exists"},
 	} {
@@ -154,6 +155,8 @@ func main() {
 	const cmds = "package main\n\nimport (\n\t\"os/exec\"\n\t\"example.com/bob/dep\"\n)\n\nfunc main() { "
 	a.try(log, cmds+"dep.Log(exec.Command(\"x\")) }\n", "", "exec: dep.Log -> exec.Cmd.Run")
 	a.try(log, cmds+"_ = dep.Count([]exec.Cmd{}) }\n", "", "exec.Cmd.Run")
+
+	a.try("package dep\n\nimport \"time\"\n\nfunc F() { _ = time.WithTimeout(time.Second, func() int { return 1 }) }\n", callsF, "")
 
 	// An empty os.File would be standard input.
 	a.try("package dep\n\nimport \"os\"\n\nfunc F() { _ = os.File{} }\n", callsF, "", "os.File can only be made by the functions of its package")
