@@ -119,9 +119,11 @@ static int64_t fmt_f(uint8_t *out, bool neg, const char *d, int nd, int dp, int 
   return o - out;
 }
 
-// Fixed precision 'e'/'g' go through printf for the digits. More than 350
-// significant digits are never needed: past that they are zeros or cut to fit.
-#define BUF_MAX 400
+// Fixed precision goes through printf for the digits. A double has at most 767
+// significant digits and 1074 decimals; what is asked for past that is zeros.
+#define BUF_MAX 824
+#define SIG_MAX 800
+#define DEC_MAX 1074
 
 static int64_t fmt_special(uint8_t *buf, double v) {
   const char *s = isnan(v) ? "NaN" : v > 0 ? "+Inf" : "-Inf";
@@ -181,22 +183,19 @@ int64_t rt_fmt_float(double v, uint8_t verb, int32_t prec, int32_t bits, uint8_t
   }
 
   if (verb == 'f') {
-    if (prec > 1100) prec = 1100;
-    char tmp[1500];
-    int n = snprintf(tmp, sizeof tmp, "%.*f", prec, v);
-    if (n > BUF_MAX) n = BUF_MAX;
-    memcpy(buf, tmp, (size_t)n);
-    return n;
+    int p = prec < DEC_MAX ? prec : DEC_MAX;
+    // At most a sign, 309 digits, the point and p decimals.
+    int n = snprintf((char *)buf, (size_t)p + 320, "%.*f", p, v);
+    memset(buf + n, '0', (size_t)(prec - p));
+    return n + (prec - p);
   }
-  if (prec > 350) prec = 350;
   if (verb == 'g' && prec == 0) prec = 1;
   int sig = verb == 'e' ? prec + 1 : prec;
   if (v != 0) {
-    char tmp[BUF_MAX + 16];
-    snprintf(tmp, sizeof tmp, "%.*e", sig - 1, fabs(v));
-    char *p = tmp;
+    snprintf(d, sizeof d, "%.*e", (sig < SIG_MAX ? sig : SIG_MAX) - 1, fabs(v));
+    char *p = d;
     for (; *p != 'e'; p++)
-      if (*p != '.') d[nd++] = *p;
+      if (*p != '.') d[nd++] = *p;  // nd never passes p
     dp = atoi(p + 1) + 1;
     while (nd > 0 && d[nd - 1] == '0') nd--;
   }

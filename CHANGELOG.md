@@ -9,6 +9,19 @@ promises.
 
 ### Changed
 
+- `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
+  white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
+- On a list or array of numbers, bools, strings or values with a `String`
+  method, a verb with a width or flags, and `%q`, `%x`, `%d` and the other verbs
+  for numbers, apply to each element, as in Go: `%5d` used to pad the list as a
+  whole. Lists of structs or maps without a `String` method are padded as a
+  whole still. `%x`, `%X` and `%q` of a list or array of bytes give one string.
+  Most of these were compile errors.
+- `%.2q` cuts the string before quoting it, a precision counts bytes that aren't
+  UTF-8 as one each, and `% f` of +Inf is ` Inf`, all as in Go.
+- A float precision above 100 gives all the digits, in `fmt` and
+  `strconv.FormatFloat`, which used to stop at 100 without saying so.
+  `strconv.FormatFloat` panics on a precision over a million.
 - `alloyc check` refuses an `extern func` with a type that C doesn't have, such as
   `own string` or `[]string`, and one that is a method or has type parameters.
   Pass text as `string`, which C gets as a pointer and a length, or as
@@ -26,6 +39,10 @@ promises.
   the timeouts of such a route are for each read and write. On the client,
   `Client.Open` returns once the header has arrived and `Client.Upload` sends a
   body from any `io.Reader`; both give a `StreamResponse` to read from.
+- `fmt.Append`, `Appendf` and `Appendln`, which format onto the end of a
+  `[]byte` without making a string first.
+- `os.File.SyncData`: `fdatasync`, which leaves metadata such as the time of the
+  last change unwritten. On macOS it is `fsync`.
 - A dependency can call C if the main module's `alloy.mod` has an `allow-c` line
   for it, which no other permission includes. `link NAME` in `alloy.mod` links an
   installed C library, for the main module's own `extern func` too, and the new

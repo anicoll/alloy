@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"go/constant"
 	"strings"
 	"unicode/utf8"
@@ -12,10 +13,11 @@ import (
 
 // The fmt functions are expanded here, from the static types of their
 // arguments: a block that makes a sink, calls one method per piece, and hands
-// the sink to stdout, stderr, a string or an error.
+// the sink to stdout, stderr, a string or an error. For Append the sink is the
+// list itself.
 
 type fmtFunc struct {
-	dest   string // prelude function that takes the sink; "" = first argument is a writer
+	dest   string // prelude function that takes the sink; "" = first argument is a writer, intoList = a []byte
 	format bool   // the first argument is a format string
 	line   bool   // spaces between arguments and a newline
 }
@@ -25,8 +27,12 @@ var fmtFuncs = map[string]fmtFunc{
 	"Eprintln": {"__fmt_stderr", false, true}, "Eprint": {"__fmt_stderr", false, false}, "Eprintf": {"__fmt_stderr", true, false},
 	"Sprintln": {"__fmt_string", false, true}, "Sprint": {"__fmt_string", false, false}, "Sprintf": {"__fmt_string", true, false},
 	"Fprintln": {"", false, true}, "Fprint": {"", false, false}, "Fprintf": {"", true, false},
-	"Errorf": {"__fmt_error", true, false},
+	"Errorf":   {"__fmt_error", true, false},
+	"Appendln": {intoList, false, true}, "Append": {intoList, false, false}, "Appendf": {intoList, true, false},
 }
+
+// intoList is the prelude function that makes a []byte a sink.
+const intoList = "__fmt_on"
 
 // Flags of the sink's methods (docs/CONTRACTS.md).
 const (
@@ -39,12 +45,14 @@ const (
 	flagSpace = 64
 )
 
-// spec is one % verb. widthOp and precOp are set for *.
+// spec is one % verb. widthOp and precOp are set for *; with starred they are
+// the width and precision themselves, checked already.
 type spec struct {
 	verb            byte
 	width, prec     int
 	flags           int
 	widthOp, precOp *opd
+	starred         bool
 }
 
 func plainSpec() *spec { return &spec{verb: 'v', prec: -1} }
@@ -81,9 +89,109 @@ type piece struct {
 }
 
 func (f *fn) fmtCall(name string, args []arg, pos ast.Pos) *opd {
+	return f.fmtInto(name, args, pos, nil)
+}
+
+// appendedTo checks the list that fmt.Append takes over.
+func (f *fn) appendedTo(name string, a *arg, pos ast.Pos) *opd {
+	c := f.c
+	want := c.U.List(c.tByte)
+	o := f.argOpd(a, want)
+	if o.isBad(c) {
+		return o
+	}
+	if o.t == nil || f.noRef(o).t != want {
+		return f.bad(o.pos, "fmt.%s needs a []byte, not %s", name, f.describe(o))
+	}
+	if o.place && (o.t.Kind == types.Ref || o.v == nil || !o.v.owned) {
+		return f.bad(pos, "fmt.%s takes over the list, but %s is borrowed here", name, o.text()).
+			help(f, "assign the result to it: "+o.text()+" = fmt."+name+"("+o.text()+", ..)")
+	}
+	if !o.place && o.t.Kind == types.Ref {
+		return f.bad(pos, "fmt.%s takes over the list, but %s is only borrowed", name, o.text()).help(f, "clone it first: "+o.text()+".clone()")
+	}
+	return o
+}
+
+// fmtAppendInPlace turns xs = fmt.Appendf(xs, ..) into writing at the end of
+// xs, which then needn't be owned.
+func (f *fn) fmtAppendInPlace(lhs ast.Expr, p *opd, rhs arg, pos ast.Pos) bool {
+	call, ok := rhs.e.(*ast.Call)
+	if !ok || p.t != f.c.U.List(f.c.tByte) && !(p.t.Kind == types.Ref && p.t.Elem == f.c.U.List(f.c.tByte)) || !simplePlace(lhs) {
+		return false
+	}
+	name, ok := f.fmtAppendTo(lhs, call)
+	if !ok {
+		return false
+	}
+	q := *p
+	q.name = exprString(lhs)
+	f.emitOK(pos, f.fmtInto(name, argsOf(call.Args[1:]), call.Fun.(*ast.Selector).X.Position(), &q))
+	return true
+}
+
+// fmtAppendTo reports whether call is fmt.Append, Appendf or Appendln of lhs
+// itself, and which.
+func (f *fn) fmtAppendTo(lhs ast.Expr, call *ast.Call) (string, bool) {
+	sel, ok := call.Fun.(*ast.Selector)
+	if !ok || call.Spread || len(call.Args) == 0 || fmtFuncs[sel.Name].dest != intoList || exprString(call.Args[0]) != exprString(lhs) {
+		return "", false
+	}
+	im := f.importOf(sel.X)
+	return sel.Name, im != nil && im.pkg.path == "fmt" && im.pkg.kind == pkgStd
+}
+
+// early evaluates an argument of fmt.Append before the list is lent to the
+// sink, so that it may say len(b), b[0] or words[len(b) - 1]. A value that
+// isn't copied stays where it is, and only its indexes are evaluated now.
+func (f *fn) early(o *opd) *opd {
+	if o == nil || o.cv != nil {
+		return o
+	}
+	if o.t == nil {
+		x := f.toValue(o)
+		if x.Type() == f.c.bad {
+			return o
+		}
+		o = f.typed(o, x.Type())
+	}
+	if o.place && !f.c.isCopy(o.t) {
+		f.earlyIndexes(o.x, o.pos)
+		return o
+	}
+	return f.hidden("an argument", o)
+}
+
+func (f *fn) earlyIndexes(x hir.Expr, pos ast.Pos) {
+	switch x := x.(type) {
+	case *hir.Field:
+		f.earlyIndexes(x.X, pos)
+	case *hir.Deref:
+		f.earlyIndexes(x.X, pos)
+	case *hir.Index:
+		f.earlyIndexes(x.X, pos)
+		if _, ok := x.I.(*hir.Const); !ok {
+			x.I = f.take(f.hidden("an argument", val(x.I, x.I.Type(), pos)), "")
+		}
+	}
+}
+
+// fmtInto is fmtCall; into is the list that Append writes to in place, and is
+// then not among args.
+func (f *fn) fmtInto(name string, args []arg, pos ast.Pos, into *opd) *opd {
 	c := f.c
 	ff := fmtFuncs[name]
 	var w *opd
+	if ff.dest == intoList && into == nil {
+		if len(args) == 0 {
+			return f.bad(pos, "fmt.%s needs a []byte", name)
+		}
+		w = f.appendedTo(name, &args[0], pos)
+		args = args[1:]
+		if w.isBad(c) {
+			return w
+		}
+	}
 	if ff.dest == "" {
 		if len(args) == 0 {
 			return f.bad(pos, "fmt.%s needs a writer", name)
@@ -144,6 +252,23 @@ func (f *fn) fmtCall(name string, args []arg, pos ast.Pos) *opd {
 	}
 	n := len(c.d.Diags)
 	r := f.blockExpr(pos, func() *opd {
+		if ff.dest == intoList {
+			for i := range ps {
+				if p := &ps[i]; p.o != nil {
+					p.o = f.early(p.o)
+					p.sp.widthOp, p.sp.precOp = f.early(p.sp.widthOp), f.early(p.sp.precOp)
+				}
+			}
+			list := into
+			if list == nil {
+				list = f.hidden("t", w)
+			}
+			f.fmtPieces(f.hidden("fmt."+name, f.preludeCall(pos, intoList, list)), ps, pos)
+			if into != nil {
+				return f.void(pos)
+			}
+			return f.moveOf(list)
+		}
 		sink := f.fmtSink(pos)
 		f.fmtPieces(sink, ps, pos)
 		if w == nil {
@@ -329,6 +454,9 @@ func (f *fn) parseFormat(name, s string, args []arg, pos ast.Pos) ([]piece, bool
 func (f *fn) smallInt(n int, pos ast.Pos) *opd { return f.intOpd(int64(n), pos) }
 
 func (f *fn) widthOf(sink *opd, sp *spec, pos ast.Pos) (w, p *opd) {
+	if sp.starred {
+		return sp.widthOp, sp.precOp
+	}
 	w, p = f.smallInt(sp.width, pos), f.smallInt(sp.prec, pos)
 	star := func(o *opd, prec bool) *opd {
 		o = f.noRef(o)
@@ -393,6 +521,25 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		}
 		f.sinkCall(sink, "str", pos, s, w, p, flags(extra))
 	}
+	if t.Kind == types.List || t.Kind == types.Array {
+		// Go takes a list of any byte type this way, String method or not.
+		if t.Elem.Kind == types.Uint8 && strings.IndexByte("xXq", sp.verb) >= 0 && !c.hasStringer(t) {
+			extra := 0
+			switch sp.verb {
+			case 'X':
+				extra = flagUpper
+			case 'q':
+				extra = flagQuote
+			}
+			f.sinkCall(sink, "hex", pos, f.listWindow(o, pos), w, p, flags(extra))
+			return
+		}
+		if f.verbPerElement(t, sp) {
+			h := f.elemsFn(t, sp, pos)
+			f.emit(&hir.ExprStmt{Pos: pos, X: f.callHIR(pos, h, f.use(sink, h.Params[0].Type, "the sink"), f.use(o, h.Params[1].Type, ""), f.toValue(w), f.toValue(p))})
+			return
+		}
+	}
 	// As in Go, %d of a type with a String method prints its fields; not where
 	// one of them would give away an address, as in a key of crypto/aead.
 	if sp.verb == 'v' || sp.verb == 's' || sp.verb == 'q' || sp.verb == 'd' && holdsAddress(t) {
@@ -428,7 +575,7 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 			wrong("another type")
 			return
 		}
-		f.sinkCall(sink, "boolean", pos, o, w, flags(0))
+		f.sinkCall(sink, "boolean", pos, conv(c.tBool), w, flags(0))
 	case t.IsInt():
 		base, extra := 10, 0
 		switch sp.verb {
@@ -502,6 +649,86 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		h := f.fmtFn(t, pos)
 		f.emit(&hir.ExprStmt{Pos: pos, X: f.callHIR(pos, h, f.use(sink, h.Params[0].Type, "the sink"), f.use(o, h.Params[1].Type, ""), f.intConst(int64(sp.flags), pos))})
 	}
+}
+
+func (c *checker) hasStringer(t *types.Type) bool {
+	return c.isPrelude(t, "error") || c.method(t, "String").obj != nil || c.method(t, "Error").obj != nil
+}
+
+// verbPerElement reports whether, as in Go, the verb of a list or array is for
+// each of its elements. A plain %v or %s is left to fmtFn.
+func (f *fn) verbPerElement(t *types.Type, sp *spec) bool {
+	c := f.c
+	if sp.plain() && (sp.verb == 'v' || sp.verb == 's') || c.hasStringer(t) {
+		return false
+	}
+	for t.Kind == types.List || t.Kind == types.Array || t.Kind == types.Ref || t.Kind == types.Box {
+		t = t.Elem
+	}
+	verbs := ""
+	switch {
+	case t.Kind == types.String:
+		verbs = "vsq"
+	case t.Kind == types.Bool:
+		verbs = "vt"
+	case t.IsInt():
+		verbs = "vdxXobcUq"
+	case t.IsFloat():
+		verbs = "vfeg"
+	}
+	if c.hasStringer(t) {
+		// The verbs for numbers and bools still print the value itself. Go's %x
+		// prints the text in hex, which isn't supported.
+		verbs = "vsq" + strings.Map(func(r rune) rune {
+			if strings.ContainsRune("vqxX", r) {
+				return -1
+			}
+			return r
+		}, verbs)
+	}
+	return strings.IndexByte(verbs, sp.verb) >= 0
+}
+
+// listWindow is a list or array as a &[]T.
+func (f *fn) listWindow(o *opd, pos ast.Pos) *opd {
+	if o.window {
+		return o
+	}
+	p := f.asPlace(o)
+	w := &hir.Window{Place: p.x}
+	w.T = ht(f.c.U.Ref(f.c.U.List(o.t.Elem)), pos)
+	r := val(w, w.Ty, pos)
+	r.window, r.src = true, p
+	return r
+}
+
+// elemsFn is the generated printer of a list whose elements each get the verb:
+// fmtx$T(f mut __Fmt, v T, width int, prec int).
+func (f *fn) elemsFn(t *types.Type, sp *spec, pos ast.Pos) *hir.Func {
+	c := f.c
+	sinkT := c.preludeType(pos, "__Fmt")
+	name := fmt.Sprintf("fmt%c%d", sp.verb, sp.flags)
+	return c.generated(name, t, []*types.Type{c.U.RefMut(sinkT), c.readParam(t), c.tInt, c.tInt}, c.tVoid, pos, func(g *fn, ps []*opd) hir.Expr {
+		sink, v := ps[0], ps[1]
+		each := &spec{verb: sp.verb, flags: sp.flags, widthOp: ps[2], precOp: ps[3], starred: true}
+		g.fmtRaw(sink, "[", pos)
+		n := g.lenOf(v, pos)
+		if n.cv == nil {
+			n = g.hidden("n", n)
+		}
+		g.count_(n, pos, func(i *opd) {
+			g.spaceAfterFirst(sink, i, pos)
+			g.fmtValue(sink, g.elem(v, g.take(i, ""), true, pos), each, pos)
+		})
+		g.fmtRaw(sink, "]", pos)
+		return nil
+	})
+}
+
+// spaceAfterFirst writes a space unless i is 0.
+func (f *fn) spaceAfterFirst(sink, i *opd, pos ast.Pos) {
+	b := f.block(func() { f.fmtRaw(sink, " ", pos) })
+	f.emit(&hir.IfStmt{Cond: &hir.Binary{T: ht(f.c.tBool, pos), Op: ">", X: f.take(i, ""), Y: f.intConst(0, pos)}, Then: b})
 }
 
 // holdsAddress reports whether t is a struct with a rawptr field, which only
@@ -579,10 +806,7 @@ func (f *fn) fmtFn(t *types.Type, pos ast.Pos) *hir.Func {
 			g.fmtValue(sink, o, inner, pos)
 		}
 		raw := func(s string) { g.fmtRaw(sink, s, pos) }
-		sepIf := func(i *opd) {
-			b := g.block(func() { raw(" ") })
-			g.emit(&hir.IfStmt{Cond: &hir.Binary{T: ht(c.tBool, pos), Op: ">", X: g.take(i, ""), Y: g.intConst(0, pos)}, Then: b})
-		}
+		sepIf := func(i *opd) { g.spaceAfterFirst(sink, i, pos) }
 		switch {
 		case t.Kind == types.List || t.Kind == types.Array:
 			raw("[")

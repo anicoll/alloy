@@ -4,6 +4,7 @@ extern func rt_open_file(path rawptr[byte], n int, flags int, mode int) int
 extern func rt_pread(fd int32, p rawptr[byte], n int, at int) int
 extern func rt_pwrite(fd int32, p rawptr[byte], n int, at int) int
 extern func rt_fsync(fd int32) int
+extern func rt_fdatasync(fd int32) int
 extern func rt_ftruncate(fd int32, size int) int
 extern func rt_seek(fd int32, offset int, whence int) int
 
@@ -82,6 +83,12 @@ func (f File) Seek(offset int, whence int) Result[int] {
 // Sync returns when what was written has reached the disk.
 func (f File) Sync() Result[void] {
 	return __done("sync", "file", rt_fsync(f.fd))
+}
+
+// SyncData is Sync without what isn't needed to read the data back, such as the
+// time of the last change: fdatasync. On macOS it is Sync.
+func (f File) SyncData() Result[void] {
+	return __done("sync", "file", rt_fdatasync(f.fd))
 }
 
 // Truncate cuts the file, or fills it with zeros, to size bytes.

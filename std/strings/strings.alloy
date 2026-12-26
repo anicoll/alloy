@@ -223,7 +223,17 @@ func __is_space(c byte) bool {
 	return c == ' ' || (c >= 9 && c <= 13)
 }
 
-// Fields splits around runs of white space.
+// __wide_space is the length of the white space beyond ASCII that starts at i,
+// or 0. Its bytes can't be part of another character, so any i will do.
+func __wide_space(s string, i int) int {
+	r, w := __rune_at(s, i)
+	if unicode.IsSpace(r) {
+		return w
+	}
+	return 0
+}
+
+// Fields splits around runs of white space, as unicode.IsSpace has it.
 func Fields(s string) []string {
 	return __fields(s, false)
 }
@@ -240,12 +250,46 @@ func __fields(s string, lend bool) []string { // lend: see __split
 		i = __word_end(s, i)
 		if i > start {
 			out.append(__sub(s, start, i, lend))
+		} else if i < n {
+			i += __wide_space(s, i) // no word here, so it's one of these
 		}
 	}
 	return out
 }
 
-// TrimSpace cuts white space off both ends.
+// __trim_wide is TrimSpace for text with a byte beyond ASCII at an end.
+func __trim_wide(s string) &string {
+	i := 0
+	for i < len(s) {
+		if __is_space(s[i]) {
+			i++
+			continue
+		}
+		w := __wide_space(s, i)
+		if w == 0 {
+			break
+		}
+		i += w
+	}
+	j := len(s)
+	for j > i {
+		k := j - 1
+		if __is_space(s[k]) {
+			j = k
+			continue
+		}
+		for k > i && j - k < 3 && s[k] & 192 == 128 {
+			k--
+		}
+		if __wide_space(s, k) != j - k {
+			break
+		}
+		j = k
+	}
+	return s[i:j]
+}
+
+// TrimSpace cuts white space, as unicode.IsSpace has it, off both ends.
 func TrimSpace(s string) &string {
 	i := 0
 	j := len(s)
@@ -254,6 +298,9 @@ func TrimSpace(s string) &string {
 	}
 	for j > i && __is_space(s[j - 1]) {
 		j--
+	}
+	if i < j && unlikely(s[i] | s[j - 1] >= 128) {
+		return __trim_wide(s[i:j])
 	}
 	return s[i:j]
 }
