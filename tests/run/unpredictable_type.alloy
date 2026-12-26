@@ -1,0 +1,14 @@
+package main
+
+import "fmt"
+
+// A program's own type comes before the hint of the same name.
+type unpredictable int
+
+func (u unpredictable) String() string {
+	return "own type " + fmt.Sprint(int(u))
+}
+
+func main() {
+	fmt.Println(unpredictable(3))
+}

@@ -81,10 +81,11 @@ func init() {
 	}
 }
 
-// builtinFor is the built-in function of that name, unless the package declares
-// something else by it.
+// builtinFor is the built-in function of that name. The older ones come before
+// a type of the same name. unpredictable was added later, so it gives way to
+// whatever a program already calls that.
 func (f *fn) builtinFor(name string) builtinFn {
-	if f.pkg != nil && f.pkg.objs[name] != nil || f.c.isTypeName(&f.tscope, name) {
+	if name == "unpredictable" && (f.pkg != nil && f.pkg.objs[name] != nil || f.c.isTypeName(&f.tscope, name)) {
 		return nil
 	}
 	if b := builtins[name]; b != nil {
