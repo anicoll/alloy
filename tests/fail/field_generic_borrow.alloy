@@ -1,0 +1,14 @@
+// error: P can't contain a borrow
+// The borrow is in the type itself, not in its argument.
+package main
+
+import "fmt"
+
+type P[T any] struct{ o Option[&T] }
+
+func mk() P[int] {
+	x := 5
+	return P[int]{o: Some(x)}
+}
+
+func main() { fmt.Println(mk().o) }

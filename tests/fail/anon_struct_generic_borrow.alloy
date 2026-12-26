@@ -1,0 +1,15 @@
+// error: a struct can't contain a borrow
+// A struct type without a name, in a generic function.
+package main
+
+import "fmt"
+
+func mk[T any](v T) struct{ x Option[&T] } { return struct{ x Option[&T] }{x: Some(v)} }
+
+func f() Option[&string] {
+	s := "abc" + fmt.Sprint(12345678)
+	h := mk(s)
+	return h.x
+}
+
+func main() { fmt.Println(f()) }

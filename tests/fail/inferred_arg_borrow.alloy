@@ -1,0 +1,15 @@
+// error: P can't hold a borrow
+// The type argument is inferred, and borrows.
+package main
+
+import "fmt"
+
+type P[T any] struct{ v T }
+
+func opt(s string) Option[&string] { return Some(s) }
+
+func main() {
+	s := "a"
+	p := P{v: opt(s)}
+	fmt.Println(p.v)
+}
