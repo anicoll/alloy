@@ -218,13 +218,17 @@ type (
 
 type Term interface{}
 
+// Unpredictable is the If.Likely of a condition that the program says goes
+// either way with no pattern: better computed than guessed.
+const Unpredictable = 3
+
 type (
 	Goto struct{ To *Block }
 	If   struct {
 		Cond       Operand
 		Then, Else *Block
 		Likely     int
-	} // Likely: 0 unknown, 1 then, 2 else
+	} // Likely: 0 unknown, 1 then, 2 else, or Unpredictable
 	Switch struct {
 		X       Operand
 		Vals    []int64

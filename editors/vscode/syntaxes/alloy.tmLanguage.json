@@ -56,7 +56,7 @@
     },
     "calls": {
       "patterns": [
-        { "name": "support.function.builtin.alloy", "match": "\\b(append|box|cap|close|copy|delete|len|make|max|min|move|panic|print|println|replace|swap)(?=\\s*[\\(\\[])" },
+        { "name": "support.function.builtin.alloy", "match": "\\b(append|box|cap|close|copy|delete|len|make|max|min|move|panic|print|println|replace|swap|unpredictable)(?=\\s*[\\(\\[])" },
         { "name": "entity.name.function.call.alloy", "match": "\\b[\\p{L}_][\\p{L}\\p{N}_]*(?=\\()" }
       ]
     },

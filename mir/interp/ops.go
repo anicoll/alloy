@@ -655,7 +655,7 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 		default:
 			m.unsupported("len of %T", v)
 		}
-	case hir.Likely, hir.Unlikely:
+	case hir.Likely, hir.Unlikely, hir.Unpredictable:
 		set(args[0])
 	case hir.Panic:
 		m.die(m.str(args[0]))

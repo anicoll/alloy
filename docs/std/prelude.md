@@ -95,6 +95,12 @@ func swap(a mut T, b mut T)
 swap exchanges two places.
 
 ```
+func unpredictable(cond bool) bool
+```
+
+unpredictable returns cond. In the condition of an if it says that the outcome has no pattern, so that the compiler chooses without a jump where it can.
+
+```
 func atomic(v int) Atomic
 ```
 

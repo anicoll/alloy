@@ -133,7 +133,7 @@ type hoister struct {
 // pureOp lists intrinsics that read no memory but a list header, or none.
 func pureOp(op hir.Op) bool {
 	switch op {
-	case hir.SizeOf, hir.AlignOf, hir.NeedsDrop, hir.Len, hir.Likely, hir.Unlikely, hir.Sqrt, hir.Floor, hir.Ceil,
+	case hir.SizeOf, hir.AlignOf, hir.NeedsDrop, hir.Len, hir.Likely, hir.Unlikely, hir.Unpredictable, hir.Sqrt, hir.Floor, hir.Ceil,
 		hir.Trunc, hir.Fabs, hir.Fma, hir.Popcount, hir.Clz, hir.Ctz, hir.Bswap, hir.RotL, hir.MulHi:
 		return true
 	}

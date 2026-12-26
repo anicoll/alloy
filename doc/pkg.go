@@ -286,6 +286,7 @@ func builtins() []Symbol {
 		{"panic", "func panic(msg string)", "panic stops the program with a message and a stack trace."},
 		{"replace", "func replace(place mut T, v T) T", "replace puts v in a place and returns what was there."},
 		{"swap", "func swap(a mut T, b mut T)", "swap exchanges two places."},
+		{"unpredictable", "func unpredictable(cond bool) bool", "unpredictable returns cond. In the condition of an if it says that the outcome has no pattern, so that the compiler chooses without a jump where it can."},
 	} {
 		out = append(out, Symbol{Name: f[0], Kind: "func", Sig: f[1], Doc: f[2]})
 	}

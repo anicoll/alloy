@@ -416,7 +416,7 @@ func isWord(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
-var builtinNames = []string{"append", "box", "cap", "close", "copy", "delete", "len", "make", "max", "min", "move", "panic", "print", "println", "replace", "swap"}
+var builtinNames = []string{"append", "box", "cap", "close", "copy", "delete", "len", "make", "max", "min", "move", "panic", "print", "println", "replace", "swap", "unpredictable"}
 
 var typeNames = []string{"bool", "byte", "error", "float32", "float64", "int", "int16", "int32", "int64", "int8", "rune", "string", "uint", "uint16", "uint32", "uint64", "uint8"}
 

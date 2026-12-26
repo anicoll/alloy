@@ -397,6 +397,8 @@ func (e *fn) terminator(b *mir.Block, latches map[*mir.Block]*mir.Block) {
 			prof = ", !prof " + e.g.branchWeights(2000, 1)
 		case 2:
 			prof = ", !prof " + e.g.branchWeights(1, 2000)
+		case mir.Unpredictable:
+			prof = ", !unpredictable !{}"
 		}
 		e.ins("br i1 %s, label %%bb%d, label %%bb%d%s%s", c, t.Then.ID, t.Else.ID, prof, loop)
 	case *mir.Switch:

@@ -435,7 +435,7 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 			if t := p.f.Locals[r].Type; t.Kind == types.Ref {
 				lenOf(mir.L(r).With(mir.Proj{Kind: mir.ProjDeref, Type: t.Elem}))
 			}
-		case (x.Op == hir.Likely || x.Op == hir.Unlikely) && len(x.Args) == 1:
+		case (x.Op == hir.Likely || x.Op == hir.Unlikely || x.Op == hir.Unpredictable) && len(x.Args) == 1:
 			if l, ok := whole(x.Args[0]); ok {
 				copyOf(l)
 			}

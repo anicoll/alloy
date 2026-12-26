@@ -94,6 +94,13 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   elements allocate nothing; `.clone()` and `string(..)` do. `strings.Split`
   allocates the list, and the parts too if you change them, move them out or
   return the list.
+- Mark a choice that goes either way with no pattern: `if unpredictable(xs[mid] < want) { lo =
+  mid + 1 } else { hi = mid }`. Otherwise LLVM may jump where it could choose without, and each
+  wrong guess costs some 15 to 20 cycles. In a search among 100,000 numbers for random ones the mark
+  halved the time (`bench/alloy/bsearch_hint.alloy`). Measure it: a choice without a jump waits
+  for both values, so where the processor guesses right, or the numbers aren't in its cache, the mark
+  costs time. The same search took 1.5 times as long among 30 million numbers, and 1.8 times as long
+  for the same number again and again. It only works in the condition itself, on arms that just set variables.
 - Give a map its size too, if you know it: `make(map[string]int, n)`, `m.reserve(n)`.
   Keys over 23 bytes cost an allocation and one more cache miss per lookup.
   Integer keys are the cheapest.

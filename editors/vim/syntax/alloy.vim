@@ -12,7 +12,7 @@ syn keyword alloyType uint uint8 uint16 uint32 uint64 any comparable ordered num
 syn keyword alloyType Option Result Task Mutex Atomic Chan Map Gen
 syn keyword alloyConstant true false None iota
 syn keyword alloyVariant Some Ok Err
-syn match alloyBuiltin "\<\(append\|box\|cap\|close\|copy\|delete\|len\|make\|max\|min\|move\|panic\|print\|println\|replace\|swap\)\ze\s*("
+syn match alloyBuiltin "\<\(append\|box\|cap\|close\|copy\|delete\|len\|make\|max\|min\|move\|panic\|print\|println\|replace\|swap\|unpredictable\)\ze\s*("
 
 syn match alloyNumber "\<\(0[xX][0-9a-fA-F_]\+\|0[bB][01_]\+\|0[oO][0-7_]\+\|\d[0-9_]*\(\.\d*\)\=\([eE][+-]\=\d\+\)\=\)\>"
 syn match alloyEscape contained "\\\([abfnrtv\\'\"]\|\o\{3}\|x\x\{2}\|u\x\{4}\|U\x\{8}\)"

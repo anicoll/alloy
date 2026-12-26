@@ -222,6 +222,8 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 		f := g.intrinsic("llvm.expect.i1", "i1", "i1, i1")
 		x := e.operand(a[0])
 		set(e.val("call i1 %s(i1 %s, i1 %v)", f, x, r.Op == hir.Likely))
+	case hir.Unpredictable: // only a branch can use the hint
+		set(e.operand(a[0]))
 	case hir.Panic:
 		e.panicString(a[0], s.Pos)
 	case hir.RefFromPtr, hir.RefMutFromPtr:

@@ -330,6 +330,7 @@ const (
 	Len              // (Borrow of List, String or Array) int
 	Likely           // (b) b
 	Unlikely         // (b) b
+	Unpredictable    // (b) b: the processor won't guess it
 	Panic            // (Ref string) never
 	RefFromPtr       // (p RawPtr[T]) Ref(T)
 	RefMutFromPtr    // (p RawPtr[T]) RefMut(T)

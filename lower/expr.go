@@ -626,7 +626,7 @@ func (c *fn) branch(e hir.Expr, yes, no *mir.Block, likely int) {
 	switch x := e.(type) {
 	case *hir.Unary:
 		if x.Op == "!" {
-			if likely != 0 {
+			if likely == 1 || likely == 2 {
 				likely = 3 - likely
 			}
 			c.branch(x.X, no, yes, likely)
@@ -651,6 +651,9 @@ func (c *fn) branch(e hir.Expr, yes, no *mir.Block, likely int) {
 			return
 		case hir.Unlikely:
 			c.branch(x.Args[0], yes, no, 2)
+			return
+		case hir.Unpredictable:
+			c.branch(x.Args[0], yes, no, mir.Unpredictable)
 			return
 		}
 	}

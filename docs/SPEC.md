@@ -331,6 +331,9 @@ Go's operators and precedence, with these differences:
   `make(chan T, cap)`, `make(map[K]V)`, `make(map[K]V, room)`, `append(xs, a, b)` (takes and returns
   the list; how far it grows is up to the compiler, so don't rely on `cap`, which is the length for a
   window or a borrowed list), `min`, `max`, `panic(msg)`, `print`-family via `fmt`.
+- `unpredictable(cond) bool` returns `cond`. Written in the condition of an `if`,
+  it tells the compiler that the outcome has no pattern, so that it chooses
+  without a jump where it can. It never changes what the program does.
 
 In `a[i]` and `a[i:j]` the index operands are evaluated before `a` is looked at,
 so `xs[f(xs)]` sees the list as `f` left it.

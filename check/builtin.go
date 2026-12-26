@@ -25,7 +25,7 @@ var rawBuiltins map[string]builtinFn
 
 func init() {
 	builtins = map[string]builtinFn{"len": biLen, "cap": biCap, "make": biMake, "append": biAppend, "min": biMinMax, "max": biMinMax,
-		"panic": biPanic, "move": biMove, "box": biBox, "replace": biReplace, "swap": biSwap, "close": biMethod1("close"),
+		"panic": biPanic, "unpredictable": raw(hir.Unpredictable, "B", "B"), "move": biMove, "box": biBox, "replace": biReplace, "swap": biSwap, "close": biMethod1("close"),
 		"delete": biDelete, "clear": biClear, "copy": biCopy, "new": biNew, "recover": biNew, "complex": biNew, "real": biNew, "imag": biNew, "print": biNew, "println": biNew,
 		"errorf": func(f *fn, b *bcall) *opd { return f.fmtCall("Errorf", b.args, b.pos) }}
 	// SPEC 9, only in std.

@@ -1,0 +1,59 @@
+package main
+
+import "fmt"
+
+func find(xs []int, want int) int {
+	lo := 0
+	hi := len(xs)
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		if unpredictable(xs[mid] < want) {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func odd(n int, seen mut []int) bool {
+	seen.append(n)
+	return n % 2 == 1
+}
+
+type Bits struct {
+	unpredictable int
+}
+
+func main() {
+	xs := []int{1, 3, 5, 7}
+	fmt.Println(find(xs, 5), find(xs, 8), find(xs, 0))
+
+	// The hint changes neither the outcome nor what is evaluated.
+	var seen []int
+	n := 0
+	for i := 0; i < 6; i++ {
+		if !unpredictable(odd(i, seen)) {
+			n += 1
+		}
+		if unpredictable(i > 2 && odd(i + 10, seen)) {
+			n += 10
+		} else if unpredictable(i == 0 || odd(i + 20, seen)) {
+			n += 100
+		}
+	}
+	fmt.Println(n, seen)
+
+	// As a value it is the condition.
+	x := unpredictable(n > 3)
+	fmt.Println(x, unpredictable(!x))
+	for unpredictable(n > 200) {
+		n -= 100
+	}
+	fmt.Println(n)
+
+	// The name can still be used for something else.
+	b := Bits{unpredictable: 4}
+	unpredictable := 5
+	fmt.Println(b.unpredictable + unpredictable)
+}

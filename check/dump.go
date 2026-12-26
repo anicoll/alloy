@@ -204,7 +204,7 @@ func (d *dumper) xs(es []hir.Expr) string {
 
 var opNames = [...]string{"invalid", "ptr_load", "ptr_store", "ptr_add", "ptr_sub", "ptr_of", "size_of", "align_of", "needs_drop",
 	"drop_at", "drop_fn", "forget", "mem_alloc", "mem_free", "mem_realloc", "mem_copy", "mem_move", "mem_zero", "list_ptr", "list_cap",
-	"list_from_raw", "list_set", "window_raw", "str_ptr", "str_cap", "str_from_raw", "str_window", "str_set", "len", "likely", "unlikely",
+	"list_from_raw", "list_set", "window_raw", "str_ptr", "str_cap", "str_from_raw", "str_window", "str_set", "len", "likely", "unlikely", "unpredictable",
 	"panic", "ref_from_ptr", "refmut_from_ptr", "sqrt", "floor", "ceil", "trunc", "fabs", "fma", "popcount", "clz", "ctz", "bswap", "rotl",
 	"mul_hi", "atomic_load", "atomic_store", "atomic_add", "atomic_cas", "scope_current", "fn_ptr", "static_ref", "iface_make", "iface_ref", "iface_method", "iface_type_id", "vtable_ptr", "iface_recast"}
 
