@@ -93,10 +93,11 @@ type ResponseWriter struct {
 	// For HEAD, set once GET would have started sending: whether that varies.
 	flushed Option[bool]
 	begun   rawptr[int] // set with sent, but where a panic can't lose it
+	held    bool        // out is the head, to go with the first chunk
 }
 
 func __new_writer(c own __Stream, pool own Shared[Mutex[[]*gzip.__Packer]], begun rawptr[int]) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, mux: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, mux: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun, held: false}
 }
 
 func (w mut ResponseWriter) __reset() {
@@ -108,6 +109,7 @@ func (w mut ResponseWriter) __reset() {
 	w.body.clear()
 	w.typed = false
 	w.sent = false
+	w.held = false
 	w.head = false
 	w.http10 = false
 	w.close = false
@@ -207,15 +209,26 @@ func (w mut ResponseWriter) SetHeader(name string, value string) {
 	__put(w.extra, "\r\n")
 }
 
-// WriteHeader sets the status code, 200 if never called.
+// WriteHeader sets the status code, 200 if never called. A code below 200 is that
+// of an interim response, which ends no request: it is refused, and the status is
+// 500.
+// Uses: nothing
 func (w mut ResponseWriter) WriteHeader(code int) {
 	if code >= 100 && code <= 999 && !w.sent {
-		w.status = code
+		w.__set_status(code)
+	}
+}
+
+func (w mut ResponseWriter) __set_status(code int) {
+	w.status = code
+	if code < 200 || code > 999 {
+		fmt.Eprintf("http: status %d refused: it is not that of a final response\n", code)
+		w.status = 500
 	}
 }
 
 func (w ResponseWriter) __bodiless() bool {
-	return w.status == 204 || w.status == 304 || w.status < 200
+	return w.status == 204 || w.status == 205 || w.status == 304
 }
 
 // WriteString adds s to the response body. More than 64 KB is flushed to the
@@ -240,7 +253,14 @@ func (w mut ResponseWriter) Write(data []byte) Result[int] {
 	if !w.head && !w.__bodiless() && len(data) > 65536 && !w.http10 && (w.sent || w.typed || w.encoding == 0) {
 		// Large: send it from where it is, as a chunk of its own.
 		w.Flush()?
-		w.__send_chunk(data)?
+		if w.packer.is_some() {
+			w.__send_packed(data)?
+		} else {
+			w.__send_framed(data, len(data))?
+			if !w.mux {
+				w.__check(w.c.WriteString("\r\n"))?
+			}
+		}
 		return Ok(len(data))
 	}
 	if !w.sent || !w.head {
@@ -253,11 +273,12 @@ func (w mut ResponseWriter) Write(data []byte) Result[int] {
 }
 
 // Error replaces the response with a plain message.
+// Uses: nothing
 func (w mut ResponseWriter) Error(code int, message string) {
 	if w.sent {
 		return
 	}
-	w.status = code
+	w.__set_status(code)
 	w.extra.clear()
 	w.typed = false
 	w.flushed = None
@@ -373,6 +394,9 @@ func (w mut ResponseWriter) __start(length int, vary bool, packed bool) {
 	} else if length == -1 && !w.http10 && !w.mux {
 		__put(w.out, "Transfer-Encoding: chunked\r\n")
 	}
+	if w.status == 205 {
+		__put(w.out, "Content-Length: 0\r\n")
+	}
 	if w.mux {
 		// The connection outlives the response, or ends with a GOAWAY.
 	} else if w.close {
@@ -394,50 +418,67 @@ func (w mut ResponseWriter) __check(r own Result[int]) Result[void] {
 	return Ok()
 }
 
-// __send_chunk sends a part of a response in pieces, compressed if the whole
-// is.
-func (w mut ResponseWriter) __send_chunk(data []byte) Result[void] {
-	if w.packer.is_some() {
-		// In pieces, so that the output never grows large.
-		at := 0
-		for at < len(data) {
-			end := min(at + __piece, len(data))
-			if Some(p) := w.packer {
-				p.__add(data[at:end])
-				p.__flush()
-			}
-			w.__send_packed()?
-			at = end
+// __send_packed compresses a part of a response and sends it, in pieces so that
+// the output never grows large.
+func (w mut ResponseWriter) __send_packed(data []byte) Result[void] {
+	at := 0
+	for at < len(data) {
+		end := min(at + __piece, len(data))
+		if Some(p) := w.packer {
+			p.__add(data[at:end])
+			p.__flush()
 		}
-		return Ok()
+		w.__drain_packed(false)?
+		at = end
 	}
-	return w.__send_raw(data)
+	return Ok()
 }
 
-func (w mut ResponseWriter) __send_packed() Result[void] {
-	w.packed.clear()
-	if Some(p) := w.packer {
-		p.__drain(w.packed)
-	}
+func (w mut ResponseWriter) __drain_packed(last bool) Result[void] {
 	data := replace(w.packed, []byte{})
-	r := w.__send_raw(data)
+	data.clear()
+	if Some(p) := w.packer {
+		p.__drain(data)
+	}
+	r := w.__send_owned(data, last)
 	w.packed = data
 	return r
 }
 
-func (w mut ResponseWriter) __send_raw(data []byte) Result[void] {
-	if len(data) == 0 {
+// __send_owned sends data as a chunk, in one write with the line that ends it
+// and, if it is the last, the end of the body. Those are put after it.
+func (w mut ResponseWriter) __send_owned(data mut []byte, last bool) Result[void] {
+	n := len(data)
+	if !w.http10 && !w.mux {
+		if n > 0 {
+			__put(data, "\r\n")
+		}
+		if last {
+			__put(data, "0\r\n\r\n")
+		}
+	}
+	return w.__send_framed(data, n)
+}
+
+// __send_framed sends data, of which the first n bytes are a chunk, after the
+// chunk's size and the head if that is still to go.
+func (w mut ResponseWriter) __send_framed(data []byte, n int) Result[void] {
+	if len(data) == 0 && !w.held {
 		return Ok()
 	}
 	w.__arm()
-	if w.http10 || w.mux {
+	if w.mux {
 		return w.__check(w.c.Write(data))
 	}
-	w.out.clear()
-	__put_hex(w.out, len(data))
-	__put(w.out, "\r\n")
-	w.__check(w.c.WriteBoth(w.out, data))?
-	return w.__check(w.c.WriteString("\r\n"))
+	if !w.held {
+		w.out.clear()
+	}
+	w.held = false
+	if n > 0 && !w.http10 {
+		__put_hex(w.out, n)
+		__put(w.out, "\r\n")
+	}
+	return w.__check(w.c.Respond(w.out, data, false))
 }
 
 // Flush sends what has been written so far.
@@ -475,10 +516,22 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		w.__start(-1, vary, packed)
 		w.sent = true
 		atomic_store(w.begun, 1)
-		w.__check(w.c.Respond(w.out, []byte{}, false))?
+		if w.mux || len(w.body) == 0 {
+			w.__check(w.c.Respond(w.out, []byte{}, false))?
+		} else {
+			w.held = true
+		}
 	}
+	return w.__send_body(false)
+}
+
+// __send_body sends what is in w.body, and the end of the response if last.
+func (w mut ResponseWriter) __send_body(last bool) Result[void] {
 	body := replace(w.body, []byte{})
-	r := w.__send_chunk(body)
+	r := match w.packer.is_some() {
+		true => w.__send_packed(body)
+		false => w.__send_owned(body, last)
+	}
 	w.body = body
 	w.body.clear()
 	return r
@@ -489,20 +542,25 @@ func (w mut ResponseWriter) __finish() Result[void] {
 		return Err(errorf("write: the connection has failed"))
 	}
 	if w.sent {
-		w.Flush()?
-		if w.packer.is_some() {
+		if w.__bodiless() {
+			w.body.clear()
+			if w.mux {
+				w.__arm()
+				return w.__check(w.c.Respond(w.out[:0], []byte{}, true))
+			}
+			return Ok()
+		}
+		packed := w.packer.is_some()
+		w.__send_body(!packed)?
+		if packed {
 			if Some(z) := w.packer {
 				z.__finish()
 			}
-			w.__send_packed()?
+			w.__drain_packed(true)?
 		}
 		if w.mux {
 			w.__arm()
 			return w.__check(w.c.Respond(w.out[:0], []byte{}, true))
-		}
-		if !w.http10 && !w.__bodiless() {
-			w.__arm()
-			w.__check(w.c.WriteString("0\r\n\r\n"))?
 		}
 		return Ok()
 	}
@@ -979,28 +1037,45 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 	} else {
 		out.req.Method = m.clone()
 	}
-	// The target: a path, "*" or an absolute http URL.
+	// The target: a path, "*" or an absolute http URL, whose host then counts and
+	// not the Host header's.
 	lo := s1 + 1
+	authority := __window(line, 0, 0)
+	absolute := false
 	if line[lo] != '/' {
 		target := __window(line, lo, s2)
 		skip := 0
-		if strings.HasPrefix(target, "http://") {
+		if len(target) > 7 && __same(__window(target, 0, 7), "http://") {
 			skip = 7
-		} else if strings.HasPrefix(target, "https://") {
+		} else if len(target) > 8 && __same(__window(target, 0, 8), "https://") {
 			skip = 8
 		}
 		if skip > 0 {
-			slash := strings.IndexByte(__window(line, lo + skip, s2), '/')
-			if slash < 0 {
+			lo += skip
+			end := lo
+			for end < s2 && line[end] != '/' && line[end] != '?' {
+				end++
+			}
+			authority = __window(line, lo, end)
+			absolute = true
+			if end == lo || !__host_ok(authority) {
 				return __bad(400)
 			}
-			lo += skip + slash
+			lo = end
 		} else if !(target == "*" && m == "OPTIONS") {
 			return __bad(400)
 		}
 	}
 	q := strings.IndexByte(__window(line, lo, s2), '?')
-	if q < 0 {
+	if absolute && (lo == s2 || q == 0) {
+		// No path: the root, or for OPTIONS alone the whole server.
+		out.req.Path = "/"
+		if q == 0 {
+			out.req.Query = __window(line, lo + 1, s2).clone()
+		} else if m == "OPTIONS" {
+			out.req.Path = "*"
+		}
+	} else if q < 0 {
 		out.req.Path = __window(line, lo, s2).clone()
 	} else {
 		out.req.Path = __window(line, lo, lo + q).clone()
@@ -1020,6 +1095,7 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 	chunked := false
 	hosts := 0
 	close := http10
+	closes := false
 	for i := 0; i < len(marks); i += 4 {
 		name := __window(text, marks[i], marks[i + 1])
 		value := __window(text, marks[i + 2], marks[i + 3])
@@ -1040,9 +1116,12 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 			chunked = true
 		} else if __same(name, "Host") {
 			hosts++
+			if !__host_ok(value) {
+				return __bad(400)
+			}
 		} else if __same(name, "Connection") {
 			if __has_token(value, "close") {
-				close = true
+				closes = true
 			} else if __has_token(value, "keep-alive") {
 				close = false
 			}
@@ -1061,7 +1140,13 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 	if chunked {
 		out.length = -1
 	}
-	out.close = close
+	out.close = close || closes
+	if absolute {
+		named := []byte{}
+		__put_line(named, "Host", authority)
+		out.req.head.drop_field("Host")
+		out.req.head.__add(string(named))
+	}
 	return out
 }
 
@@ -1167,6 +1252,7 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 	}
 	in := __new_input()
 	served := 0
+	skipped := false // an empty line before the next request
 	for {
 		// A client that always has the next request ready must not keep the
 		// worker to itself: scheduling is cooperative.
@@ -1191,6 +1277,13 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 				Err(_) => return
 			}
 		}
+		// Some clients send an empty line after a body. One is no request.
+		if !skipped && in.skip_blank() {
+			skipped = true
+			if in.pos == in.end {
+				continue
+			}
+		}
 		started := time.Now()
 		w.c.SetReadTimeout(s.ReadHeaderTimeout)
 		seen := 0
@@ -1213,6 +1306,10 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 					return
 				}
 			}
+			if !skipped && in.skip_blank() {
+				skipped = true
+				seen = 0
+			}
 			n = in.head_end(seen)
 		}
 		if n > s.MaxHeaderBytes {
@@ -1221,6 +1318,7 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 		}
 		parsed := __parse_request(in.buf, in.pos, n)
 		in.pos += n
+		skipped = false
 		if parsed.status != 0 {
 			__refuse(w, parsed.status)
 			return
