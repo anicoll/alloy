@@ -34,6 +34,11 @@ promises.
 
 ### Added
 
+- `http` bodies can be read and written piece by piece. On the server,
+  `Server.HandleStream` gives a handler the request body as an `io.Reader`, and
+  the timeouts of such a route are for each read and write. On the client,
+  `Client.Open` returns once the header has arrived and `Client.Upload` sends a
+  body from any `io.Reader`; both give a `StreamResponse` to read from.
 - `fmt.Append`, `Appendf` and `Appendln`, which format onto the end of a
   `[]byte` without making a string first.
 - `os.File.SyncData`: `fdatasync`, which leaves metadata such as the time of the

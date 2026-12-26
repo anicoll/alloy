@@ -3,6 +3,7 @@ package http
 import (
 	"compress/gzip"
 	"crypto/tls"
+	"io"
 	"net"
 	"strings"
 	"time"
@@ -21,13 +22,14 @@ type ClientRequest struct {
 	secret  []byte // header lines
 	problem string
 	coded   bool // an Accept-Encoding was set
+	expect  bool // "Expect: 100-continue" was set
 	ranged  bool // a Range was set
 }
 
 // NewRequest is a request with a method and an http:// or https:// URL, and no headers or
 // body. A bad URL makes Do return Err.
 func NewRequest(method string, url string) ClientRequest {
-	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", secret: []byte{}, problem: "", coded: false, ranged: false}
+	return ClientRequest{Method: method.clone(), URL: url.clone(), Body: []byte{}, headers: []byte{}, agent: false, auth: "", secret: []byte{}, problem: "", coded: false, ranged: false, expect: false}
 }
 
 // SetHeader adds a header line. With no Accept-Encoding set, the client asks
@@ -59,6 +61,9 @@ func (r mut ClientRequest) SetHeader(name string, value string) {
 	}
 	if __same(name, "Range") {
 		r.ranged = true
+	}
+	if __same(name, "Expect") && __same(value, "100-continue") {
+		r.expect = true
 	}
 	__put_line(r.headers, name, value)
 }
@@ -151,15 +156,22 @@ func __parse_url(url string) Result[__URL] {
 
 // ---- the client ----
 
+// __Pool is the idle connections of a Client. gen changes when they are thrown
+// out, so that one still in use then isn't kept either.
+type __Pool struct {
+	gen  int
+	idle map[string][]__Stream
+}
+
 // Client keeps connections for reuse. Share one between tasks.
 type Client struct {
-	Timeout        time.Duration // for a whole exchange, redirects included; 0: none
+	Timeout        time.Duration // for a whole exchange, redirects included; 0: none. See Open and Upload
 	MaxRedirects   int
-	MaxBodyBytes   int
+	MaxBodyBytes   int // of a body that is read at once; Open and Upload have no limit
 	MaxIdlePerHost int
 	TLS            tls.Config // for https; a change also ends idle connections
 	dialer         Mutex[Option[__Dialing]]
-	pool           Mutex[map[string][]__Stream]
+	pool           shared[Mutex[__Pool]]
 }
 
 // __Dialing is a dialer and the Client.TLS it was made from.
@@ -171,29 +183,40 @@ type __Dialing struct {
 // NewClient is a Client that trusts the system's certificate authorities, with a 30 second timeout, at most 10 redirects,
 // bodies up to 100 MB and 16 idle connections per host.
 func NewClient() Client {
-	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, TLS: tls.Config{}, dialer: mutex(None), pool: mutex(make(map[string][]__Stream))}
+	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, TLS: tls.Config{}, dialer: mutex(None), pool: shared(mutex(__Pool{gen: 0, idle: make(map[string][]__Stream)}))}
 }
 
-func (c Client) __take(address string) Option[__Stream] {
+// __take gives an idle connection, if there is one, and the pool's gen.
+func (c Client) __take(address string) (int, Option[__Stream]) {
+	gen := 0
 	for {
-		conn := c.pool.with(func(m mut map[string][]__Stream) Option[__Stream] {
-			if Some(list) := m.get_mut(address) {
+		conn := c.pool.get().with(func(m mut __Pool) Option[__Stream] {
+			gen = m.gen
+			if Some(list) := m.idle.get_mut(address) {
 				return list.pop()
 			}
 			return None
-		})?
-		if conn.Alive() {
-			return Some(conn)
+		})
+		match move(conn) {
+			Some(x) => {
+				if x.Alive() {
+					return (gen, Some(x))
+				}
+				// Dropped here, not under the lock: that can wait for the other end.
+			}
+			None => return (gen, None)
 		}
-		// Dropped here, not under the lock: that can wait for the other end.
 	}
 }
 
-func (c Client) __keep(address string, conn own __Stream) {
+func __keep(pool shared[Mutex[__Pool]], address string, conn own __Stream, gen int, most int) {
 	var held Option[__Stream] = Some(conn)
-	c.pool.with(func(m mut map[string][]__Stream) {
-		if Some(list) := m.get_mut(address) {
-			if len(list) < c.MaxIdlePerHost {
+	pool.get().with(func(m mut __Pool) {
+		if m.gen != gen {
+			return
+		}
+		if Some(list) := m.idle.get_mut(address) {
+			if len(list) < most {
 				if Some(x) := held.take() {
 					list.append(x)
 				}
@@ -202,7 +225,7 @@ func (c Client) __keep(address string, conn own __Stream) {
 			if Some(x) := held.take() {
 				list := []__Stream{}
 				list.append(x)
-				m[address.clone()] = list
+				m.idle[address.clone()] = list
 			}
 		}
 	})
@@ -211,8 +234,9 @@ func (c Client) __keep(address string, conn own __Stream) {
 // CloseIdle drops the connections kept for reuse.
 func (c Client) CloseIdle() {
 	old := make(map[string][]__Stream)
-	c.pool.with(func(m mut map[string][]__Stream) {
-		swap(m, old)
+	c.pool.get().with(func(m mut __Pool) {
+		m.gen++
+		swap(m.idle, old)
 	})
 	// Dropped here, not under the lock: that can wait for the other end.
 }
@@ -234,11 +258,9 @@ func (c Client) __left(started time.Time) Result[time.Duration] {
 	return Ok(left)
 }
 
-// __exchange sends one request and reads its response. got_any says whether
-// the server answered at all, for retrying a stale pooled connection.
-func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method string, asked bool, got_any mut bool) Result[__Exchange] {
-	_ = conn.WriteBoth(head, body)?
-	in := __new_input()
+// __read_response reads the status line and header of a response. The body
+// stays on the connection.
+func __read_response(conn __Stream, in mut __Input, got_any mut bool, stop_at_100 bool) Result[Response] {
 	status := 0
 	proto := "HTTP/1.1"
 	res_head := __empty_head()
@@ -274,13 +296,23 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 			return Err(errorf("http: malformed response header"))
 		}
 		// An interim response is followed by the real one.
-		if status >= 200 || status == 101 {
+		if status >= 200 || status == 101 || (stop_at_100 && status == 100) {
 			break
 		}
 	}
-	res := Response{Status: status, Proto: proto.clone(), URL: "", Body: []byte{}, head: res_head}
+	return Ok(Response{Status: status, Proto: proto.clone(), URL: "", Body: []byte{}, head: res_head})
+}
+
+type __Framed struct {
+	chunked bool
+	length  int // Content-Length; -1 if there is none
+	reuse   bool
+}
+
+// __response_framing reads how a response's body is framed.
+func __response_framing(res Response) Result[__Framed] {
 	connection := res.head.get("Connection").clone()
-	reuse := proto == "HTTP/1.1" && !__has_token(connection, "close")
+	reuse := res.Proto == "HTTP/1.1" && !__has_token(connection, "close")
 	chunked := false
 	length := -1
 	for i := 0; i < len(res.head.marks); i += 4 {
@@ -299,6 +331,20 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 			chunked = true
 		}
 	}
+	return Ok(__Framed{chunked: chunked, length: length, reuse: reuse && !(chunked && length >= 0)})
+}
+
+// __exchange sends one request and reads its response. got_any says whether
+// the server answered at all, for retrying a stale pooled connection.
+func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method string, asked bool, got_any mut bool) Result[__Exchange] {
+	_ = conn.WriteBoth(head, body)?
+	in := __new_input()
+	res := __read_response(conn, in, got_any, false)?
+	status := res.Status
+	framed := __response_framing(res)?
+	chunked := framed.chunked
+	length := framed.length
+	reuse := framed.reuse
 	// The body of a redirect that is followed is thrown away: whether it is what
 	// its header says doesn't matter.
 	packed := asked && __same(res.head.get("Content-Encoding"), "gzip") && !c.__follows(status, res.head.get("Location"))
@@ -311,9 +357,6 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 	if method == "HEAD" || status == 204 || status == 304 || status == 101 {
 		// no body
 	} else if chunked {
-		if length >= 0 {
-			reuse = false // the chunks decide, but trust nothing after them
-		}
 		code := __read_chunked(in, conn, res.Body, limit)?
 		if code == 413 {
 			return Err(errorf("http: response body too large"))
@@ -412,13 +455,10 @@ func (c Client) __once(u __URL, head []byte, body []byte, method string, asked b
 	}
 	for {
 		reused := false
-		var pooled Option[__Stream] = None
-		if !retried {
-			pooled = c.__take(key)
-		}
+		gen, pooled := c.__take(key)
 		conn := match move(pooled) {
-			Some(x) => { reused = true; x }
-			None => c.__dial(u, c.__left(started)?)?
+			Some(x) if !retried => { reused = true; x }
+			_ => c.__dial(u, c.__left(started)?)?
 		}
 		conn.SetTimeout(c.__left(started)?)
 		got_any := false
@@ -426,7 +466,7 @@ func (c Client) __once(u __URL, head []byte, body []byte, method string, asked b
 			Ok(x) => {
 				reuse := x.reuse
 				if reuse {
-					c.__keep(key, conn)
+					__keep(c.pool, key, conn, gen, c.MaxIdlePerHost)
 				}
 				return Ok(move(x.res))
 			}
@@ -449,17 +489,63 @@ func (c Client) __follows(status int, location string) bool {
 	return (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && len(location) > 0 && c.MaxRedirects > 0
 }
 
-// Do sends a request and reads the whole response, following redirects. A
-// status such as 404 is not an error. A redirect from https to http that would
-// send the body again is an error.
-// Uses: net
-func (c Client) Do(r ClientRequest) Result[Response] {
+// __asks: whether the client asks for gzip. A part of a compressed body can't
+// be decompressed.
+func (r ClientRequest) __asks(method string) bool {
+	return !r.coded && !r.ranged && method != "HEAD"
+}
+
+// __request_head makes a request's header. length is the Content-Length, -1 for
+// chunks or -2 to say neither.
+func (r ClientRequest) __request_head(u __URL, method string, trusted bool, asked bool, length int) []byte {
+	head := []byte{}
+	__put(head, method)
+	head.append(' ')
+	__put(head, u.target)
+	__put(head, " HTTP/1.1\r\nHost: ")
+	__put(head, u.host)
+	__put(head, "\r\n")
+	if !r.agent {
+		__put(head, "User-Agent: alloy-http\r\n")
+	}
+	__put_bytes(head, r.headers)
+	if asked {
+		__put(head, "Accept-Encoding: gzip\r\n")
+	}
+	if trusted {
+		if len(r.auth) > 0 {
+			__put_line(head, "Authorization", r.auth)
+		}
+		__put_bytes(head, r.secret)
+	}
+	if length >= 0 {
+		__put(head, "Content-Length: ")
+		__put_int(head, length)
+		__put(head, "\r\n")
+	} else if length == -1 {
+		__put(head, "Transfer-Encoding: chunked\r\n")
+	}
+	__put(head, "\r\n")
+	return head
+}
+
+// __check_request is what Do, Open and Upload refuse before connecting.
+func __check_request(r ClientRequest) Result[void] {
 	if len(r.problem) > 0 {
 		return Err(errorf("http: %s", r.problem))
 	}
 	if !__token(r.Method) {
 		return Err(errorf("http: bad method %q", r.Method))
 	}
+	return Ok()
+}
+
+// Do sends a request and reads the whole response, following redirects. A
+// status such as 404 is not an error. A redirect from https to http that would
+// send the body again is an error.
+// Uses: net
+func (c Client) Do(r ClientRequest) Result[Response] {
+	__check_request(r)?
 	method := r.Method.clone()
 	url := r.URL.clone()
 	with_body := true
@@ -478,34 +564,12 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 			return Err(errorf("http: not sending the body on to %q: the redirect leaves https", url))
 		}
 		was_secure = u.scheme == "https"
-		head := []byte{}
-		__put(head, method)
-		head.append(' ')
-		__put(head, u.target)
-		__put(head, " HTTP/1.1\r\nHost: ")
-		__put(head, u.host)
-		__put(head, "\r\n")
-		if !r.agent {
-			__put(head, "User-Agent: alloy-http\r\n")
-		}
-		__put_bytes(head, r.headers)
-		// A part of a compressed body can't be decompressed.
-		asked := !r.coded && !r.ranged && method != "HEAD"
-		if asked {
-			__put(head, "Accept-Encoding: gzip\r\n")
-		}
-		if trusted {
-			if len(r.auth) > 0 {
-				__put_line(head, "Authorization", r.auth)
-			}
-			__put_bytes(head, r.secret)
-		}
+		length := -2
 		if with_body && (len(r.Body) > 0 || method == "POST" || method == "PUT" || method == "PATCH") {
-			__put(head, "Content-Length: ")
-			__put_int(head, len(r.Body))
-			__put(head, "\r\n")
+			length = len(r.Body)
 		}
-		__put(head, "\r\n")
+		asked := r.__asks(method)
+		head := r.__request_head(u, method, trusted, asked, length)
 		var body &[]byte = r.Body[:0]
 		if with_body {
 			body = r.Body[:]
@@ -526,23 +590,313 @@ func (c Client) Do(r ClientRequest) Result[Response] {
 			}
 			with_body = false
 		}
-		if strings.HasPrefix(location, "http://") || strings.HasPrefix(location, "https://") {
-			url = location
-		} else if strings.HasPrefix(location, "//") {
-			url = u.scheme + ":" + location
-		} else if strings.HasPrefix(location, "/") {
-			url = u.scheme + "://" + u.host + location
+		url = __next_url(u, location)
+	}
+}
+
+// __next_url is where a Location leads from u.
+func __next_url(u __URL, location own string) string {
+	if strings.HasPrefix(location, "http://") || strings.HasPrefix(location, "https://") {
+		return location
+	}
+	if strings.HasPrefix(location, "//") {
+		return u.scheme + ":" + location
+	}
+	if strings.HasPrefix(location, "/") {
+		return u.scheme + "://" + u.host + location
+	}
+	// Relative to the current path's directory.
+	path := u.target.clone()
+	q := strings.IndexByte(path, '?')
+	if q >= 0 {
+		path = path[:q].clone()
+	}
+	slash := strings.LastIndex(path, "/")
+	return u.scheme + "://" + u.host + path[:slash + 1] + location
+}
+
+// ---- streaming ----
+
+// __send_body sends a request body as it is read from source, length bytes of
+// it, or in chunks if length is -1. from_source says whose an Err is.
+func [R io.Reader] __send_body(conn mut __Stream, source mut R, length int, per time.Duration, from_source mut bool) Result[void] {
+	buf := make([]byte, 65536)
+	left := length
+	prefix := []byte{}
+	for piece := 1; left != 0; piece++ {
+		if piece % 4 == 0 {
+			rt_yield() // see __Framing.__count
+		}
+		want := len(buf)
+		if left > 0 {
+			want = min(want, left)
+		}
+		from_source = true
+		n := source.Read(buf[:want])?
+		if n < 0 || n > want {
+			return Err(errorf("http: request body: Read returned an impossible count"))
+		}
+		if n == 0 && left > 0 {
+			return Err(errorf("http: the request body ended %d bytes early", left))
+		}
+		if n == 0 {
+			break
+		}
+		from_source = false
+		if int(per) > 0 {
+			conn.SetWriteTimeout(per)
+		}
+		if left > 0 {
+			left -= n
+			_ = conn.Write(buf[:n])?
 		} else {
-			// Relative to the current path's directory.
-			path := u.target.clone()
-			q := strings.IndexByte(path, '?')
-			if q >= 0 {
-				path = path[:q].clone()
-			}
-			slash := strings.LastIndex(path, "/")
-			url = u.scheme + "://" + u.host + path[:slash + 1] + location
+			// The CRLF that ends a chunk goes with the next one's size.
+			__put_hex(prefix, n)
+			__put(prefix, "\r\n")
+			_ = conn.WriteBoth(prefix, buf[:n])?
+			prefix.clear()
+			__put(prefix, "\r\n")
 		}
 	}
+	from_source = false
+	if length == -1 {
+		if int(per) > 0 {
+			conn.SetWriteTimeout(per)
+		}
+		__put(prefix, "0\r\n\r\n")
+		_ = conn.Write(prefix)?
+	}
+	return Ok()
+}
+
+type __Sent struct {
+	res   Response
+	in    __Input
+	whole bool // the request went out completely
+}
+
+// __transfer sends a request on conn and reads the response's header. With
+// upload the body comes from source. used says that bytes of it were taken.
+func [R io.Reader] __transfer(conn mut __Stream, head []byte, body []byte, source mut R, length int, upload bool, expect bool, per time.Duration, got_any mut bool, used mut bool) Result[__Sent] {
+	in := __new_input()
+	if !upload {
+		_ = conn.WriteBoth(head, body)?
+		res := __read_response(conn, in, got_any, false)?
+		return Ok(__Sent{res: res, in: in, whole: true})
+	}
+	_ = conn.Write(head)?
+	if expect {
+		// A server that says no does so instead of "100 Continue". One that says
+		// nothing gets the body after a second.
+		conn.SetReadTimeout(time.Second)
+		match in.fill(conn) {
+			Ok(more) => {
+				if !more {
+					return Err(errorf("http: the server closed the connection before a full response"))
+				}
+				got_any = true
+				conn.SetReadTimeout(per)
+				res := __read_response(conn, in, got_any, true)?
+				if res.Status != 100 {
+					return Ok(__Sent{res: res, in: in, whole: false})
+				}
+			}
+			Err(e) => {
+				if !net.IsTimeout(e) {
+					return Err(errorf("%s", e.message()))
+				}
+			}
+		}
+	}
+	used = true
+	conn.SetReadTimeout(per)
+	from_source := false
+	sent := __send_body(conn, source, length, per, from_source)
+	conn.SetReadTimeout(per)
+	if Err(e) := sent {
+		if from_source {
+			return Err(errorf("%s", e.message()))
+		}
+		// The server may have answered and stopped reading.
+		conn.SetReadTimeout(time.Second)
+		match __read_response(conn, in, got_any, false) {
+			Ok(res) => return Ok(__Sent{res: res, in: in, whole: false})
+			Err(_) => return Err(errorf("%s", e.message()))
+		}
+	}
+	res := __read_response(conn, in, got_any, false)?
+	return Ok(__Sent{res: res, in: in, whole: true})
+}
+
+// __open is __once for a response that is read as it arrives.
+func [R io.Reader] (c Client) __open(u __URL, head []byte, body []byte, source mut R, length int, upload bool, method string, asked bool, expect bool, started time.Time) Result[StreamResponse] {
+	retried := false
+	key := u.scheme + "://" + u.address
+	if u.scheme == "https" {
+		c.__settle()?
+	}
+	for {
+		reused := false
+		gen, pooled := c.__take(key)
+		conn := match move(pooled) {
+			Some(x) if !retried => { reused = true; x }
+			_ => c.__dial(u, c.__left(started)?)?
+		}
+		per := c.Timeout
+		if upload {
+			conn.SetTimeout(per)
+		} else {
+			conn.SetTimeout(c.__left(started)?)
+		}
+		got_any := false
+		used := false
+		match __transfer(conn, head, body, source, length, upload, expect, per, got_any, used) {
+			Ok(x) => {
+				framed := __response_framing(x.res)?
+				status := x.res.Status
+				size := -2
+				if method == "HEAD" || status == 204 || status == 304 || status == 101 {
+					size = 0
+				} else if framed.chunked {
+					size = -1
+				} else if framed.length >= 0 {
+					size = framed.length
+				}
+				packed := asked && size != 0 && __same(x.res.head.get("Content-Encoding"), "gzip")
+				proto := x.res.Proto.clone()
+				answer := x.res.head.clone()
+				if packed {
+					answer.drop_field("Content-Encoding")
+					answer.drop_field("Content-Length")
+				}
+				reuse := framed.reuse && x.whole && size != -2 && status != 101
+				wire := __Wire{conn: Some(conn), in: move(x.in), frame: __framing(size), per: per, reuse: reuse, pool: c.pool.clone(), key: key.clone(), gen: gen, most: c.MaxIdlePerHost}
+				if size == 0 {
+					wire.__release()
+				}
+				return Ok(StreamResponse{Status: status, Proto: proto, URL: "", head: answer, wire: Some(wire), unzip: None, packed: packed, failed: ""})
+			}
+			Err(e) => {
+				// Not once the source has been read from: it can't be read again.
+				if reused && !got_any && !used && __idempotent(method) && !net.IsTimeout(e) && !net.IsCancelled(e) {
+					retried = true
+					continue
+				}
+				return Err(e)
+			}
+		}
+	}
+}
+
+func [R io.Reader] (c Client) __stream(r ClientRequest, source mut R, length int, upload bool) Result[StreamResponse] {
+	__check_request(r)?
+	method := r.Method.clone()
+	url := r.URL.clone()
+	with_body := true
+	first := ""
+	trusted := true
+	was_secure := false
+	sending := upload
+	started := time.Now()
+	for hop := 0; ; hop++ {
+		u := __parse_url(url)?
+		if hop == 0 {
+			first = u.scheme + "://" + u.host
+		} else if u.scheme + "://" + u.host != first {
+			trusted = false
+		}
+		if was_secure && u.scheme != "https" && with_body && len(r.Body) > 0 {
+			return Err(errorf("http: not sending the body on to %q: the redirect leaves https", url))
+		}
+		was_secure = u.scheme == "https"
+		framed := -2
+		if sending {
+			framed = length
+		} else if with_body && (len(r.Body) > 0 || method == "POST" || method == "PUT" || method == "PATCH") {
+			framed = len(r.Body)
+		}
+		asked := r.__asks(method)
+		head := r.__request_head(u, method, trusted, asked, framed)
+		var body &[]byte = r.Body[:0]
+		if with_body {
+			body = r.Body[:]
+		}
+		res := c.__open(u, head, body, source, length, sending, method, asked, r.expect, started)?
+		if sending {
+			// Timeout doesn't count the upload against a redirect of it.
+			started = time.Now()
+		}
+		s := res.Status
+		location := res.head.get("Location").clone()
+		if !c.__follows(s, location) {
+			res.URL = url
+			return Ok(res)
+		}
+		if hop >= c.MaxRedirects {
+			return Err(errorf("http: stopped after %d redirects", c.MaxRedirects))
+		}
+		if s == 303 || ((s == 301 || s == 302) && method == "POST") {
+			if method != "HEAD" {
+				method = "GET"
+			}
+			with_body = false
+			sending = false
+		} else if sending {
+			return Err(errorf("http: %d redirect to %q: a streamed body can't be sent again", s, location))
+		}
+		// A short body of the redirect is read, to keep the connection, if it is
+		// all here within a second.
+		wait := time.Second
+		if int(c.Timeout) > 0 {
+			wait = min(wait, c.__left(started)?)
+		}
+		if Some(x) := res.wire {
+			x.per = time.Duration(0) // one limit for all the reads
+			if Some(conn) := x.conn {
+				conn.SetReadTimeout(wait)
+			}
+		}
+		junk := make([]byte, 4096)
+		for i := 0; i < 16; i++ {
+			match res.__read(junk) {
+				Ok(n) => {
+					if n == 0 {
+						break
+					}
+				}
+				Err(_) => break
+			}
+		}
+		url = __next_url(u, location)
+	}
+}
+
+// Open sends a request like Do, but returns once the response's header has
+// arrived: the body is read from the result, piece by piece. Redirects are
+// followed. Client.Timeout covers everything up to the header, and then each
+// Read. MaxBodyBytes doesn't apply.
+// Uses: net
+func (c Client) Open(r ClientRequest) Result[StreamResponse] {
+	none := __Nothing{}
+	return c.__stream(r, none, -2, false)
+}
+
+// Upload is Open with the request body read from body as it is sent: length
+// bytes of it, sent with a Content-Length, or with length -1 all of it, in
+// chunks. r.Body must be empty. Client.Timeout limits each read and write, not
+// the whole exchange.
+//
+// Such a body can't be sent twice, so a redirect that would need it again (307,
+// 308, or 301 and 302 other than for POST) is an Err, and once some of it has
+// been sent the request isn't retried on a new connection. A server that
+// refuses an upload may close the connection before its answer is read, which
+// is then an Err; SetHeader("Expect", "100-continue") asks first.
+// Uses: net
+func [R io.Reader] (c Client) Upload(r ClientRequest, body mut R, length int) Result[StreamResponse] {
+	if len(r.Body) > 0 || length < -1 {
+		return Err(errorf("http: Upload takes no r.Body, and a length of -1 or more"))
+	}
+	return c.__stream(r, body, length, true)
 }
 
 // Get fetches a URL. It blocks until the body is read, and returns Err if the

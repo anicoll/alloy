@@ -384,6 +384,8 @@ RT_NOINLINE int32_t rt_net_accept(int32_t fd, int64_t deadline) {
   }
 }
 
+RT_NOINLINE void rt_net_interrupt(int32_t fd, int32_t on) { rt_io_interrupt(fd, on != 0); }
+
 // how: 0 reading, 1 writing, 2 both.
 RT_NOINLINE int32_t rt_net_shutdown(int32_t fd, int32_t how) {
   return shutdown(fd, how) != 0 ? -errno : 0;
