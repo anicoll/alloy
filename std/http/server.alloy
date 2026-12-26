@@ -597,11 +597,21 @@ type __Route struct {
 
 // Server routes requests to handlers, within the limits in its fields.
 type Server struct {
-	routes            []__Route
-	streams           bool // a route takes its body as a stream
-	MaxHeaderBytes    int
-	MaxBodyBytes      int
-	MaxConns          int           // 0: no limit
+	routes         []__Route
+	streams        bool // a route takes its body as a stream
+	MaxHeaderBytes int
+	MaxBodyBytes   int
+	// MaxConns is how many connections there may be at once; 0 is no limit. When
+	// all are taken, a new one gets the place of the HTTP/1.1 connection that has
+	// waited longest for its next request. If every one has a request in progress
+	// or speaks HTTP/2, new ones wait.
+	MaxConns int
+	// MaxConnsPerIP is how many of them may come from one address, so that no
+	// client can take them all; 0 is no limit. More are closed at once, without an
+	// answer. An IPv6 address counts by its first 64 bits, which one customer
+	// usually has whole. Leave it off behind a proxy, whose address all requests
+	// then have.
+	MaxConnsPerIP     int
 	ReadHeaderTimeout time.Duration // from the first byte of a request
 	ReadTimeout       time.Duration // for the whole request; see HandleStream
 	WriteTimeout      time.Duration // for the response; see HandleStream
@@ -663,6 +673,7 @@ func NewServer() Server {
 		MaxHeaderBytes:    65536,
 		MaxBodyBytes:      10 << 20,
 		MaxConns:          0,
+		MaxConnsPerIP:     0,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -925,27 +936,28 @@ func __run_answer(arg rawptr[byte]) {
 // ---- connections ----
 
 // __Idle is where connections waiting for a request are listed, so that a
-// shutdown can end their reads. Sharded to keep its locks cheap.
+// shutdown can end their reads. Sharded to keep its locks cheap. Each is listed
+// with the time since when it waits, or 0 if its place can't be given away.
 type __Idle struct {
 	stopping Atomic
 	quit     chan bool // closed by the shutdown, for the HTTP/2 connections
-	shards   []Mutex[map[int]bool]
+	shards   []Mutex[map[int]int]
 }
 
 func __new_idle() __Idle {
-	shards := []Mutex[map[int]bool]{}
+	shards := []Mutex[map[int]int]{}
 	for i := 0; i < 32; i++ {
-		shards.append(mutex(make(map[int]bool)))
+		shards.append(mutex(make(map[int]int)))
 	}
 	return __Idle{stopping: atomic(0), quit: make(chan bool), shards: shards}
 }
 
 // enter lists fd as idle; false once the server is stopping.
-func (t __Idle) enter(fd int) bool {
+func (t __Idle) enter(fd int, since int) bool {
 	ok := false
-	t.shards[fd & 31].with(func(m mut map[int]bool) {
+	t.shards[fd & 31].with(func(m mut map[int]int) {
 		if t.stopping.load() == 0 {
-			m[fd] = true
+			m[fd] = since
 			ok = true
 		}
 	})
@@ -953,9 +965,39 @@ func (t __Idle) enter(fd int) bool {
 }
 
 func (t __Idle) leave(fd int) {
-	t.shards[fd & 31].with(func(m mut map[int]bool) {
+	t.shards[fd & 31].with(func(m mut map[int]int) {
 		_ = m.remove(fd)
 	})
+}
+
+// evict ends the wait of the connection that has waited longest; false if none
+// waits.
+func (t __Idle) evict() bool {
+	fd := -1
+	oldest := 0
+	for i := 0; i < len(t.shards); i++ {
+		t.shards[i].with(func(m mut map[int]int) {
+			for k, since := range m {
+				if since != 0 && (fd < 0 || since < oldest) {
+					fd = k
+					oldest = since
+				}
+			}
+		})
+	}
+	if fd < 0 {
+		return false
+	}
+	found := false
+	t.shards[fd & 31].with(func(m mut map[int]int) {
+		// By now it may have a request, or be another connection.
+		if m.get(fd).or(0) == oldest {
+			m[fd] = 0
+			_ = rt_net_shutdown(int32(fd), 0)
+			found = true
+		}
+	})
+	return found
 }
 
 // stop ends the idle reads. An fd listed here is open: its task has to take the
@@ -965,7 +1007,7 @@ func (t __Idle) stop() {
 		t.quit.close()
 	}
 	for i := 0; i < len(t.shards); i++ {
-		t.shards[i].with(func(m mut map[int]bool) {
+		t.shards[i].with(func(m mut map[int]int) {
 			for fd, _ := range m {
 				_ = rt_net_shutdown(int32(fd), 0)
 			}
@@ -1215,7 +1257,7 @@ func __recall(c __Stream, body shared[Mutex[__Body]], busy bool) {
 // __greet does the handshake of an encrypted connection; false if it failed.
 func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
 	fd := int(c.Fd())
-	if !idle.enter(fd) {
+	if !idle.enter(fd, 0) {
 		return false
 	}
 	c.SetTimeout(s.ReadHeaderTimeout)
@@ -1262,7 +1304,11 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 		}
 		if in.pos == in.end {
 			// Between requests: a shutdown may end this wait.
-			if !idle.enter(fd) {
+			since := 0
+			if s.MaxConns > 0 {
+				since = max(rt_net_deadline(0), 1) // the clock, never 0
+			}
+			if !idle.enter(fd, since) {
 				return
 			}
 			w.c.SetReadTimeout(s.IdleTimeout)
@@ -1508,10 +1554,100 @@ func (s Server) __contained(route int, req mut Request, body rawptr[shared[Mutex
 	return false
 }
 
-func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]*gzip.__Packer]], h2 Option[__H2]) {
+func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]*gzip.__Packer]], h2 Option[__H2], peers __Peers, peer own string) {
 	__serve_conn(c, secure, s, idle, pool, h2)
+	if len(peer) > 0 {
+		peers.leave(peer)
+	}
 	if s.MaxConns > 0 {
 		_ = <-slots
+	}
+}
+
+// __Peers counts the connections of each address, for MaxConnsPerIP.
+type __Peers struct {
+	count Mutex[map[string]int]
+}
+
+// enter counts one more, unless the address has most of them.
+func (p __Peers) enter(peer string, most int) bool {
+	return p.count.with(func(m mut map[string]int) bool {
+		n := m.get(peer).or(0)
+		if n >= most {
+			return false
+		}
+		m[peer.clone()] = n + 1
+		return true
+	})
+}
+
+func (p __Peers) leave(peer string) {
+	p.count.with(func(m mut map[string]int) {
+		n := m.get(peer).or(1)
+		if n > 1 {
+			m[peer.clone()] = n - 1
+		} else {
+			_ = m.remove(peer)
+		}
+	})
+}
+
+// __peer is what an address counts as: an IPv4 address, also one written as
+// IPv6, or the first 64 bits of an IPv6 one. "" for what has no IP address.
+func __peer(remote string) string {
+	colon := strings.LastIndex(remote, ":")
+	if colon < 0 {
+		return ""
+	}
+	if remote[0] != '[' {
+		return remote[:colon].clone()
+	}
+	host := strings.Trim(remote[:colon], "[]").clone()
+	zone := strings.IndexByte(host, '%')
+	if zone >= 0 {
+		host = host[:zone].clone()
+	}
+	if strings.IndexByte(host, '.') >= 0 {
+		return host[strings.LastIndex(host, ":") + 1:].clone()
+	}
+	groups := []string{}
+	rest := []string{}
+	gap := strings.Index(host, "::")
+	if gap < 0 {
+		groups = strings.Split(host, ":")
+	} else {
+		if gap > 0 {
+			groups = strings.Split(host[:gap], ":")
+		}
+		if gap + 2 < len(host) {
+			rest = strings.Split(host[gap + 2:], ":")
+		}
+		for len(groups) + len(rest) < 8 {
+			groups.append("0")
+		}
+		groups.extend(rest)
+	}
+	return strings.Join(groups[:min(4, len(groups))], ":")
+}
+
+// __place waits for a place among MaxConns, and has idle connections give up
+// theirs. False if the server is told to end.
+func __place(slots chan bool, idle __Idle) bool {
+	left := 0 // for one that was asked to go, before another is
+	for wait := 1; ; wait = min(wait * 2, 50) {
+		select {
+		case slots <- true:
+			return true
+		default:
+		}
+		if cancelled() {
+			return false
+		}
+		left -= wait
+		if left <= 0 && idle.evict() {
+			left = 200
+		}
+		time.Sleep(time.Duration(wait) * time.Millisecond)
 	}
 }
 
@@ -1565,6 +1701,7 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 	finished := make(chan bool, 1)
 	scopes := make(chan rawptr[byte], 1)
 	slots := make(chan bool, max(s.MaxConns, 1))
+	peers := __Peers{count: mutex(make(map[string]int))}
 	failed := ""
 	scope {
 		go __watch(s, l, idle, stop, finished, scopes)
@@ -1572,18 +1709,23 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 			scopes <- scope_current()
 			delay := 0
 			for {
-				if s.MaxConns > 0 {
-					slots <- true
-				}
 				match l.Accept() {
 					Ok(c) => {
 						delay = 0
-						go __conn_task(wrap(c), secure, s, idle, slots, pool.clone(), h2)
+						conn := wrap(c)
+						peer := ""
+						if s.MaxConnsPerIP > 0 {
+							peer = __peer(conn.RemoteAddr())
+							if len(peer) > 0 && !peers.enter(peer, s.MaxConnsPerIP) {
+								continue
+							}
+						}
+						if s.MaxConns > 0 && !__place(slots, idle) {
+							break
+						}
+						go __conn_task(conn, secure, s, idle, slots, pool.clone(), h2, peers, peer)
 					}
 					Err(e) => {
-						if s.MaxConns > 0 {
-							_ = <-slots
-						}
 						if idle.stopping.load() != 0 || cancelled() {
 							break
 						}
