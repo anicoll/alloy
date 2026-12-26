@@ -238,6 +238,9 @@ and lru the last column is C++. The other 37 benchmarks compile to the same byte
 - **wordmap**: before, 78 % of the time was spent waiting for memory, about evenly for the
   header of a word in the list, its text, the slot of the index and the entry. The first two are the
   program's; the C has its words in one array and waits only for the word and the slot.
+  Measured again on 2026-12-26, best of 41 runs that took turns: Alloy 131 ms, the C 112 ms, the
+  same C with each word in its own allocation, as in a list of strings, 176 ms, and with a table
+  that also copies its keys into its entries, as Alloy's does, about 210 ms.
 - **intmap** lost 18 %. Its keys are the numbers from 0 to 99999, which never collide, so the
   processor predicted every branch of the old lookup, and the new one runs about ten
   instructions more. That costs under 1 ns for a key that is there. Integers with gaps gain up
