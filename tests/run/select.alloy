@@ -19,7 +19,6 @@ func main() {
 	default:
 		fmt.Println("empty")
 	}
-	go later(a, 30, 1)
 	go later(b, 5, 2)
 	for i := 0; i < 2; i++ {
 		select {
@@ -27,6 +26,7 @@ func main() {
 			fmt.Println("a", v)
 		case v := <-b:
 			fmt.Println("b", v)
+			go later(a, 5, 1) // not before, or a stall could make both ready
 		}
 	}
 	full := make(chan int, 1)
