@@ -33,6 +33,13 @@ type Input struct {
 	// Dependencies are the keys of User that are of other modules. They can't
 	// declare extern functions: C is not held to the language's rules.
 	Dependencies map[string]bool
+	// Modules names the module of each of Dependencies, and Allow what each
+	// module may use of the system: names of service.All.
+	Modules map[string]string
+	Allow   map[string][]string
+	// Uses is filled in when not nil, with what every dependency uses. Nothing
+	// is reported then for what Allow lacks.
+	Uses *[]Use
 }
 
 // Import is an import of the path Path in the package with the key From.
@@ -157,6 +164,7 @@ type checker struct {
 	clashes map[ast.Pos]string // externs declared again with another signature
 	funcs   []*hir.Func
 	deps    map[*hir.Func][]*hir.Func
+	owners  map[*hir.Func]owner // of functions with a source
 	insts   int
 
 	under      map[*types.Type]*types.Type // distinct type -> what it's made of
@@ -200,10 +208,9 @@ type mutSite struct {
 	typ *types.Type
 }
 
-// Check type-checks the program. It returns nil if there were errors.
-func Check(in *Input, d *diag.List) *hir.Program {
+func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
-		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]string{}, deps: map[*hir.Func][]*hir.Func{},
+		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]string{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {
@@ -213,7 +220,12 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	b := c.U.Basic
 	c.tBool, c.tInt, c.tUint, c.tByte, c.tRune = b(types.Bool), b(types.Int64), b(types.Uint64), b(types.Uint8), b(types.Int32)
 	c.tF64, c.tString, c.tVoid, c.tNever, c.tI32 = b(types.Float64), b(types.String), b(types.Void), b(types.Never), b(types.Int32)
+	return c
+}
 
+// Check type-checks the program. It returns nil if there were errors.
+func Check(in *Input, d *diag.List) *hir.Program {
+	c := newChecker(in, d)
 	before := len(d.Diags)
 	c.prelude = c.collect("", "prelude", pkgPrelude, in.Prelude)
 	main := c.collect("", "main", pkgUser, in.User[""])
@@ -258,6 +270,11 @@ func Check(in *Input, d *diag.List) *hir.Program {
 		if p.kind == pkgUser {
 			c.unusedImports(p)
 		}
+	}
+	if in.Uses != nil {
+		*in.Uses = c.uses()
+	} else if len(d.Diags) == before {
+		c.checkServices()
 	}
 	if len(d.Diags) > before || start == nil {
 		return nil

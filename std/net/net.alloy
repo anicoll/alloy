@@ -211,11 +211,13 @@ func __dial(network string, address string, deadline int) Result[Conn] {
 }
 
 // Dial connects to "host:port" ("tcp", "udp") or a path ("unix").
+// Uses: net
 func Dial(network string, address string) Result[Conn] {
 	return __dial(network, address, 0)
 }
 
 // DialTimeout is Dial with a limit on the lookup and the connect together.
+// Uses: net
 func DialTimeout(network string, address string, d time.Duration) Result[Conn] {
 	return __dial(network, address, __at(d))
 }
@@ -229,6 +231,7 @@ type Listener struct {
 	path string
 }
 
+// Uses: nothing
 func (l mut Listener) drop() {
 	if l.fd >= 0 {
 		_ = rt_net_close(l.fd)
@@ -241,6 +244,7 @@ func (l mut Listener) drop() {
 
 // Listen accepts on "host:port" ("tcp"; ":0" picks a port) or a path
 // ("unix"), which is removed when the listener closes.
+// Uses: net
 func Listen(network string, address string) Result[Listener] {
 	kind := __kind(network)?
 	if kind == 2 {
@@ -289,10 +293,12 @@ func (l Listener) Shutdown() {
 }
 
 // Close closes the listener now, and removes the file of a unix one.
+// Uses: nothing
 func (l mut Listener) Close() {
 	l.drop_now()
 }
 
+// Uses: nothing
 func (l mut Listener) drop_now() {
 	if l.fd >= 0 {
 		_ = rt_net_close(l.fd)
@@ -319,6 +325,7 @@ func (c mut PacketConn) drop() {
 }
 
 // ListenPacket opens a UDP socket on "host:port".
+// Uses: net
 func ListenPacket(network string, address string) Result[PacketConn] {
 	if network != "udp" {
 		return Err(errorf("unknown packet network %q", network))
@@ -362,6 +369,7 @@ func (c PacketConn) Addr() string {
 }
 
 // LookupHost gives the IP addresses of a name.
+// Uses: net
 func LookupHost(name string) Result[[]string] {
 	buf := make([]byte, 4096)
 	n := rt_net_lookup(str_ptr(name), len(name), list_ptr(buf), len(buf), 0)

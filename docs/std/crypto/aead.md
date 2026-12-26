@@ -51,6 +51,8 @@ func NewKey() Key
 
 NewKey makes a random key.
 
+Uses: random
+
 ## Types
 
 ### Key
@@ -81,6 +83,8 @@ func (k Key) Seal(plaintext []byte, additional []byte) Result[[]byte]
 
 Seal encrypts plaintext. The result is a random 12 byte nonce, the encrypted
 message and a 16 byte tag, Overhead bytes more than plaintext in all.
+
+Uses: nothing
 
 ```
 func (k Key) String() string

@@ -355,6 +355,8 @@ func Now() Time
 
 Now is the current time.
 
+Uses: clock
+
 ```
 func Parse(layout string, value string) Result[Time]
 ```
@@ -379,6 +381,8 @@ func Since(t Time) Duration
 ```
 
 Since is the time passed since t.
+
+Uses: clock
 
 ```
 func Sleep(d Duration)
@@ -415,6 +419,8 @@ func Until(t Time) Duration
 ```
 
 Until is the time left until t.
+
+Uses: clock
 
 ```
 func WithTimeout[T any](d Duration, f func() T) Result[T]

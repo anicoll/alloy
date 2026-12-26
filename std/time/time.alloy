@@ -52,6 +52,7 @@ type Time struct {
 }
 
 // Now is the current time.
+// Uses: clock
 func Now() Time {
 	w := rt_now_ns()
 	return Time{sec: w / 1000000000 + __unix_abs, nsec: w % 1000000000, mono: rt_mono_ns(), loc: 1}
@@ -401,11 +402,13 @@ func (t Time) Sub(u Time) Duration {
 }
 
 // Since is the time passed since t.
+// Uses: clock
 func Since(t Time) Duration {
 	return Now().Sub(t)
 }
 
 // Until is the time left until t.
+// Uses: clock
 func Until(t Time) Duration {
 	return t.Sub(Now())
 }

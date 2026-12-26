@@ -139,6 +139,7 @@ func writeSymbol(b *strings.Builder, s Symbol) {
 // renderDoc returns a doc comment as Markdown. A run of tab-indented
 // lines is an example: fence it as Alloy code, dropping the tab.
 func renderDoc(doc string) string {
+	doc = strings.Replace(doc, "\nUses: ", "\n\nUses: ", 1) // a paragraph of its own
 	var b strings.Builder
 	var code []string
 	flush := func() {

@@ -49,6 +49,8 @@ func RunBenchmark(name string, nanos string, f func(mut B))
 RunBenchmark is what "alloyc test" calls: it runs f with a growing N until a
 run takes nanos nanoseconds, then prints the time of one round.
 
+Uses: stdio, process
+
 ## Types
 
 ### B
@@ -68,6 +70,8 @@ func (b mut B) Error(msg string)
 
 Error prints msg and marks the benchmark as failed; it goes on.
 
+Uses: stdio
+
 ```
 func (t mut B) Errorf(format string, args ...any)
 ```
@@ -79,6 +83,8 @@ func (b mut B) Fatal(msg string)
 ```
 
 Fatal prints msg and ends the benchmark at once as failed.
+
+Uses: stdio, process
 
 ```
 func (t mut B) Fatalf(format string, args ...any)
@@ -92,6 +98,8 @@ func (b mut B) Log(msg string)
 
 Log prints msg.
 
+Uses: stdio
+
 ```
 func (t mut B) Logf(format string, args ...any)
 ```
@@ -103,6 +111,8 @@ func (b mut B) ResetTimer()
 ```
 
 ResetTimer forgets the time counted so far.
+
+Uses: clock
 
 ```
 func (b mut B) SetBytes(n int)
@@ -116,11 +126,15 @@ func (b mut B) StartTimer()
 
 StartTimer counts the time from here. The timer runs when a benchmark starts.
 
+Uses: clock
+
 ```
 func (b mut B) StopTimer()
 ```
 
 StopTimer leaves what follows out of the time, such as making test data.
+
+Uses: clock
 
 ### T
 
@@ -135,6 +149,8 @@ func (t mut T) Error(msg string)
 ```
 
 Error prints msg and marks the test as failed; the test goes on.
+
+Uses: stdio
 
 ```
 func (t mut T) Errorf(format string, args ...any)
@@ -154,6 +170,8 @@ func (t mut T) FailNow()
 
 FailNow ends the test at once as failed.
 
+Uses: process
+
 ```
 func (t T) Failed() bool
 ```
@@ -166,6 +184,8 @@ func (t mut T) Fatal(msg string)
 
 Fatal prints msg and ends the test at once as failed.
 
+Uses: stdio, process
+
 ```
 func (t mut T) Fatalf(format string, args ...any)
 ```
@@ -177,6 +197,8 @@ func (t mut T) Log(msg string)
 ```
 
 Log prints msg.
+
+Uses: stdio
 
 ```
 func (t mut T) Logf(format string, args ...any)

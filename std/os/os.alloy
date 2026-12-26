@@ -2,6 +2,7 @@
 package os
 
 // Args is the command line, the program's own name first.
+// Uses: process
 func Args() []string {
 	n := rt_argc()
 	out := make([]string, 0, n)
@@ -14,11 +15,13 @@ func Args() []string {
 }
 
 // Exit ends the program with the status code. Deferred calls are not run.
+// Uses: process
 func Exit(code int) {
 	rt_exit(int32(code))
 }
 
 // Getenv is the value of an environment variable, or None if it is not set.
+// Uses: env
 func Getenv(name string) Option[string] {
 	n := 0
 	p := rt_getenv(str_ptr(name), len(name), n)
@@ -62,16 +65,19 @@ func __before_close(fd int32) {
 }
 
 // Stdin is standard input.
+// Uses: stdio
 func Stdin() File {
 	return File{fd: 0, owned: false}
 }
 
 // Stdout is standard output.
+// Uses: stdio
 func Stdout() File {
 	return File{fd: 1, owned: false}
 }
 
 // Stderr is standard error.
+// Uses: stdio
 func Stderr() File {
 	return File{fd: 2, owned: false}
 }
@@ -85,16 +91,19 @@ func __open(path string, flags int32) Result[File] {
 }
 
 // Open opens for reading.
+// Uses: files
 func Open(path string) Result[File] {
 	return __open(path, 0)
 }
 
 // Create opens for writing, emptying the file.
+// Uses: files
 func Create(path string) Result[File] {
 	return __open(path, 1)
 }
 
 // OpenAppend opens for writing at the end, creating the file if needed.
+// Uses: files
 func OpenAppend(path string) Result[File] {
 	return __open(path, 2)
 }
@@ -130,6 +139,7 @@ func (f File) Read(buf mut []byte) Result[int] {
 	return Ok(n)
 }
 
+// Uses: nothing
 func (f File) __write(p rawptr[byte], n int) Result[int] {
 	if f.fd == 1 {
 		rt_out_write(p, n)
@@ -196,12 +206,14 @@ func (f File) ReadAll() Result[[]byte] {
 }
 
 // ReadFile reads a whole file.
+// Uses: files
 func ReadFile(path string) Result[[]byte] {
 	f := Open(path)?
 	return f.ReadAll()
 }
 
 // ReadTextFile reads a whole file as a string, without a second copy.
+// Uses: files
 func ReadTextFile(path string) Result[string] {
 	b := ReadFile(path)?
 	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
@@ -220,21 +232,25 @@ func __write_file(path string, p rawptr[byte], n int, flags int32) Result[void] 
 
 // WriteFile replaces the contents of the file at path with data, creating it
 // if needed.
+// Uses: files
 func WriteFile(path string, data []byte) Result[void] {
 	return __write_file(path, list_ptr(data), len(data), 1)
 }
 
 // WriteTextFile is WriteFile for a string.
+// Uses: files
 func WriteTextFile(path string, data string) Result[void] {
 	return __write_file(path, str_ptr(data), len(data), 1)
 }
 
 // AppendFile adds data to the end of the file at path, creating it if needed.
+// Uses: files
 func AppendFile(path string, data string) Result[void] {
 	return __write_file(path, str_ptr(data), len(data), 2)
 }
 
 // NewFile wraps an open descriptor, which is closed with the File.
+// Uses: files
 func NewFile(fd int) File {
 	return File{fd: int32(fd), owned: true}
 }
@@ -255,6 +271,7 @@ func __is_dir(path string) bool {
 
 // MkdirAll makes a directory and any parents it needs. One that is there
 // already is fine.
+// Uses: files
 func MkdirAll(path string) Result[void] {
 	for i := 1; i <= len(path); i++ {
 		if i == len(path) || path[i] == '/' {
@@ -273,6 +290,7 @@ func MkdirAll(path string) Result[void] {
 }
 
 // Remove deletes a file or an empty directory.
+// Uses: files
 func Remove(path string) Result[void] {
 	r := rt_remove(str_ptr(path), len(path))
 	if r < 0 {
@@ -282,6 +300,7 @@ func Remove(path string) Result[void] {
 }
 
 // Mkdir makes one directory.
+// Uses: files
 func Mkdir(path string) Result[void] {
 	r := rt_mkdir(str_ptr(path), len(path))
 	if r < 0 {
