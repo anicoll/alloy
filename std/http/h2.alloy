@@ -206,6 +206,8 @@ func (m mut __Mux) __kill(i int) {
 	m.streams[i].reset = true
 	m.streams[i].send.clear()
 	m.streams[i].sent = 0
+	m.streams[i].recv = []byte{}
+	m.streams[i].pos = 0
 	__nudge(m.streams[i].rd)
 	__nudge(m.streams[i].wr)
 	if !ptr_is_null(m.streams[i].owner) {

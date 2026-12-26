@@ -1629,3 +1629,106 @@ func TestHTTP2HeldBodies(t *testing.T) {
 		t.Errorf("after handlers whose responses wait: %s", got)
 	}
 }
+
+// Streams that are all open before their bodies arrive can't hold more than
+// the cap between them: all but the oldest still arriving are refused.
+func TestHTTP2HeldBodiesOpened(t *testing.T) {
+	f := h2Build(t)
+	addr, pid := f.start(t, "")
+	w := dialH2(t, f, addr)
+	const n, size = 100, 10_000_000
+	var mu sync.Mutex
+	conn := 65535
+	window, left := map[uint32]int{}, map[uint32]int{}
+	refused, answered := map[uint32]bool{}, map[uint32]bool{}
+	for i := range n {
+		id := uint32(2*i + 1)
+		window[id], left[id] = 65535, size
+		w.send(h2Headers, 4, id, w.head("POST", "/sleepbody/8000"))
+	}
+	go func() {
+		for {
+			fr, err := w.read()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			switch {
+			case fr.kind == h2Window && fr.id == 0:
+				conn += int(binary.BigEndian.Uint32(fr.data))
+			case fr.kind == h2Window:
+				window[fr.id] += int(binary.BigEndian.Uint32(fr.data))
+			case fr.kind == h2Reset && binary.BigEndian.Uint32(fr.data) == 7:
+				refused[fr.id] = true
+			case fr.kind == h2Data && fr.flags&1 != 0:
+				answered[fr.id] = true
+			}
+			mu.Unlock()
+		}
+	}()
+	chunk := make([]byte, 16384)
+	push := func(id uint32) (sent, over bool) {
+		mu.Lock()
+		k := max(0, min(len(chunk), left[id], window[id], conn))
+		if refused[id] {
+			k = 0
+		}
+		left[id] -= k
+		window[id] -= k
+		conn -= k
+		end := left[id] == 0
+		over = end || refused[id]
+		mu.Unlock()
+		if k > 0 {
+			flags := byte(0)
+			if end {
+				flags = 1
+			}
+			w.send(h2Data, flags, id, chunk[:k])
+		}
+		return k > 0, over
+	}
+	for start, pending := time.Now(), true; pending; {
+		sent := false
+		pending = false
+		for i := range n {
+			s, over := push(uint32(2*i + 1))
+			sent = sent || s
+			pending = pending || !over
+		}
+		if !sent {
+			time.Sleep(time.Millisecond)
+		}
+		if time.Since(start) > 20*time.Second {
+			t.Fatal("the uploads stalled")
+		}
+	}
+	count := func(m map[uint32]bool) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(m)
+	}
+	whole := n - count(refused)
+	if whole < 1 || whole > 5 {
+		t.Errorf("%d bodies were taken whole", whole)
+	}
+	if peak := peakKB(pid); os.Getenv("ALLOY_SANITIZE") == "" && peak > 150_000 {
+		t.Errorf("%d KB held", peak)
+	}
+	wait := func(want int) {
+		for start := time.Now(); count(answered) < want; time.Sleep(10 * time.Millisecond) {
+			if time.Since(start) > 20*time.Second {
+				t.Fatalf("%d of %d answered", count(answered), want)
+			}
+		}
+	}
+	wait(whole)
+	mu.Lock()
+	window[2*n+1], left[2*n+1] = 65535, 16000
+	mu.Unlock()
+	w.send(h2Headers, 4, 2*n+1, w.head("POST", "/sleepbody/0"))
+	push(2*n + 1)
+	wait(whole + 1)
+	w.get(2*n+3, "/hello")
+	wait(whole + 2)
+}

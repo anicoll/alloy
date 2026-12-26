@@ -262,7 +262,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 	}
 	// Enough is held for requests that are still running: one with a body, which
 	// the client may send again, waits for them.
-	if status == 0 && !m.ends && parsed.length != 0 && m.held > 0 && m.held / 4 >= m.most {
+	if status == 0 && !m.ends && parsed.length != 0 && m.__full() {
 		m.__abandon(id, __eRefused)
 		if !m.__cost(10) {
 			none.code = __eCalm
@@ -574,6 +574,7 @@ func (c __H2Sink) Read(buf mut []byte) Result[int] {
 			if m.streams[i].collect {
 				m.streams[i].kept += k
 				m.held += k
+				m.__cull()
 			}
 			m.__give(i)
 			return __turn(k, false)
@@ -928,6 +929,7 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 		mux.get().with(func(m mut __Mux) {
 			i := m.__find(id)
 			m.streams[i].collect = true
+			m.__cull()
 		})
 		w.c.SetReadTimeout(s.ReadTimeout)
 		if parsed.expect {
@@ -937,6 +939,10 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 		mux.get().with(func(m mut __Mux) {
 			i := m.__find(id)
 			m.streams[i].collect = false
+			// A stream that was reset, by the cap too, is not to be run.
+			if m.streams[i].reset {
+				status = -1
+			}
 			m.__give_all() // the next oldest may go on now, past the limit
 		})
 	}
@@ -961,6 +967,33 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 		m.__give_all()
 	})
 	_ = __complete(w)
+}
+
+// __full says that requests hold all that they may.
+func (m __Mux) __full() bool {
+	return m.held > 0 && m.held / 4 >= m.most
+}
+
+// __cull refuses, once that is so, the requests whose bodies are still being
+// still arriving, but the oldest: none has run, so the client may send them
+// again. One that has all arrived needs nothing more to finish.
+func (m mut __Mux) __cull() {
+	if !m.__full() {
+		return
+	}
+	oldest := true
+	for i := 0; i < len(m.streams); i++ {
+		if !m.streams[i].collect || m.streams[i].ended || m.streams[i].reset {
+			continue
+		}
+		if oldest {
+			oldest = false
+			continue
+		}
+		m.held -= m.streams[i].kept
+		m.streams[i].kept = 0
+		m.__abandon(m.streams[i].id, __eRefused)
+	}
 }
 
 // __give_all lets go on what may, now that less is held.

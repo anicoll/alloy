@@ -572,9 +572,11 @@ type Server struct {
 	// 64 KB of each request body that a handler hasn't read and of each response
 	// that the client hasn't taken. Bodies for Handle routes are held whole, and
 	// past MaxBodyBytes together only the oldest that is still arriving goes on.
-	// Once those of requests still running reach four times MaxBodyBytes, a new
-	// request with a body is refused with REFUSED_STREAM, which a client may
-	// safely retry; requests accepted before that still send theirs.
+	// Once the bodies held for requests that haven't finished reach four times
+	// MaxBodyBytes, those still arriving but the oldest are refused with
+	// REFUSED_STREAM, as is a new request with a body. No handler has run for
+	// them, so a client may safely send them again. One connection so holds at
+	// most about five times MaxBodyBytes of them, and the 64 KB above.
 	//
 	// Against floods each connection has an allowance of 10000, which comes back
 	// at 1000 a second and also with each response sent in full (20) and every
