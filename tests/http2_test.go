@@ -16,6 +16,7 @@ import (
 	"net/http/httptrace"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -255,12 +256,24 @@ type h2Fixture struct {
 	ca             *authority
 }
 
+// h2Program is the server once built: every test here runs it.
+var h2Program []byte
+
 func h2Build(t *testing.T) h2Fixture {
 	t.Helper()
 	ca := newAuthority(t, "tests", nil)
 	cert, key := ca.issue(t, nil, nil)
-	src := strings.Replace(h2Server, "r.Host()", `r.Header("Host")`, 1)
-	return h2Fixture{buildAlloy(t, src), cert, key, ca}
+	if h2Program == nil {
+		var err error
+		if h2Program, err = os.ReadFile(buildAlloy(t, strings.Replace(h2Server, "r.Host()", `r.Header("Host")`, 1))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(t.TempDir(), "server")
+	if err := os.WriteFile(bin, h2Program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return h2Fixture{bin, cert, key, ca}
 }
 
 func (f h2Fixture) start(t *testing.T, mode string) (string, int) {
