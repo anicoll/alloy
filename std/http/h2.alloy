@@ -58,6 +58,7 @@ const __maxFrame = 16384
 const __dataFrame = 16375 // of DATA: with its header it fills one TLS record
 const __streamWindow = 65535
 const __connWindow = 1048576
+const __badStream = "http: the server broke the HTTP/2 protocol on the stream"
 const __aheadMost = 4194304 // of a response that a client holds whole
 const __windowStep = 32768  // a server gives a window back in these
 const __sendMost = 65536    // of a response, waiting in its stream
@@ -219,6 +220,9 @@ func (m mut __Mux) __forget(id int) {
 // cancelled.
 func (m mut __Mux) __kill(i int) {
 	m.streams[i].reset = true
+	if len(m.streams[i].why) == 0 {
+		m.streams[i].why = __badStream // or it would pass for an end
+	}
 	m.streams[i].send.clear()
 	m.streams[i].sent = 0
 	m.streams[i].left = 0

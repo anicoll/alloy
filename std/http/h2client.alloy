@@ -348,7 +348,7 @@ func (s mut __H2State) __frame(kind int, flags int, id int, data []byte) int {
 		if i >= 0 && early {
 			s.mux.streams[i].why = "http: a response body without a header"
 			s.mux.__abandon(id, __eProtocol)
-		} else if i >= 0 && s.mux.streams[i].reset && len(s.mux.streams[i].why) == 0 {
+		} else if i >= 0 && s.mux.streams[i].reset && s.mux.streams[i].why == __badStream {
 			s.mux.streams[i].why = "http: the response body doesn't match its Content-Length or overran its window"
 		}
 		return code
@@ -1225,7 +1225,7 @@ func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source m
 	res := q.__response_head()?
 	empty := q.h.get().st.with(func(s mut __H2State) bool {
 		i := s.mux.__find(q.id)
-		return s.mux.streams[i].ended && len(s.mux.streams[i].recv) == 0
+		return s.mux.streams[i].ended && len(s.mux.streams[i].recv) == 0 && !s.mux.streams[i].reset
 	})
 	packed := asked && !empty && __same(res.head.get("Content-Encoding"), "gzip")
 	answer := res.head.clone()

@@ -617,6 +617,46 @@ func (c h2Client) frames(serve func(w *h2Conn)) string {
 	return "https://" + l.Addr().String()
 }
 
+// Frames that break the rules on one stream, once its response has begun or has
+// ended: an error, and not a request that hangs or a body that is cut short.
+func TestHTTP2ClientBadFrames(t *testing.T) {
+	c := h2DriverBuild(t)
+	u32 := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	for _, bad := range []struct {
+		name string
+		send func(w *h2Conn, id uint32)
+	}{
+		{"a window of 0", func(w *h2Conn, id uint32) { w.send(h2Window, 0, id, u32(0)) }},
+		{"a window over the top", func(w *h2Conn, id uint32) { w.send(h2Window, 0, id, u32(0x7fffffff)) }},
+		{"a short PRIORITY", func(w *h2Conn, id uint32) { w.send(2, 0, id, u32(0)) }},
+		{"HEADERS after the end", func(w *h2Conn, id uint32) {
+			w.send(h2Data, 1, id, nil)
+			w.reply(id, 1, "a", "b")
+		}},
+	} {
+		u := c.frames(func(w *h2Conn) {
+			w.send(h2Settings, 0, 0, nil)
+			for {
+				f, ok := w.request()
+				if !ok {
+					return
+				}
+				b := h2Bytes(h2Headers, 4, f.id, lit(":status", "200"))
+				w.c.Write(append(b, h2Bytes(h2Data, 0, f.id, make([]byte, 1000))...))
+				bad.send(w, f.id)
+			}
+		})
+		for _, verb := range []string{"get", "open"} {
+			got := c.run("timeout=3000", verb+",0,"+u+"/")
+			// The whole response may be read before the bad frame comes.
+			whole := bad.name == "HEADERS after the end" && strings.HasPrefix(got[0], h2Line(200, "HTTP/2.0", make([]byte, 1000)))
+			if !whole && !strings.HasPrefix(got[0], "error: http: the server broke the HTTP/2 protocol on the stream") {
+				t.Errorf("%s, %s: %q", verb, bad.name, got)
+			}
+		}
+	}
+}
+
 // A response that is held whole gets room for what it announces, in one update,
 // but never more than 4 MB ahead of what has come.
 func TestHTTP2ClientRoom(t *testing.T) {
