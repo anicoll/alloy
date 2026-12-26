@@ -622,7 +622,10 @@ func [R io.Reader] __send_body(conn mut __Stream, source mut R, length int, per 
 	buf := make([]byte, 65536)
 	left := length
 	prefix := []byte{}
-	for left != 0 {
+	for piece := 1; left != 0; piece++ {
+		if piece % 4 == 0 {
+			rt_yield() // see __Framing.__count
+		}
 		want := len(buf)
 		if left > 0 {
 			want = min(want, left)
@@ -758,17 +761,18 @@ func [R io.Reader] (c Client) __open(u __URL, head []byte, body []byte, source m
 					size = framed.length
 				}
 				packed := asked && size != 0 && __same(x.res.head.get("Content-Encoding"), "gzip")
+				proto := x.res.Proto.clone()
 				answer := x.res.head.clone()
 				if packed {
 					answer.drop_field("Content-Encoding")
 					answer.drop_field("Content-Length")
 				}
 				reuse := framed.reuse && x.whole && size != -2 && status != 101
-				wire := __Wire{conn: Some(conn), in: x.in.clone(), frame: __framing(size), per: per, reuse: reuse, pool: c.pool.clone(), key: key.clone(), gen: gen, most: c.MaxIdlePerHost}
+				wire := __Wire{conn: Some(conn), in: move(x.in), frame: __framing(size), per: per, reuse: reuse, pool: c.pool.clone(), key: key.clone(), gen: gen, most: c.MaxIdlePerHost}
 				if size == 0 {
 					wire.__release()
 				}
-				return Ok(StreamResponse{Status: status, Proto: x.res.Proto.clone(), URL: "", head: answer, wire: Some(wire), unzip: None, packed: packed, failed: ""})
+				return Ok(StreamResponse{Status: status, Proto: proto, URL: "", head: answer, wire: Some(wire), unzip: None, packed: packed, failed: ""})
 			}
 			Err(e) => {
 				// Not once the source has been read from: it can't be read again.

@@ -151,6 +151,10 @@ func (f mut __Framing) __count(k int, limit int) Result[int] {
 			f.done = f.left == 0
 		}
 	}
+	// A peer that is always ready must not keep the worker to itself.
+	if f.got >> 18 != (f.got + k) >> 18 {
+		rt_yield()
+	}
 	f.got += k
 	return Ok(k)
 }
@@ -226,7 +230,7 @@ func (s mut __Body) __read(buf mut []byte) Result[int] {
 
 // The gate between "100 Continue" and the response, which a handler may be
 // writing from another task: 0 the client waits to be asked, 1 it is being
-// asked, 2 there is nothing to ask any more.
+// asked, 2 it was or needn't be, 3 the response began before it was.
 func (s mut __Body) __ask() Result[void] {
 	if !s.gate.cas(0, 1) {
 		return Ok()

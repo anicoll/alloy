@@ -124,11 +124,15 @@ func (w mut ResponseWriter) __arm() {
 }
 
 // __claim is for before the response's first byte: no "100 Continue" goes out
-// after it, or in the middle of it.
-func (w ResponseWriter) __claim() {
+// after it, or in the middle of it. A client that was answered without being
+// asked for its body may send it or not, so its connection ends.
+func (w mut ResponseWriter) __claim() {
 	if Some(g) := w.gate {
-		for !g.cas(0, 2) && g.load() != 2 {
+		for !g.cas(0, 3) && g.load() == 1 {
 			time.Sleep(time.Millisecond)
+		}
+		if g.load() == 3 {
+			w.close = true
 		}
 	}
 }
@@ -529,8 +533,8 @@ type Server struct {
 	MaxBodyBytes      int
 	MaxConns          int           // 0: no limit
 	ReadHeaderTimeout time.Duration // from the first byte of a request
-	ReadTimeout       time.Duration // for the whole request
-	WriteTimeout      time.Duration // for the response
+	ReadTimeout       time.Duration // for the whole request; see HandleStream
+	WriteTimeout      time.Duration // for the response; see HandleStream
 	IdleTimeout       time.Duration // between requests
 	ShutdownTimeout   time.Duration // for requests in progress at shutdown
 	// Compress makes the server gzip response bodies for clients that accept
@@ -1206,7 +1210,7 @@ func (s Server) __prepare(parsed mut __Parsed, remote string, w mut ResponseWrit
 	if s.Compress {
 		w.encoding = 1
 		if __takes_gzip(parsed.req.Header("Accept-Encoding")) {
-		w.encoding = 2
+			w.encoding = 2
 		}
 	}
 }
