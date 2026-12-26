@@ -103,8 +103,16 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 ## Results
 
 Best of 7 runs in seconds, process start included, from `bench/run.sh -n 7`.
-An Intel Core i5-8600 (6 cores, up to 4.3 GHz), clang 23.1.5, Go 1.27.5,
-Rust 1.99.1, 2026-12-26. The machine was otherwise idle.
+
+The machine:
+
+- CPU: Intel Core i5-8600, 6 cores, 3.10 GHz base, 4.30 GHz max, turbo on,
+  no governor tuning
+- RAM: 31 GiB
+- OS: Linux 7.3.10, x86_64
+- Toolchains: clang 23.1.5, Go 1.27.5, Rust 1.99.1
+- Date: 2026-12-26, the machine was otherwise idle
+
 Go and Rust are shown where a version exists. calcexpr, lz, logagg, dijkstra, lru,
 bigint, sha256, csvagg, raytrace and editdist are the larger programs.
 
@@ -175,6 +183,22 @@ print the same and shows the best time. On a busy machine compare instruction
 counts instead: build with `-cpu x86-64-v3` (valgrind doesn't know AVX-512) and
 run `valgrind --tool=callgrind`. `alloyc build --emit=mir-opt`, `--emit=llvm` and
 `--emit=asm` show what became of a loop.
+
+Numbers on different machines are not comparable: the C and Rust sides are built
+`-march=native`, and every CPU, OS and toolchain differs. Record what you
+measured on, as above: CPU model and core count, RAM, OS and version, the
+version of each toolchain (`clang --version`, `go version`,
+`rustc --version`), the date and whether the machine was idle. One table per
+machine, never two machines on one scale.
+
+To reduce the noise on each platform:
+
+- **Linux**: set the governor to performance before timing
+  (`cpupower frequency-set -g performance`).
+- **macOS**: there is no governor switch; close other apps, let the machine idle
+  for a minute, and time after the first warm-up run.
+- **Windows**: set the power plan to High performance, and close other apps the
+  same way.
 
 ### Profiles
 
