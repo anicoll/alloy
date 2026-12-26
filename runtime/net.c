@@ -145,7 +145,7 @@ static RT_NOINLINE int resolve(const char *host, const char *port, int socktype,
 
   size_t hl = strlen(host) + 1, pl = strlen(port) + 1;
   dns_job *j = malloc(sizeof *j + hl + pl);
-  if (!j) rt_panic_msg("out of memory");
+  if (!j) rt_fatal("out of memory");
   memset(j, 0, sizeof *j);
   j->host = memcpy(j->text, host, hl);
   j->port = memcpy(j->text + hl, port, pl);
@@ -362,6 +362,13 @@ RT_NOINLINE int32_t rt_net_accept(int32_t fd, int64_t deadline) {
 // how: 0 reading, 1 writing, 2 both.
 RT_NOINLINE int32_t rt_net_shutdown(int32_t fd, int32_t how) {
   return shutdown(fd, how) != 0 ? -errno : 0;
+}
+
+// Closing fd will reset the connection, so that the peer sees an error and not
+// the end of the data.
+RT_NOINLINE void rt_net_reset_on_close(int32_t fd) {
+  struct linger now = {.l_onoff = 1, .l_linger = 0};
+  setsockopt(fd, SOL_SOCKET, SO_LINGER, &now, sizeof now);
 }
 
 // Ends accepting: every rt_net_accept, also one that waits, gives -EINVAL.

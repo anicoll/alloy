@@ -78,9 +78,11 @@ enum { T_RUNNING, T_PARKED, T_YIELDED, T_DONE };
 // Starting and finishing a task costs one atomic each. A task or scope is only
 // put where a cancel can find it once something inside has to block.
 #define OWNER_WAITS 0x80000000u
+#define CANCELLED 1u
+#define DIED 2u
 typedef struct rt_scope {
   rt_spin lock;  // guards tasks and children
-  _Atomic uint32_t cancelled;
+  _Atomic uint32_t cancelled;   // CANCELLED, and DIED once a task of it has panicked
   _Atomic uint32_t pending;     // unfinished tasks, plus OWNER_WAITS
   _Atomic uint32_t registered;  // 2: linked into parent's children
   struct rt_scope *parent;
@@ -101,6 +103,7 @@ struct rt_task {
   _Atomic uint8_t waited;
   uint8_t taken;
   uint8_t linked;  // in scope->tasks
+  uint8_t died;    // by a panic: there is no result
   _Atomic uint8_t handoff;  // counts "task done" and "handle gone"; see below
   rt_task *qnext;
   rt_scope *scope;      // the one it belongs to
@@ -108,6 +111,9 @@ struct rt_task {
   rt_task *snext, *sprev;
   _Atomic(rt_task *) waiter;
   void *fired;  // the select waiter that won
+  struct rt_coro *co;      // the innermost coroutine it is running
+  struct rt_coro *region;  // the guarded call it is part of, or NULL
+  rt_held *held;           // locks taken outside coroutines
   int64_t deadline, timer_idx;
   rt_entry_fn entry;
   rt_drop_fn drop_result;
@@ -505,7 +511,7 @@ static void on_segv(int sig, siginfo_t *si, void *uc) {
   rt_worker *w = self_w();
   uint8_t *a = si->si_addr;
   if (w && w->guard_lo && a >= w->guard_lo && a < w->guard_lo + GUARD_SIZE) {
-    rt_out_flush_panic();
+    rt_out_flush_panic(false);
     static const char m[] = "panic: stack overflow\n";
     rt_write(2, (const uint8_t *)m, sizeof m - 1);
     _exit(2);
@@ -555,7 +561,7 @@ static RT_NOINLINE void sq_push(rt_task *t) {
   if (sq.len == sq.cap) {
     sq.cap = sq.cap ? sq.cap * 2 : 64;
     sq.v = realloc(sq.v, sq.cap * sizeof *sq.v);
-    if (!sq.v) rt_panic_msg("out of memory");
+    if (!sq.v) rt_fatal("out of memory");
   }
   sq.v[sq.len++] = t;
 }
@@ -749,7 +755,7 @@ void rt_timer_arm(rt_task *t, int64_t deadline) {
   if (timers.len == timers.cap) {
     timers.cap = timers.cap ? timers.cap * 2 : 64;
     timers.heap = realloc(timers.heap, (size_t)timers.cap * sizeof *timers.heap);
-    if (!timers.heap) rt_panic_msg("out of memory");
+    if (!timers.heap) rt_fatal("out of memory");
   }
   bool earlier = deadline < atomic_load(&timers.next);
   heap_up(timers.len++, t);
@@ -960,8 +966,8 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
                     !atomic_load(&rt_poll_waiters) && !has_work(w);
         rt_spin_unlock(&idle.lock);
         if (dead) {
-          if (atomic_load(&gq.nstarved)) rt_panic_msg("out of memory: cannot allocate a task stack");
-          rt_panic_msg("all tasks are asleep - deadlock!");
+          if (atomic_load(&gq.nstarved)) rt_fatal("out of memory: cannot allocate a task stack");
+          rt_fatal("all tasks are asleep - deadlock!");
         }
       }
       if (poll_sleep(w, deadline)) continue;
@@ -1021,8 +1027,8 @@ static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
   }
   if (!sq.len) seeded_timer();
   if (!sq.len) {
-    if (atomic_load(&gq.nstarved)) rt_panic_msg("out of memory: cannot allocate a task stack");
-    rt_panic_msg("all tasks are asleep - deadlock!");
+    if (atomic_load(&gq.nstarved)) rt_fatal("out of memory: cannot allocate a task stack");
+    rt_fatal("all tasks are asleep - deadlock!");
   }
   size_t i = (size_t)(((uint64_t)rt_rand() * sq.len) >> 32);
   rt_task *t = sq.v[i];
@@ -1062,6 +1068,8 @@ found:
 }
 
 static void finish(rt_worker *w, rt_task *t);
+static inline void scope_join(rt_scope *s, rt_task *t);
+static _Noreturn void die(void);
 
 static _Noreturn void schedule(rt_worker *w) {
   for (;;) {
@@ -1131,7 +1139,11 @@ typedef struct rt_coro {
   // The bottom of its scope chain; the parent is the resumer's scope, so that
   // cancellation reaches what blocks in here.
   rt_scope base;
+  struct rt_coro *outer;  // the one its resumer runs in
+  rt_held *held;          // locks taken in here
   bool done;
+  bool died;     // by a panic
+  rt_task *task; // of a guarded call (see rt_guard), the one that made it
 #ifdef RT_TSAN
   void *fiber, *ret_fiber;
 #endif
@@ -1168,7 +1180,8 @@ static void coro_switch_back(rt_coro *c) {
   __tsan_switch_to_fiber(c->ret_fiber, 0);
 #endif
 #ifdef RT_ASAN
-  __sanitizer_start_switch_fiber(c->done ? NULL : &c->fake, c->ret_lo, c->ret_len);
+  // To ASan a guarded call never left the stack it is on.
+  if (!c->task) __sanitizer_start_switch_fiber(c->done ? NULL : &c->fake, c->ret_lo, c->ret_len);
 #endif
   rt_ctx_switch(&c->sp, c->ret_sp);
 #ifdef RT_ASAN
@@ -1179,7 +1192,7 @@ static void coro_switch_back(rt_coro *c) {
 static void coro_main(void *arg) {
   rt_coro *c = arg;
 #ifdef RT_ASAN
-  __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
+  if (!c->task) __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
 #endif
   c->entry(c->arg);
   c->done = true;
@@ -1187,13 +1200,15 @@ static void coro_main(void *arg) {
   __builtin_trap();
 }
 
+static _Noreturn void unwind(rt_task *t);
+
 // Runs the coroutine to its next yield (true) or to its end (false).
 bool rt_coro_resume(void *co) {
   rt_coro *c = co;
   if (c->done) return false;
   rt_task *t = rt_current();
   if (!c->stack) {
-    if (!(c->stack = stack_get(self_w()))) rt_panic_msg("out of memory: cannot allocate a coroutine stack");
+    if (!(c->stack = stack_get(self_w()))) rt_fatal("out of memory: cannot allocate a coroutine stack");
     c->sp = ctx_make(c->stack, coro_main, c);
 #ifdef RT_ASAN
     __asan_unpoison_memory_region(c->stack - STACK_SIZE, STACK_SIZE);
@@ -1204,6 +1219,8 @@ bool rt_coro_resume(void *co) {
   }
   rt_scope *scope = t->cur_scope;
   uint8_t *guard = t->guard;
+  c->outer = t->co;
+  t->co = c;
   c->base.parent = scope;
   t->cur_scope = &c->base;
   t->guard = self_w()->guard_lo = c->stack - STACK_SIZE - GUARD_SIZE;
@@ -1227,10 +1244,12 @@ bool rt_coro_resume(void *co) {
 #endif
   coro_unlink(c);
   t->cur_scope = scope;
+  t->co = c->outer;
   t->guard = self_w()->guard_lo = guard;
   if (!c->done) return true;
   stack_put(self_w(), c->stack);
   c->stack = NULL;
+  if (RT_UNLIKELY(c->died)) unwind(t);
   return false;
 }
 
@@ -1250,6 +1269,139 @@ void rt_coro_free(void *co) {
   if (((rt_coro *)co)->fiber) __tsan_destroy_fiber(((rt_coro *)co)->fiber);
 #endif
   rt_free(co, sizeof(rt_coro));
+}
+
+// ---- panics that end one call, not the program ----
+// rt_guard runs a function as a coroutine that never yields. Its stack is the
+// rest of the one it is called on, so it needs no memory, and leaving it part way
+// is only a switch back. A panic under it, also in a task started there, ends just that call:
+// nothing is unwound and no drop or defer runs. The tasks of the call are
+// cancelled and waited for, since they may hold pointers into its stacks, and
+// then the stacks are abandoned. Locks it held are poisoned. A generator that is
+// suspended then keeps its stack: it may belong to someone else by now.
+//
+// The panic ends each stack from the inside out: a coroutine makes its resumer
+// panic, and a task the owner of its scope, which sees DIED when it joins.
+
+RT_HIDDEN _Atomic bool rt_guards;
+
+// Whether a panic of the current task can be contained; *first if it is the
+// first of its call, which is the one to report.
+bool rt_panic_guarded(bool *first) {
+  rt_worker *w = self_w();
+  if (!RT_GUARDS() || !w || !w->cur || !w->cur->region) return false;
+  *first = !(atomic_fetch_or(&w->cur->region->base.cancelled, DIED | CANCELLED) & DIED);
+  return true;
+}
+
+// Ends the current task, whose panic has been reported.
+_Noreturn void rt_panic_unwind(void) {
+  rt_task *t = rt_current();
+  rt_coro *g = t->region;
+  // First the locks: tasks to be waited for below may be after them.
+  for (rt_coro *c = t->co;; c = c->outer) {
+    rt_held **h = c ? &c->held : &t->held;
+    while (*h) {
+      rt_held *n = *h;
+      *h = n->next;
+      rt_held_drop(n);
+    }
+    if (!c || c == g) break;
+  }
+  rt_scope_cancel(&g->base);
+  if (g->task != t) {  // it belongs to a scope outside, so that didn't reach it
+    uint32_t e = RT_WAIT_CANCEL;
+    if (atomic_compare_exchange_strong(&g->task->wake, &e, RT_CANCELLED)) rt_ready(g->task);
+  }
+  unwind(t);
+}
+
+static _Noreturn void unwind(rt_task *t) {
+  for (;;) {
+    rt_scope *s = t->cur_scope;
+    rt_coro *c = t->co;
+    if (c && s == &c->base) {
+      c->died = c->done = true;
+      coro_switch_back(c);
+      __builtin_trap();
+    }
+    if (s == t->scope) break;
+    rt_scope_cancel(s);
+    scope_join(s, t);
+  }
+  t->died = 1;
+  atomic_fetch_or(&t->scope->cancelled, DIED);
+  t->state = T_DONE;
+  switch_out(t);
+  __builtin_trap();
+}
+
+// Something the current task needs died in a panic, and so does the task.
+static RT_NOINLINE _Noreturn void die(void) {
+  // Only reported if it is the first panic here: the handle came from elsewhere.
+  rt_panic_msg("wait for a task that panicked");
+}
+
+// Calls fn(arg); false if it panicked. Then what fn could change is unspecified,
+// except behind a lock.
+#if defined(RT_TSAN) || defined(RT_ASAN)
+#define SWITCH_ROOM (32 * 1024)
+#else
+#define SWITCH_ROOM 512
+#endif
+
+RT_NOINLINE bool rt_guard(void *fn, void *arg) {
+  rt_task *t = rt_current();
+  rt_coro c = {.entry = (rt_entry1_fn)fn, .arg = arg, .task = t, .outer = t->co};
+  if (RT_UNLIKELY(!RT_GUARDS())) atomic_store(&rt_guards, true);
+  rt_coro *region = t->region;
+  c.base.parent = t->cur_scope;
+  t->region = t->co = &c;
+  t->cur_scope = &c.base;
+  uint8_t *sp;
+#ifdef __x86_64__
+  __asm__("movq %%rsp, %0" : "=r"(sp));
+#else
+  __asm__("mov %0, sp" : "=r"(sp));
+#endif
+  // Room for what the switch saves, and here for the sanitizer's calls before it.
+  // No signal gets in the way: their handlers have a stack of their own.
+  sp -= SWITCH_ROOM;
+  c.sp = ctx_make(sp - (uintptr_t)sp % 16, coro_main, &c);
+#ifdef RT_TSAN
+  c.fiber = __tsan_create_fiber(0);
+  c.ret_fiber = __tsan_get_current_fiber();
+  t->fiber = c.fiber;
+  __tsan_switch_to_fiber(c.fiber, 0);
+#endif
+  rt_ctx_switch(&c.ret_sp, c.sp);
+#ifdef RT_TSAN
+  t->fiber = c.ret_fiber;
+  __tsan_destroy_fiber(c.fiber);
+#endif
+#ifdef RT_ASAN
+  if (c.died) {  // the frames left behind have redzones
+    uint8_t *lo = t->guard + GUARD_SIZE;
+    __asan_unpoison_memory_region(lo, (size_t)(sp - lo));
+  }
+#endif
+  coro_unlink(&c);
+  t->cur_scope = c.base.parent;
+  t->co = c.outer;
+  t->region = region;
+  return !c.died;
+}
+
+// Called with the lock taken. The node is in the caller's frame.
+void rt_held_add(rt_held *n, void *lock, int64_t kind) {
+  rt_task *t = rt_current();
+  rt_held **h = t->co ? &t->co->held : &t->held;
+  n->lock = lock;
+  n->kind = kind;
+  n->next = *h;
+  if (*h) (*h)->prev = &n->next;
+  n->prev = h;
+  *h = n;
 }
 
 // ---- start-up ----
@@ -1390,7 +1542,7 @@ static RT_COLD void start_workers(void) {
   rt_mt = true;
   for (int i = 1; i < n; i++)
     if (!start_thread(&workers[i])) {
-      if (i == 1) rt_panic_msg("cannot create a thread");
+      if (i == 1) rt_fatal("cannot create a thread");
       // The missing ones are never idle, so count them out of deadlock checks.
       nworkers = nactive = ntarget = i;
       break;
@@ -1517,13 +1669,11 @@ static void cancel_walk(rt_scope *s) {
 
 void rt_scope_cancel(void *scope) {
   rt_scope *s = scope;
-  atomic_store(&s->cancelled, 1);
+  atomic_fetch_or(&s->cancelled, CANCELLED);
   cancel_walk(s);
 }
 
-void rt_scope_join(void *scope) {
-  rt_scope *s = scope;
-  rt_task *t = rt_current();
+static inline void scope_join(rt_scope *s, rt_task *t) {
   if (atomic_load_explicit(&s->pending, memory_order_acquire)) {
     s->owner = t;
     // The task that takes pending to zero wakes us, if it sees the flag.
@@ -1541,6 +1691,14 @@ void rt_scope_join(void *scope) {
   if (t->cur_scope == s) t->cur_scope = s->parent;
 }
 
+void rt_scope_join(void *scope) {
+  rt_scope *s = scope;
+  rt_task *t = rt_current();
+  scope_join(s, t);
+  // What a task that panicked was to do hasn't been done.
+  if (RT_UNLIKELY(atomic_load_explicit(&s->cancelled, memory_order_relaxed) & DIED)) die();
+}
+
 bool rt_task_cancelled(rt_task *t) {
   for (rt_scope *s = t->cur_scope; s; s = s->parent)
     if (atomic_load(&s->cancelled)) return true;
@@ -1553,6 +1711,7 @@ void *rt_task_new(void *scope, rt_entry_fn entry, int64_t env_size, int64_t resu
   rt_task *t = task_alloc(entry, env_size, result_size, drop_result);
   atomic_store_explicit(&t->refs, 2, memory_order_relaxed);
   t->scope = t->cur_scope = scope;
+  if (RT_UNLIKELY(RT_GUARDS())) t->region = rt_current()->region;
   return t;
 }
 
@@ -1596,6 +1755,7 @@ void *rt_task_wait(void *task) {
     rt_task *me = rt_current(), *none = NULL;
     if (atomic_compare_exchange_strong(&t->waiter, &none, me)) rt_park(me);
   }
+  if (RT_UNLIKELY(t->died)) die();
   t->taken = 1;
   return (char *)t + t->result_off;
 }
@@ -1656,7 +1816,7 @@ int main(int argc, char **argv) {
 
   rt_task *root = task_alloc(root_entry, 0, 0, NULL);
   root->stack = stack_map(ROOT_STACK_SIZE);
-  if (!root->stack) rt_panic_msg("out of memory: cannot allocate the main stack");
+  if (!root->stack) rt_fatal("out of memory: cannot allocate the main stack");
   ctx_init(root);
   ring_push(&workers[0], root);
   schedule(&workers[0]);

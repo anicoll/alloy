@@ -160,10 +160,15 @@ func mutex[T any](v own T) Mutex[T] {
 }
 
 // with runs f while holding the lock and returns what f does, if anything.
+// After a panic in f that an http.Server contained, using the Mutex panics.
 func [T any, U __owned] (m Mutex[T]) with(f func(mut T) U) U {
 	lock := ptr_cast[byte](m.p)
 	rt_mutex_lock(lock)
 	defer rt_mutex_unlock(lock)
+	var node [4]int
+	held := ptr_cast[byte](ptr_of(node))
+	rt_held_enter(held, lock, 0)
+	defer rt_held_leave(held)
 	return f(ptr_mut(m.p).val)
 }
 
@@ -171,7 +176,11 @@ func [T any, U __owned] (m Mutex[T]) with(f func(mut T) U) U {
 func (m Mutex[T]) get() T {
 	lock := ptr_cast[byte](m.p)
 	rt_mutex_lock(lock)
+	var node [4]int
+	held := ptr_cast[byte](ptr_of(node))
+	rt_held_enter(held, lock, 0)
 	v := ptr_mut(m.p).val.clone()
+	rt_held_leave(held)
 	rt_mutex_unlock(lock)
 	return v
 }
@@ -186,6 +195,9 @@ func (m Mutex[T]) set(v own T) {
 }
 
 func (m mut Mutex[T]) drop() {
+	if atomic_load(ptr_cast[int](m.p)) & 4 != 0 {
+		return // a panic left the value in no known state
+	}
 	drop_at(m.p)
 	mem_free(m.p, 1)
 }

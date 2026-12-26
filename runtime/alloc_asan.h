@@ -34,7 +34,7 @@ static void check_size(void *p, int64_t size, const char *what) {
 void *rt_alloc(int64_t size) {
   if (size == 0) return zero_block;
   void *p = size < 0 ? NULL : malloc((size_t)size);
-  if (!p) rt_panic_msg("out of memory");
+  if (!p) rt_fatal("out of memory");
   return p;
 }
 

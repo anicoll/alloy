@@ -346,7 +346,9 @@ the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and
-exits with code 2.** It doesn't unwind or run defers.
+exits with code 2.** It doesn't unwind or run defers. An `http.Server` can
+be told to let it end only the request it happened in: see
+[CONCURRENCY.md](CONCURRENCY.md#panics-in-handlers).
 
 Discarding a `Result` from a call in statement position is an error; write
 `_ = f()`. `_ = x` evaluates `x`: calls run and indexes are checked.

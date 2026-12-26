@@ -10,7 +10,7 @@ static void poll_open(void) {
   wakefd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
   struct epoll_event e = {.events = EPOLLIN, .data.u64 = WAKE_KEY};
   if (epfd < 0 || wakefd < 0 || epoll_ctl(epfd, EPOLL_CTL_ADD, wakefd, &e) != 0)
-    rt_panic_msg("cannot create an epoll instance");
+    rt_fatal("cannot create an epoll instance");
 }
 
 // Both directions are registered at once.

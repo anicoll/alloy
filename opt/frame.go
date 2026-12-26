@@ -425,9 +425,15 @@ func (fr *framer) dropOnly(sym string, env *types.Type) string {
 				n.Stmts = append(n.Stmts, s)
 			}
 		}
-		n.Term = &mir.Return{}
-		if len(old.Blocks) > 1 {
-			panic("opt: envdrop has branches")
+		switch t := b.Term.(type) {
+		case *mir.Return:
+			n.Term = t
+		case *mir.Goto:
+			n.Term = &mir.Goto{To: made[t.To]}
+		case *mir.If:
+			n.Term = &mir.If{Cond: t.Cond, Then: made[t.Then], Else: made[t.Else], Likely: t.Likely}
+		default:
+			panic("opt: unexpected end of a block in an envdrop")
 		}
 	}
 	fr.p.Funcs = append(fr.p.Funcs, &f)

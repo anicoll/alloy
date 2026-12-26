@@ -172,6 +172,10 @@ lines, also at `-O3`; inlined functions are listed. The running program pays
 nothing for it: the table is at the end of the executable and only read when
 it panics. `ALLOY_BACKTRACE=0` turns the trace off.
 
+There is no `recover`. The one exception to a panic ending the program is an
+HTTP server that sets `ContainPanics`, which loses only the request:
+[Panics in handlers](docs/CONCURRENCY.md#panics-in-handlers) says what that costs.
+
 `alloyc build -g` keeps DWARF line tables, variables and types for `gdb` or
 `lldb` (`-O0 -g` to see every variable):
 

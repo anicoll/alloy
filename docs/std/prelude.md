@@ -354,6 +354,7 @@ func [T any, U __owned] (m Mutex[T]) with(f func(mut T) U) U
 ```
 
 with runs f while holding the lock and returns what f does, if anything.
+After a panic in f that an http.Server contained, using the Mutex panics.
 
 ### Option
 
