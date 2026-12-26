@@ -2,11 +2,13 @@ package tests
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -21,6 +23,7 @@ import (
 	"http"
 	"net"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"time"
@@ -90,7 +93,7 @@ func main() Result[void] {
 	}
 	l := net.Listen("tcp", os.Args[1])?
 	_ = os.Stdout.WriteString(l.Addr() + "\n")?
-	return s.Serve(l)
+	return s.ServeUntil(l, signal.Notify(os.SIGTERM))
 }
 `
 
@@ -452,6 +455,55 @@ func main() {
 	}
 }
 `
+
+// A request that has begun to arrive when the server is told to stop is answered,
+// or its connection is closed. It is not told that it was cut short: a client
+// sends a request again for the one, but takes the other as final.
+func TestHTTPStopWhole(t *testing.T) {
+	bin := buildAlloy(t, edgeServer)
+	const conns = 40
+	for round := 0; round < 12; round++ {
+		addr, pid := startServer(t, bin, "127.0.0.1:0", "0", "0")
+		var idle []*wire
+		for i := 0; i < conns; i++ {
+			w := dialWire(t, addr)
+			w.send("GET / HTTP/1.1\r\nHost: a\r\n\r\n")
+			if s, _, _ := w.answer("GET"); s != 200 {
+				t.Fatal(s)
+			}
+			idle = append(idle, w)
+		}
+		got := make(chan string, conns)
+		for i, w := range idle {
+			go func() {
+				// The server looks for the signal every 20 ms.
+				time.Sleep(time.Duration(i) * 25 * time.Millisecond / conns)
+				io.WriteString(w.c, "POST /count HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\n")
+				time.Sleep(2 * time.Millisecond)
+				io.WriteString(w.c, "ab")
+				line, err := w.r.ReadString('\n')
+				if err != nil {
+					line = ""
+				}
+				got <- line
+			}()
+		}
+		if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		for range idle {
+			if line := <-got; line != "" && line != "HTTP/1.1 200 OK\r\n" {
+				t.Errorf("round %d: %q", round, line)
+			}
+		}
+		// It has stopped once it no longer listens and has closed what was idle.
+		for _, w := range idle {
+			if _, err := io.Copy(io.Discard, w.r); err != nil && !errors.Is(err, syscall.ECONNRESET) {
+				t.Fatalf("round %d: the server goes on: %v", round, err)
+			}
+		}
+	}
+}
 
 // The client against a peer that answers just what the test says.
 func TestHTTPClientEdges(t *testing.T) {

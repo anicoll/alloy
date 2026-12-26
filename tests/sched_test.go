@@ -1,9 +1,13 @@
 package tests
 
 import (
+	"bufio"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -20,9 +24,10 @@ func TestScheduler(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("building alloyc: %v\n%s", err, out)
 	}
-	compile := func(name string) string {
+	compile := func(name string, flags ...string) string {
 		bin := filepath.Join(tmp, name)
-		out, errs, code := command(".", "", time.Minute*2, alloyc, "build", "-o", bin, "sched/"+name+".alloy")
+		args := append([]string{"build", "-o", bin}, flags...)
+		out, errs, code := command(".", "", time.Minute*2, alloyc, append(args, "sched/"+name+".alloy")...)
 		if code != 0 {
 			t.Fatalf("building %s: %s%s", name, out, errs)
 		}
@@ -62,6 +67,47 @@ func TestScheduler(t *testing.T) {
 			if code != 0 || out != string(want) {
 				t.Errorf("%s: exit %d, output %q, stderr %q", env, code, out, errs)
 			}
+		}
+	})
+	// The thread sanitizer would run a signal's handler only at certain calls.
+	// The thread that got it may be asleep for good, or its task may end first.
+	t.Run("signal", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("it still does there")
+		}
+		bin := compile("signal", "--sanitize=thread")
+		for i := range 14 {
+			t.Run(strconv.Itoa(i), func(t *testing.T) {
+				t.Parallel()
+				cmd := exec.Command(bin)
+				cmd.Env = append(os.Environ(), "ALLOY_THREADS=2")
+				if i >= 12 {
+					cmd = exec.Command(bin, "compute")
+					cmd.Env = append(os.Environ(), "ALLOY_THREADS=1")
+				}
+				out, err := cmd.StderrPipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := cmd.Start(); err != nil {
+					t.Fatal(err)
+				}
+				defer cmd.Wait()
+				defer cmd.Process.Kill()
+				limit := time.AfterFunc(20*time.Second, func() { cmd.Process.Kill() })
+				defer limit.Stop()
+				r := bufio.NewReader(out)
+				if line, err := r.ReadString('\n'); line != "ready\n" {
+					t.Fatal(line, err)
+				}
+				time.Sleep(100 * time.Millisecond) // for the threads to fall asleep
+				if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+				if line, err := r.ReadString('\n'); line != "stopped\n" {
+					t.Fatalf("the signal was not received: %q %v", line, err)
+				}
+			})
 		}
 	})
 }

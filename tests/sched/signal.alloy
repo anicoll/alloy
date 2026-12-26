@@ -1,0 +1,49 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"time"
+)
+
+// spares has tasks compute while others have timers due, so that threads are
+// added and later sent to sleep, the first one among them.
+func spares() {
+	scope {
+		for i := 0; i < 8; i++ {
+			go func() {
+				for k := 0; k < 5; k++ {
+					time.Sleep(time.Millisecond)
+					for t := time.Now(); time.Since(t) < 4 * time.Millisecond; {
+					}
+				}
+			}()
+		}
+	}
+}
+
+// compute makes no calls at all, and ends.
+func compute() {
+	x := uint64(88172645463325252)
+	for i := 0; i < 400000000; i++ {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+	}
+	if x == 0 {
+		panic("zero")
+	}
+}
+
+func main() {
+	stop := signal.Notify(os.SIGTERM)
+	if len(os.Args) > 1 {
+		go compute()
+	} else {
+		spares()
+	}
+	fmt.Eprintln("ready")
+	_ = <-stop
+	fmt.Eprintln("stopped")
+}
