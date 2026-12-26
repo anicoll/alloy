@@ -127,9 +127,18 @@ before. Name lookups run `getaddrinfo` on a helper thread.
 `http.Server` answers one request at a time on each connection, with keep-alive
 and chunked bodies; for HTTP/2 see below. It refuses with 400 a request that has both
 `Content-Length` and `Transfer-Encoding`, unequal lengths, a space before a
-header's colon, folded lines or bare line feeds. Limits and their defaults:
-header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
-`MaxConns` is off. There is no way for a handler to take over the connection.
+header's colon, folded lines or bare line feeds, a malformed `Host` or malformed
+trailers. If the target is a whole URL, its host is what `Request.Header("Host")`
+gives. Limits and their defaults:
+header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s. The sizes and
+extensions of a chunked body's chunks may take 16 KiB more than 16 bytes for each
+chunk and twice its data.
+
+`MaxConns` and `MaxConnsPerIP` are off. With `MaxConns`, a client that finds all
+places taken gets that of the connection that has been idle longest; those with a
+request in progress and HTTP/2 connections keep theirs. Without `MaxConnsPerIP`
+one address can still take every place by starting requests and not finishing
+them. There is no way for a handler to take over the connection.
 An idle connection costs about 10 KiB of memory
 (about 9.6 KiB marginal, RSS plus page tables, on x86-64 Linux); 10,000 of
 them are in the tests. With `Server.Compress`, one that has had a compressed

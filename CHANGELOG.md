@@ -12,8 +12,27 @@ promises.
 - `http.Server.HTTP2`: `ServeTLS` and `ListenAndServeTLS` then speak HTTP/2 to
   clients that ask for it, with the same handlers. It is off unless set.
 
+- `http.Server.MaxConnsPerIP`, off by default, limits the connections that one
+  address may have at once. When all of `MaxConns` are taken, a new connection now
+  gets the place of the one that has been idle longest, instead of waiting for it
+  to time out.
+
 ### Changed
 
+- `http` is stricter where two programs on one HTTP/1.1 connection could read it
+  differently. The server refuses with 400 a malformed `Host`, malformed
+  trailers, and a chunked body that spends far more on framing than on data. For
+  a request with a whole URL as its target, `Host` is that URL's.
+  `Connection: close` holds whatever else is said about the connection. One empty
+  line before a request is skipped.
+- `http.ResponseWriter.WriteHeader` and `Error` refuse a status below 200, which
+  clients take for an interim response and go on waiting: the status is then 500.
+  A 205 is sent without its body.
+- `http.Client` doesn't use a connection again after a 101, nor if any
+  `Connection` header of the response says `close`, and gives up after 32 interim
+  responses.
+- A response that a handler sends in pieces takes half as many system calls: the
+  head goes with the first piece, and each piece in one write.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`
