@@ -420,6 +420,12 @@ func Tidy(dir string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
+	for i := len(p.Main.File.AllowC) - 1; i >= 0; i-- {
+		if a := p.Main.File.AllowC[i]; p.Modules[a.Path] == nil {
+			p.Main.File.dropAllowC(i)
+			fmt.Fprintf(log, "alloyc: dropped the allow-c line of %s, which isn't in the build\n", a.Path)
+		}
+	}
 	for i := len(p.Main.File.Allow) - 1; i >= 0; i-- {
 		if a := p.Main.File.Allow[i]; p.Modules[a.Path] == nil {
 			p.Main.File.dropAllow(i)

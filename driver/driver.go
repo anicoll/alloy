@@ -42,6 +42,7 @@ type Options struct {
 	tests      bool     // include _test.alloy files and replace main
 	testNames  []string // filled in by the frontend when tests is set
 	benchNames []string
+	link       []string // the C libraries, filled in by the frontend
 
 	Stdout, Stderr io.Writer
 }
@@ -155,13 +156,15 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 		return err
 	}
 	entry := ""
-	if o.Sanitize == "" && o.PGO == "" { // they also depend on gcc and on the profile
+	// Those also depend on gcc, on the profile, and on the library's file.
+	if o.Sanitize == "" && o.PGO == "" && len(o.link) == 0 {
 		entry = programCache(objs, tc.linkArgs(), ir.Bytes())
 	}
 	if fetch(entry, out, o.running) {
 		t.phase("cached")
 		return nil
 	}
+	tc.cLibs = o.link
 	err = tc.link(ll, objs, out, pgo)
 	t.phase("clang")
 	if err == nil {

@@ -16,10 +16,15 @@ promises.
 
 ### Added
 
+- A dependency can call C if the main module's `alloy.mod` has an `allow-c` line
+  for it, which no other permission includes. `link NAME` in `alloy.mod` links an
+  installed C library, for the main module's own `extern func` too, and the new
+  package `ffi` passes text and addresses. See
+  [Calling C](docs/PACKAGES.md#calling-c).
 - Packages from other git repositories, each at a fixed version: `alloy.mod`
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
-  `alloy.mod` build as before. A dependency can't declare `extern func`.
+  `alloy.mod` build as before.
 - A dependency can use files, the network, other programs and so on only if an
   `allow` line in the program's `alloy.mod` says so. See
   [Permissions](docs/PACKAGES.md#permissions).
