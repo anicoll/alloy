@@ -165,9 +165,9 @@ type __Pool struct {
 
 // Client keeps connections for reuse. Share one between tasks.
 type Client struct {
-	Timeout        time.Duration // for a whole exchange, redirects included; 0: none
+	Timeout        time.Duration // for a whole exchange, redirects included; 0: none. See Open and Upload
 	MaxRedirects   int
-	MaxBodyBytes   int
+	MaxBodyBytes   int // of a body that is read at once; Open and Upload have no limit
 	MaxIdlePerHost int
 	TLS            tls.Config // for https; a change also ends idle connections
 	dialer         Mutex[Option[__Dialing]]
@@ -694,7 +694,7 @@ func [R io.Reader] __transfer(conn mut __Stream, head []byte, body []byte, sourc
 					return Err(errorf("http: the server closed the connection before a full response"))
 				}
 				got_any = true
-				__arm(conn, per)
+				conn.SetReadTimeout(per)
 				res := __read_response(conn, in, got_any, true)?
 				if res.Status != 100 {
 					return Ok(__Sent{res: res, in: in, whole: false})
@@ -708,9 +708,10 @@ func [R io.Reader] __transfer(conn mut __Stream, head []byte, body []byte, sourc
 		}
 	}
 	used = true
+	conn.SetReadTimeout(per)
 	from_source := false
 	sent := __send_body(conn, source, length, per, from_source)
-	__arm(conn, per)
+	conn.SetReadTimeout(per)
 	if Err(e) := sent {
 		if from_source {
 			return Err(errorf("%s", e.message()))

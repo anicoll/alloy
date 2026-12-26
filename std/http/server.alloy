@@ -1238,6 +1238,8 @@ func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in
 	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), gate: gate.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: "", dead: false}))
 	w.gate = Some(gate)
 	w.per = s.WriteTimeout
+	// Nothing is left of the header's time limit, also where there is none now.
+	w.c.SetReadTimeout(s.ReadTimeout)
 	w.c.SetWriteTimeout(s.WriteTimeout)
 	if !s.ContainPanics {
 		s.__run_stream(route, parsed.req, body, w)

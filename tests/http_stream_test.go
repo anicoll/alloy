@@ -67,7 +67,10 @@ func pump(body own http.BodyReader, done chan int) {
 func main() Result[void] {
 	s := http.NewServer()
 	s.ContainPanics = true
-	if len(os.Args) > 1 {
+	if len(os.Args) == 2 && os.Args[1] == "unlimited" {
+		s.ReadHeaderTimeout = 200 * time.Millisecond
+		s.ReadTimeout = 0
+	} else if len(os.Args) > 1 {
 		s.ReadTimeout = 500 * time.Millisecond
 		s.WriteTimeout = 500 * time.Millisecond
 	}
@@ -527,6 +530,13 @@ func TestHTTPStreamSlow(t *testing.T) {
 		t.Fatal(s, closes)
 	}
 	w.closed()
+	// ReadTimeout 0 is no limit, whatever the header's was.
+	unlimited, _ := startServer(t, bin, "unlimited")
+	u := dialWire(t, unlimited)
+	u.send(post("/count", "Content-Length: 1\r\n", ""))
+	time.Sleep(500 * time.Millisecond)
+	u.send("a")
+	u.expect(200, fmt.Sprintf("1 %d 0", 'a'))
 	// One that doesn't read what it asked for.
 	w = dialWire(t, addr)
 	w.send("GET /down/200 HTTP/1.1\r\nHost: x\r\n\r\n")
