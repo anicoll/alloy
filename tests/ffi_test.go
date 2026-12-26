@@ -67,7 +67,7 @@ func TestAllowC(t *testing.T) {
 	a.try(strings.Replace(callsC, "import \"ffi\"", "import (\n\t\"ffi\"\n\t\"os\"\n)\n\nfunc G() { _ = os.Remove(\"x\") }", 1), main, "", refused[0], "add to alloy.mod:  allow example.com/bob/dep files")
 
 	// Exporting a C function would let others call C without a line.
-	for _, use := range []string{"f := dep.SDL_Init\n\t_ = f(1)", "_ = dep.SDL_Init(1)", "defer dep.SDL_Init(1)", "_ = dep.SDL_Init(\"x\")"} {
+	for _, use := range []string{"f := dep.SDL_Init\n\t_ = f(1)", "_ = dep.SDL_Init(1)", "defer dep.SDL_Init(1)", "(dep.SDL_Init)(1)", "f := func() { _ = dep.SDL_Init(1) }\n\tf()", "_ = dep.SDL_Init(\"x\")"} {
 		with("package dep\n\nextern func SDL_Init(x int32) int32\n\nfunc F() {}\n", "package main\n\nimport \"example.com/bob/dep\"\n\nfunc main() {\n\t"+use+"\n}\n", line, "check .", 1,
 			"dep.SDL_Init is a C function, which only its own module can use")
 	}

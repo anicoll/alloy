@@ -9,7 +9,7 @@
 //	type db ffi.Ptr
 //
 //	type DB struct {
-//		d db
+//		d db // 0 in a DB{} that anyone can write
 //	}
 //
 //	extern func sqlite3_open(name ffi.Ptr, d mut db) int32

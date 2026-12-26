@@ -21,7 +21,7 @@ type db ffi.Ptr
 
 ```go
 type DB struct {
-	d db
+	d db // 0 in a DB{} that anyone can write
 }
 ```
 
