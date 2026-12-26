@@ -86,6 +86,20 @@ static inline void rt_spin_unlock(rt_spin *l) { atomic_store_explicit(l, 0, memo
 // True once worker threads exist. Set before the first one is created.
 extern RT_HIDDEN bool rt_mt;
 
+// Unmaps the surplus stacks in batches (stack_unmap.c). The empty case is
+// the common one: one atomic load and no lock. The pool is passed by
+// pointer so the function can live outside sched.c.
+__attribute__((noinline)) void unmap_surplus(rt_spin *lock, uint8_t **head,
+                                              _Atomic int *n, _Atomic int64_t *live,
+                                              size_t one);
+
+// Unmaps a surplus stack list detached from the surplus pool (stack_unmap.c).
+// Each entry is a stack top as returned by stack_get; `one` is a stack plus
+// its guard. Successful unmaps are subtracted from *live. Runs whose munmap
+// fails are returned linked through the same top-8 link, in *failed.
+void unmap_stack_list(uint8_t *list, int n, size_t one, _Atomic int64_t *live,
+                      uint8_t **failed, int *nfailed);
+
 // Panic with a runtime-made message and no source position.
 _Noreturn void rt_panic_msg(const char *msg);
 // The same, but the program always ends: for what is no fault of one call.
