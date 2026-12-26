@@ -56,7 +56,7 @@ type __H2State struct {
 	kicked    bool   // the reader is to look up from its read
 	greeted   bool   // the server's SETTINGS have come
 	closing   bool   // no new streams
-	suspect   bool   // a request timed out and nothing was heard: ask first
+	suspect   bool   // a request timed out in silence: no new ones until heard
 	limit     int    // of streams at once
 	heard     int    // when the server was last heard from
 	why       string // the connection is no use
@@ -575,7 +575,7 @@ func (r __H2Request) __until(want int, collect bool, at int, begun int) Result[v
 			}
 			if at != 0 && __now() >= at {
 				// A connection that says nothing at all may be dead.
-				if want != __wProceed && s.heard < begun {
+				if want != __wProceed && want < __wTail && __now() - s.heard >= (__now() - begun) / 2 {
 					s.suspect = true
 				}
 				return __H2Step{over: true, why: "http: i/o timeout", lead: false, wait: None}
@@ -754,19 +754,11 @@ func __h2_in(d time.Duration) int {
 // ---- streams and connections ----
 
 // __catch_up reads what has come to a connection that no request is on: the
-// server may have left. One that was silent when a request on it timed out has
-// to answer a PING within a second, and by the time at.
-func (h shared[__H2Conn]) __catch_up(at int) {
-	asked := false
+// server may have left.
+func (h shared[__H2Conn]) __catch_up() {
 	idle := h.get().st.with(func(s mut __H2State) bool {
 		if len(s.mux.streams) > 0 || s.reading || !s.greeted || s.mux.dead {
 			return false
-		}
-		if s.suspect {
-			asked = true
-			__put_frame(s.mux.ctl, 8, __fPing, 0, 0)
-			__put32(s.mux.ctl, 0)
-			__put32(s.mux.ctl, 0)
 		}
 		s.reading = true
 		return true
@@ -774,21 +766,9 @@ func (h shared[__H2Conn]) __catch_up(at int) {
 	if !idle {
 		return
 	}
-	until := 1
-	if asked {
-		until = rt_net_deadline(1000000000)
-		if at != 0 && at < until {
-			until = at
-		}
-		h.__flush(until)
-	}
 	for n := 0; idle; n++ {
-		came := h.__read(until)
-		until = 1
+		came := h.__read(1)
 		idle = h.get().st.with(func(s mut __H2State) bool {
-			if !came && s.suspect {
-				s.closing = true
-			}
 			if came && n < 16 && !s.reading && !s.mux.dead {
 				s.reading = true
 				return true
@@ -803,8 +783,8 @@ func (h shared[__H2Conn]) __catch_up(at int) {
 
 // __open sends a request's header on a new stream; 0 if the connection takes no
 // more. bodyless says that the response has no body, as to HEAD.
-func (h shared[__H2Conn]) __open(block []byte, end bool, bodyless bool, at int) int {
-	h.__catch_up(at)
+func (h shared[__H2Conn]) __open(block []byte, end bool, bodyless bool) int {
+	h.__catch_up()
 	return h.get().st.with(func(s mut __H2State) int {
 		if !s.__has_room() {
 			return 0
@@ -847,7 +827,7 @@ func (r mut __H2Request) __close() {
 		}
 		_ = s.mux.streams.remove(i)
 		idle = len(s.mux.streams) == 0
-		gone = idle && s.closing
+		gone = idle && (s.closing || s.suspect)
 		s.__pass(0)
 	})
 	// For the reset. What doesn't go goes with the next write: the request's
@@ -906,22 +886,21 @@ func __pick(pool mut __Pool, key string, spare mut []shared[__H2Conn]) __Pick {
 		pool.h2[key.clone()] = __Host{conns: []shared[__H2Conn]{}, plain: false, dial: None}
 	}
 	if Some(host) := pool.h2.get_mut(key) {
-		var ask Option[shared[__H2Conn]] = None
 		i := 0
 		for i < len(host.conns) {
 			state := host.conns[i].get().st.with(func(s mut __H2State) int {
 				if s.closing {
 					return 2
 				}
-				// A silent one takes no more until it is heard from, or, with no
-				// request on it, is asked: __catch_up.
-				if s.suspect && (len(s.mux.streams) > 0 || s.reading) {
-					return 0
+				// A silent one takes no more until it is heard from, and with no
+				// request left to hear it is given up.
+				if s.suspect {
+					if len(s.mux.streams) > 0 {
+						return 0
+					}
+					return 2
 				}
 				if s.__has_room() {
-					if s.suspect {
-						return 3
-					}
 					return 1
 				}
 				// Nothing will give an idle one room.
@@ -938,14 +917,7 @@ func __pick(pool mut __Pool, key string, spare mut []shared[__H2Conn]) __Pick {
 				out.use = Some(host.conns[i].clone())
 				return out
 			}
-			if state == 3 && ask.is_none() {
-				ask = Some(host.conns[i].clone())
-			}
 			i++
-		}
-		if Some(h) := ask {
-			out.use = Some(h.clone())
-			return out
 		}
 		if host.plain {
 			out.plain = true
@@ -1002,7 +974,7 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 		})
 		if Some(h) := pick.use {
 			reused := h.get().st.with(func(s mut __H2State) bool { return s.mux.last > 0 })
-			id := h.__open(block, end, bodyless, at)
+			id := h.__open(block, end, bodyless)
 			if id != 0 {
 				q := __H2Request{h: h.clone(), pool: c.pool.clone(), key: key.clone(), most: c.MaxIdlePerHost, id: id, got: 0}
 				return Ok(__H2Got{request: Some(q), plain: None, gen: pick.gen, reused: reused})
@@ -1045,7 +1017,7 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 					return Ok(__H2Got{request: None, plain: Some(__Secure{conn}), gen: pick.gen, reused: false})
 				}
 				h := __h2_connect(conn)
-				id := h.__open(block, end, bodyless, at)
+				id := h.__open(block, end, bodyless)
 				q := __H2Request{h: h.clone(), pool: c.pool.clone(), key: key.clone(), most: c.MaxIdlePerHost, id: id, got: 0}
 				// Its limit of streams is known before others get at it.
 				greeted := q.__until(__wSettings, false, at, __now())
