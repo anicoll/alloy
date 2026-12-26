@@ -389,6 +389,35 @@ func (in mut __Input) line(c __Stream, max int) Result[Option[string]] {
 	}
 }
 
+// __chunk_size reads the line that starts a chunk: -1 if it is malformed, -2
+// if the size is too large to hold.
+func __chunk_size(line string) int {
+	size := 0
+	i := 0
+	for ; i < len(line); i++ {
+		d := line[i]
+		v := 0
+		if d >= '0' && d <= '9' {
+			v = int(d - '0')
+		} else if d >= 'a' && d <= 'f' {
+			v = int(d - 'a') + 10
+		} else if d >= 'A' && d <= 'F' {
+			v = int(d - 'A') + 10
+		} else {
+			break
+		}
+		if i >= 14 {
+			return -2
+		}
+		size = size * 16 + v
+	}
+	// Only an extension may follow the size.
+	if i == 0 || (i < len(line) && line[i] != ';') || !__clean(line) {
+		return -1
+	}
+	return size
+}
+
 // __read_chunked reads a chunked body into out. It gives 0, or the status a
 // server should answer with: 400 malformed, 413 too large.
 func __read_chunked(in mut __Input, c __Stream, out mut []byte, limit int) Result[int] {
@@ -398,28 +427,12 @@ func __read_chunked(in mut __Input, c __Stream, out mut []byte, limit int) Resul
 			Some(s) => s
 			None => return Ok(400)
 		}
-		size := 0
-		i := 0
-		for ; i < len(line); i++ {
-			d := line[i]
-			v := 0
-			if d >= '0' && d <= '9' {
-				v = int(d - '0')
-			} else if d >= 'a' && d <= 'f' {
-				v = int(d - 'a') + 10
-			} else if d >= 'A' && d <= 'F' {
-				v = int(d - 'A') + 10
-			} else {
-				break
-			}
-			if i >= 14 {
-				return Ok(413)
-			}
-			size = size * 16 + v
-		}
-		// Only an extension may follow the size.
-		if i == 0 || (i < len(line) && line[i] != ';') || !__clean(line) {
+		size := __chunk_size(line)
+		if size == -1 {
 			return Ok(400)
+		}
+		if size < 0 {
+			return Ok(413)
 		}
 		if size == 0 {
 			break

@@ -37,6 +37,7 @@ typedef struct {
   _Atomic uint32_t seq[2];
   _Atomic uint8_t kind;  // for rt_io_read_ready
   uint8_t registered;    // DIR_BIT of each direction
+  bool interrupted;      // see rt_io_interrupt
   io_waiter *waiting[2];
 } io_desc;
 
@@ -110,6 +111,10 @@ RT_NOINLINE int rt_io_wait(int fd, int dir, uint32_t seq, int64_t deadline) {
     rt_spin_unlock(&d->lock);
     return 0;
   }
+  if (dir == 0 && d->interrupted) {
+    rt_spin_unlock(&d->lock);
+    return -ETIMEDOUT;
+  }
   if (deadline && deadline <= rt_timer_clock()) {
     rt_spin_unlock(&d->lock);
     return -ETIMEDOUT;
@@ -177,12 +182,24 @@ void rt_io_forget(int fd) {
   rt_spin_lock(&d->lock);
   atomic_store_explicit(&d->kind, K_UNKNOWN, memory_order_relaxed);
   d->gen++;
+  d->interrupted = false;
   if (d->registered) {
     poll_del(fd);
     d->registered = 0;
     wake_dir(d, 0, ready_now, NULL);
     wake_dir(d, 1, ready_now, NULL);
   }
+  rt_spin_unlock(&d->lock);
+}
+
+// While on, a wait to read fd ends as if its deadline had passed, one that is
+// already waiting too. The connection itself is left as it is.
+void rt_io_interrupt(int fd, bool on) {
+  io_desc *d = desc_of(fd, true);
+  if (!d) return;
+  rt_spin_lock(&d->lock);
+  d->interrupted = on;
+  if (on) wake_dir(d, 0, ready_now, NULL);
   rt_spin_unlock(&d->lock);
 }
 
