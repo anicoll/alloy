@@ -539,8 +539,8 @@ keep it. Programs in [../examples](../examples) show more.
 
 ## Networking
 
-`net` has TCP, UDP and Unix sockets; `http` a server and client for HTTP/1.1,
-and HTTP/2 for servers. A
+`net` has TCP, UDP and Unix sockets; `http` a server and client for HTTP/1.1
+and, over TLS, HTTP/2. A
 call that waits parks its task, so a connection costs a task and no thread.
 Sockets close when dropped.
 
@@ -590,7 +590,8 @@ see [CONCURRENCY.md](CONCURRENCY.md#panics-in-handlers).
 "key.pem")` serves https. Both use the system's OpenSSL 3, loaded at the first
 use. With `srv.HTTP2 = true` the https server also speaks HTTP/2 to clients
 that ask for it: the handlers are the same, and one connection carries many
-requests at once, each in a task of its own.
+requests at once, each in a task of its own. A client asks for it with
+`c.HTTP2 = true`, and then its tasks share a connection to each host.
 `crypto/tls` has `Dial`, `Listen` and `Config` for other protocols. A client
 checks the server's certificate and name; to trust an authority of your own:
 

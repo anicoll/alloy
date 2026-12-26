@@ -158,6 +158,31 @@ On loopback, with Go's client as the load, a 13-byte response took 13 to 23 us
 of server CPU against 30 to 34 us for Go's server, and 1 MB downloads ran at
 1.2 to 1.5 GB/s on both, where the load generator was the limit.
 
+With `Client.HTTP2`, requests to one https host share a connection. It has no
+task of its own: tasks are structured, and a `Client` has no scope that could
+hold one. The requests that wait on the connection do its work. One at a time
+reads, for all, until what it waits for has come, then another takes over, and
+whoever has something to send writes what all have queued. So nothing runs
+while no request does: nothing keeps the program alive or can deadlock, and
+what the server sent meanwhile (a PING, a GOAWAY, its close) is found when the
+next request starts, before it is sent. A connection is closed when the last
+handle goes, the pool's (`CloseIdle`, or the `Client` itself) or a request's.
+
+A request's time limit, its cancellation and the drop of a `StreamResponse`
+reset its stream only. A response that nobody reads holds up its own stream,
+with up to 256 KB buffered. A connection carries as many requests as the server
+allows, at most 100; more make another connection, so none waits for a stream
+that its own task would have to free. A connection that said nothing while a
+request on it timed out has to answer a PING before it is used again. A program
+that uses `http.Client` carries the code, about 110 KB of it, whether it sets
+the field or not.
+
+On loopback, against Go's server and then Alloy's, 64 tasks with a 13-byte
+response made about 40 k and 100 k requests a second over one HTTP/2
+connection, against 90 k and 130 k over 64 HTTP/1.1 ones; Go's HTTP/2 client
+made 34 k and 60 k. 1 MB downloads are slower than over HTTP/1.1: about 400
+and 650 a second against 1000 and 2600, and 600 for Go's client.
+
 ### Panics in handlers
 
 A panic in an `http.Server` handler ends the program, like any other. A server

@@ -11,6 +11,8 @@ promises.
 
 - `http.Server.HTTP2`: `ServeTLS` and `ListenAndServeTLS` then speak HTTP/2 to
   clients that ask for it, with the same handlers. It is off unless set.
+- `http.Client.HTTP2`: https requests to a server that agrees to HTTP/2 share a
+  connection. `Do`, `Open` and `Upload` behave as before. It is off unless set.
 
 ### Changed
 
