@@ -55,6 +55,23 @@ func main() Result[void] {
 	if mode == "stop" {
 		s.ShutdownTimeout = 1500 * time.Millisecond
 	}
+	if mode == "cap" {
+		s.MaxBodyBytes = 16000
+	}
+	if mode == "max" || mode == "2^62" {
+		most := 9223372036854775807
+		if mode == "2^62" {
+			most = 4611686018427387904
+		}
+		s.MaxHeaderBytes = most
+		s.MaxBodyBytes = most
+		forever := time.Duration(most)
+		s.ReadHeaderTimeout = forever
+		s.ReadTimeout = forever
+		s.WriteTimeout = forever
+		s.IdleTimeout = forever
+		s.ShutdownTimeout = forever
+	}
 	cancels := shared(atomic(0))
 	finished := shared(atomic(0))
 	cancelled2 := cancels.clone()
@@ -1546,5 +1563,69 @@ func TestHTTP2FlushedNoContent(t *testing.T) {
 	}
 	if heads != 1 {
 		t.Errorf("HTTP/2: %d response heads", heads)
+	}
+}
+
+func TestHTTP2HugeLimits(t *testing.T) {
+	f := h2Build(t)
+	for _, mode := range []string{"max", "2^62"} {
+		addr, _ := f.start(t, mode)
+		c := f.client(t)
+		h2Do(t, c, "GET", "https://"+addr+"/hello", nil)
+		if _, got := h2Do(t, c, "POST", "https://"+addr+"/echo", strings.NewReader("hi")); got != "hi" {
+			t.Errorf("%s: echo %q", mode, got)
+		}
+		// A header block that takes a while, after a while with no streams.
+		w := dialH2(t, f, addr)
+		time.Sleep(200 * time.Millisecond)
+		b := w.head("GET", "/from")
+		w.send(h2Headers, 1, 1, b[:5])
+		time.Sleep(200 * time.Millisecond)
+		w.send(h2Continuation, 4, 1, b[5:])
+		if got := w.outcome(1); !strings.HasPrefix(got, "200 ") {
+			t.Errorf("%s: %s", mode, got)
+		}
+	}
+}
+
+// The bodies that running requests hold on one connection are limited.
+func TestHTTP2HeldBodies(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "cap")
+	body := make([]byte, 16000)
+	post := func(w *h2Wire, id uint32, path string) {
+		w.send(h2Headers, 4, id, w.head("POST", path))
+		w.send(h2Data, 1, id, body)
+	}
+
+	w := dialH2(t, f, addr)
+	for id := uint32(1); id < 9; id += 2 {
+		post(w, id, "/sleepbody/2000")
+	}
+	time.Sleep(300 * time.Millisecond)
+	w.send(h2Headers, 4, 9, w.head("POST", "/sleepbody/0"))
+	if got := w.outcome(9); got != "reset 7" {
+		t.Errorf("a body past the limit: %s", got)
+	}
+	w.get(11, "/hello")
+	if got := w.outcome(11); !strings.HasPrefix(got, "200 ") {
+		t.Errorf("no body, past the limit: %s", got)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	post(w, 13, "/sleepbody/0")
+	if got := w.outcome(13); got != "200 5" {
+		t.Errorf("after the handlers: %s", got)
+	}
+
+	// A handler that has returned holds no body, though its response waits.
+	w = dialH2(t, f, addr, 4, 0)
+	for id := uint32(1); id < 9; id += 2 {
+		post(w, id, "/echo")
+	}
+	time.Sleep(300 * time.Millisecond)
+	post(w, 9, "/echo")
+	w.send(h2Window, 0, 9, binary.BigEndian.AppendUint32(nil, 65535))
+	if got := w.outcome(9); got != "200 16000" {
+		t.Errorf("after handlers whose responses wait: %s", got)
 	}
 }

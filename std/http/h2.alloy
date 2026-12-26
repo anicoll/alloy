@@ -603,11 +603,12 @@ func (m mut __Mux) __plan(idle int, header int) __Plan {
 	}
 	at := 0
 	if len(m.streams) == 0 && idle > 0 {
-		at = m.since + idle
+		at = rt_net_deadline(idle - (__now() - m.since))
 	}
 	if m.on != 0 && header > 0 {
-		limit := m.begun + header
-		if __now() >= limit {
+		spent := __now() - m.begun
+		limit := rt_net_deadline(header - spent)
+		if spent >= header {
 			m.__fail(__eCalm)
 			m.over = true
 			return __Plan{finished: false, at: __now()}

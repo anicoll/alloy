@@ -22,7 +22,7 @@ func __h2_serve(c rawptr[__Stream], s Server, idle __Idle, remote string, pool S
 		__put32(m.ctl, __maxStreams)
 		m.ctl.append(0)
 		m.ctl.append(6) // MAX_HEADER_LIST_SIZE
-		__put32(m.ctl, s.MaxHeaderBytes)
+		__put32(m.ctl, min(s.MaxHeaderBytes, 0xffffffff))
 		m.__note(__fWindow, 0, __connWindow - 65535)
 	})
 	scope {
@@ -197,7 +197,7 @@ func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) _
 	}
 	// Up to a few times the limit it is decoded and answered with 431: the
 	// table has to see all of it, or the connection ends.
-	if len(m.block) > 4 * most {
+	if len(m.block) / 4 > most {
 		none.code = __eCalm
 		return none
 	}
@@ -259,6 +259,15 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 	if !fields.over {
 		parsed = __h2_request(fields, m.ends)
 		status = parsed.status
+	}
+	// Enough is held for requests that are still running: one with a body, which
+	// the client may send again, waits for them.
+	if status == 0 && !m.ends && parsed.length != 0 && m.held > 0 && m.held / 4 >= m.most {
+		m.__abandon(id, __eRefused)
+		if !m.__cost(10) {
+			none.code = __eCalm
+		}
+		return none
 	}
 	if status != 0 {
 		if status < 0 {
@@ -864,9 +873,7 @@ func (m mut __Mux) __remove(id int) {
 	}
 	m.held -= m.streams[i].kept
 	_ = m.streams.remove(i)
-	for j := 0; j < len(m.streams); j++ {
-		m.__give(j)
-	}
+	m.__give_all()
 	if len(m.streams) == 0 {
 		m.since = __now()
 	}
@@ -930,10 +937,7 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 		mux.get().with(func(m mut __Mux) {
 			i := m.__find(id)
 			m.streams[i].collect = false
-			// The next oldest may go on now, past the limit.
-			for j := 0; j < len(m.streams); j++ {
-				m.__give(j)
-			}
+			m.__give_all() // the next oldest may go on now, past the limit
 		})
 	}
 	if status < 0 {
@@ -948,7 +952,22 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 	} else if !s.__h2_contained(-1, parsed.req, ptr_null[shared[Mutex[__Body]]](), mux, id, w) {
 		return
 	}
+	// The body goes now: a client may be slow to take the response.
+	parsed.req.Body = []byte{}
+	mux.get().with(func(m mut __Mux) {
+		i := m.__find(id)
+		m.held -= m.streams[i].kept
+		m.streams[i].kept = 0
+		m.__give_all()
+	})
 	_ = __complete(w)
+}
+
+// __give_all lets go on what may, now that less is held.
+func (m mut __Mux) __give_all() {
+	for i := 0; i < len(m.streams); i++ {
+		m.__give(i)
+	}
 }
 
 // __deafen ends the reading of a stream's body: the handler has returned, and a
