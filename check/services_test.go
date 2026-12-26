@@ -30,7 +30,7 @@ var externUses = map[string]string{
 		rt_net_close rt_net_deadline rt_net_read rt_net_write rt_net_accept rt_net_shutdown rt_net_unlisten rt_net_addr
 		rt_net_recvfrom rt_net_sendto rt_net_strerror rt_net_alive rt_net_interrupt
 		rt_tls_pem_check rt_tls_cert_retain rt_tls_cert_release rt_tls_cert_parse rt_tls_ctx_new rt_tls_ctx_retain
-		rt_tls_ctx_release rt_tls_new rt_tls_free rt_tls_handshake rt_tls_read rt_tls_write rt_tls_close_write
+		rt_tls_ctx_release rt_tls_new rt_tls_free rt_tls_handshake rt_tls_read rt_tls_write rt_tls_push rt_tls_close_write
 		rt_tls_spoil rt_tls_alive rt_tls_text rt_tls_version rt_aead_gcm rt_cleanse rt_ct_equal rt_crc32
 		rt_strerror rt_http_date rt_log_level rt_zone rt_sleep_ns rt_fmt_float rt_parse_float rt_cancelled rt_scope_cancel
 		rt_yield rt_num_cpus rt_task_wait rt_task_release rt_chan_new rt_chan_ticker_stop

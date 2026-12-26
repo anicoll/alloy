@@ -301,6 +301,7 @@ func (s mut __Body) __skip() bool {
 
 // __Wire is a response body still on its connection.
 type __Wire struct {
+	h2    Option[__H2Request] // in place of conn and what goes with it
 	conn  Option[__Stream]
 	in    __Input
 	frame __Framing
@@ -326,6 +327,11 @@ func (w mut __Wire) Read(buf mut []byte) Result[int] {
 	if w.frame.done {
 		return Ok(0)
 	}
+	if Some(q) := w.h2 {
+		n := q.__read(buf, w.per)
+		w.__h2_over(n)
+		return n
+	}
 	got := match w.conn {
 		Some(c) => w.frame.__read(w.in, c, buf, 1 << 62, w.per)
 		None => Err(errorf("http: the body can't be read after an error"))
@@ -339,8 +345,29 @@ func (w mut __Wire) Read(buf mut []byte) Result[int] {
 	return got
 }
 
+// __h2_over ends the request once a Read has found its end or failed.
+func (w mut __Wire) __h2_over(got Result[int]) {
+	match got {
+		Ok(n) => {
+			if n == 0 {
+				w.frame.done = true
+				_ = w.h2.take()
+			}
+		}
+		Err(_) => _ = w.h2.take()
+	}
+}
+
 // __empty reports a body without any bytes.
 func (w mut __Wire) __empty() Result[bool] {
+	if Some(q) := w.h2 {
+		none := q.__empty(w.per)?
+		if none {
+			w.frame.done = true
+			_ = w.h2.take()
+		}
+		return Ok(none)
+	}
 	if w.frame.chunked && w.frame.left == 0 && !w.frame.done {
 		if Some(c) := w.conn {
 			w.frame.__next(w.in, c, 1 << 62, w.per)?

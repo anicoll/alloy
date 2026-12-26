@@ -79,13 +79,19 @@ type __H2Stream struct {
 	done    bool         // END_STREAM is queued
 	reset   bool         // by either side: nothing more goes or comes
 	quit    bool         // the client reset it, so may send nothing more
-	head    bool         // the response's HEADERS are queued
+	begun   bool         // the response's HEADERS are queued
 	collect bool         // a Handle route is reading the body
 	kept    int          // of held, its part
 	deaf    bool         // the handler has returned: what comes is thrown away
 	owner   rawptr[byte] // of the handler's task, to cancel
 	rd      chan bool    // something to read, or never will be
 	wr      chan bool    // room to write, or never will be
+	status  int          // the rest is a client's: the response's, 0 before it
+	head    string       // and its header lines
+	proceed bool         // "100 Continue" has come
+	refused bool         // not processed: the request may be sent again
+	why     string       // the stream failed
+	waiting bool         // its task waits on rd for another to read
 }
 
 type __Mux struct {

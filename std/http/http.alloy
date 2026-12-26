@@ -270,6 +270,14 @@ func __new_input() __Input {
 
 // fill reads more; false on end of stream or an error.
 func (in mut __Input) fill(c __Stream) Result[bool] {
+	in.__room()
+	n := c.Read(in.buf[in.end:])?
+	in.end += n
+	return Ok(n > 0)
+}
+
+// __room makes room after end for more.
+func (in mut __Input) __room() {
 	if in.pos == in.end {
 		in.pos = 0
 		in.end = 0
@@ -286,9 +294,6 @@ func (in mut __Input) fill(c __Stream) Result[bool] {
 			list_set(in.buf, list_ptr(in.buf), size, list_cap(in.buf))
 		}
 	}
-	n := c.Read(in.buf[in.end:])?
-	in.end += n
-	return Ok(n > 0)
 }
 
 // head_end finds the blank line that ends a head: the length up to and

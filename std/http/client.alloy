@@ -161,6 +161,7 @@ func __parse_url(url string) Result[__URL] {
 type __Pool struct {
 	gen  int
 	idle map[string][]__Stream
+	h2   map[string]__Host
 }
 
 // Client keeps connections for reuse. Share one between tasks.
@@ -170,6 +171,14 @@ type Client struct {
 	MaxBodyBytes   int // of a body that is read at once; Open and Upload have no limit
 	MaxIdlePerHost int
 	TLS            tls.Config // for https; a change also ends idle connections
+	// HTTP2 asks https servers to speak HTTP/2. Requests to one that agrees
+	// share a connection, up to the server's limit of streams and at most 100;
+	// past that another is made. Do, Open and Upload behave as over HTTP/1.1,
+	// and a request the server says it did not process is sent again. Response
+	// header lists are limited to 64 KB. A connection has no task of its own:
+	// one of the requests that wait on it reads for all, so while none runs
+	// nothing is read, and PINGs are answered by the next one.
+	HTTP2  bool
 	dialer         Mutex[Option[__Dialing]]
 	pool           shared[Mutex[__Pool]]
 }
@@ -177,13 +186,14 @@ type Client struct {
 // __Dialing is a dialer and the Client.TLS it was made from.
 type __Dialing struct {
 	cfg    tls.Config
+	h2     bool
 	dialer tls.Dialer
 }
 
 // NewClient is a Client that trusts the system's certificate authorities, with a 30 second timeout, at most 10 redirects,
 // bodies up to 100 MB and 16 idle connections per host.
 func NewClient() Client {
-	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, TLS: tls.Config{}, dialer: mutex(None), pool: shared(mutex(__Pool{gen: 0, idle: make(map[string][]__Stream)}))}
+	return Client{Timeout: 30 * time.Second, MaxRedirects: 10, MaxBodyBytes: 100 << 20, MaxIdlePerHost: 16, TLS: tls.Config{}, dialer: mutex(None), pool: shared(mutex(__Pool{gen: 0, idle: make(map[string][]__Stream), h2: make(map[string]__Host)})), HTTP2: false}
 }
 
 // __take gives an idle connection, if there is one, and the pool's gen.
@@ -234,9 +244,12 @@ func __keep(pool shared[Mutex[__Pool]], address string, conn own __Stream, gen i
 // CloseIdle drops the connections kept for reuse.
 func (c Client) CloseIdle() {
 	old := make(map[string][]__Stream)
+	shared_old := make(map[string]__Host)
 	c.pool.get().with(func(m mut __Pool) {
 		m.gen++
 		swap(m.idle, old)
+		// HTTP/2 connections with requests on them live on until those end.
+		swap(m.h2, shared_old)
 	})
 	// Dropped here, not under the lock: that can wait for the other end.
 }
@@ -334,6 +347,41 @@ func __response_framing(res Response) Result[__Framed] {
 	return Ok(__Framed{chunked: chunked, length: length, reuse: reuse && !(chunked && length >= 0)})
 }
 
+// __packed: Do is to decompress the body. That of a redirect which is followed
+// is thrown away: whether it is what its header says doesn't matter.
+func (c Client) __packed(res Response, asked bool) bool {
+	return asked && __same(res.head.get("Content-Encoding"), "gzip") && !c.__follows(res.Status, res.head.get("Location"))
+}
+
+// __wire_limit is the limit on a body as sent. MaxBodyBytes is for the body as
+// given out. Compressed, it can be larger: a server that flushes often adds to
+// every piece.
+func (c Client) __wire_limit(packed bool) int {
+	limit := c.MaxBodyBytes
+	if packed && limit < 1 << 60 {
+		limit = 2 * limit + 65536
+	}
+	return limit
+}
+
+func (c Client) __unpack(res mut Response) Result[void] {
+	if len(res.Body) == 0 {
+		return Ok()
+	}
+	match gzip.Decompress(res.Body, c.MaxBodyBytes) {
+		Ok(plain) => res.Body = plain
+		Err(e) => {
+			if strings.Contains(e.message(), "larger than the limit") {
+				return Err(errorf("http: response body too large"))
+			}
+			return Err(errorf("http: gzip response body: %s", e.message()))
+		}
+	}
+	res.head.drop_field("Content-Encoding")
+	res.head.drop_field("Content-Length")
+	return Ok()
+}
+
 // __exchange sends one request and reads its response. got_any says whether
 // the server answered at all, for retrying a stale pooled connection.
 func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method string, asked bool, got_any mut bool) Result[__Exchange] {
@@ -345,15 +393,8 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 	chunked := framed.chunked
 	length := framed.length
 	reuse := framed.reuse
-	// The body of a redirect that is followed is thrown away: whether it is what
-	// its header says doesn't matter.
-	packed := asked && __same(res.head.get("Content-Encoding"), "gzip") && !c.__follows(status, res.head.get("Location"))
-	// MaxBodyBytes is for the body as given out. Compressed, it can be larger:
-	// a server that flushes often adds to every piece.
-	limit := c.MaxBodyBytes
-	if packed && limit < 1 << 60 {
-		limit = 2 * limit + 65536
-	}
+	packed := c.__packed(res, asked)
+	limit := c.__wire_limit(packed)
 	if method == "HEAD" || status == 204 || status == 304 || status == 101 {
 		// no body
 	} else if chunked {
@@ -388,18 +429,8 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 			__put_bytes(res.Body, chunk[:n])
 		}
 	}
-	if packed && len(res.Body) > 0 {
-		match gzip.Decompress(res.Body, c.MaxBodyBytes) {
-			Ok(plain) => res.Body = plain
-			Err(e) => {
-				if strings.Contains(e.message(), "larger than the limit") {
-					return Err(errorf("http: response body too large"))
-				}
-				return Err(errorf("http: gzip response body: %s", e.message()))
-			}
-		}
-		res.head.drop_field("Content-Encoding")
-		res.head.drop_field("Content-Length")
+	if packed {
+		c.__unpack(res)?
 	}
 	return Ok(__Exchange{res: res, reuse: reuse && in.pos == in.end})
 }
@@ -411,25 +442,44 @@ func __idempotent(method string) bool {
 // __settle makes the dialer for https fit c.TLS. After a change, connections made
 // by the old one are not used again.
 func (c Client) __settle() Result[void] {
-	fits := c.dialer.with(func(d mut Option[__Dialing]) bool {
+	fits := 0 // no dialer yet
+	c.dialer.with(func(d mut Option[__Dialing]) {
 		if Some(x) := d {
-			return x.cfg.Equal(c.TLS)
+			fits = 2
+			if x.h2 == c.HTTP2 && x.cfg.Equal(c.TLS) {
+				fits = 1
+			}
 		}
-		return false
 	})
-	if fits {
+	if fits == 1 {
 		return Ok()
 	}
-	c.CloseIdle()
+	if fits == 2 {
+		c.CloseIdle()
+	}
 	cfg := c.TLS.clone()
 	if len(cfg.NextProtos) == 0 {
 		cfg.NextProtos.append("http/1.1")
 	}
+	if c.HTTP2 && !cfg.NextProtos.contains("h2") {
+		cfg.NextProtos.insert(0, "h2")
+	}
 	made := tls.NewDialer(cfg)?
 	c.dialer.with(func(d mut Option[__Dialing]) {
-		d = Some(__Dialing{cfg: c.TLS.clone(), dialer: made.clone()})
+		d = Some(__Dialing{cfg: c.TLS.clone(), h2: c.HTTP2, dialer: made.clone()})
 	})
 	return Ok()
+}
+
+// __dial_tls makes a new TLS connection.
+func (c Client) __dial_tls(u __URL, left time.Duration) Result[tls.Conn] {
+	dialer := c.dialer.with(func(d mut Option[__Dialing]) Result[tls.Dialer] {
+		if Some(x) := d {
+			return Ok(x.dialer.clone())
+		}
+		return Err(errorf("http: no TLS configuration"))
+	})?
+	return dialer.Dial("tcp", u.address, left)
 }
 
 // __dial makes a new connection. TLS checks the certificate against the host.
@@ -437,28 +487,53 @@ func (c Client) __dial(u __URL, left time.Duration) Result[__Stream] {
 	if u.scheme != "https" {
 		return Ok(__Plain{net.DialTimeout("tcp", u.address, left)?})
 	}
-	dialer := c.dialer.with(func(d mut Option[__Dialing]) Result[tls.Dialer] {
-		if Some(x) := d {
-			return Ok(x.dialer.clone())
-		}
-		return Err(errorf("http: no TLS configuration"))
-	})?
-	return Ok(__Secure{dialer.Dial("tcp", u.address, left)?})
+	return Ok(__Secure{c.__dial_tls(u, left)?})
 }
 
 // __once does one request over a pooled or a new connection.
 func (c Client) __once(u __URL, head []byte, body []byte, method string, asked bool, started time.Time) Result[Response] {
 	retried := false
+	refusals := 0
 	key := u.scheme + "://" + u.address // never a plain connection for https
 	if u.scheme == "https" {
 		c.__settle()?
 	}
+	h2 := c.HTTP2 && u.scheme == "https"
+	block := []byte{}
+	if h2 {
+		block = __h2_request_block(head)
+	}
 	for {
 		reused := false
-		gen, pooled := c.__take(key)
-		conn := match move(pooled) {
-			Some(x) if !retried => { reused = true; x }
-			_ => c.__dial(u, c.__left(started)?)?
+		gen := 0
+		var found Option[__Stream] = None
+		if h2 {
+			got := c.__h2_get(u, key, block, method, len(body) == 0, started, retried)?
+			if Some(q) := got.request.take() {
+				match c.__h2_exchange(q, body, asked, started) {
+					Ok(res) => return Ok(res)
+					Err(e) => {
+						if c.__h2_again(q, got.reused, method, false, e, started, retried, refusals) {
+							continue
+						}
+						return Err(e)
+					}
+				}
+			}
+			gen = got.gen
+			reused = got.reused
+			found = move(got.plain)
+		} else {
+			g, pooled := c.__take(key)
+			gen = g
+			if !retried {
+				reused = pooled.is_some()
+				found = move(pooled)
+			}
+		}
+		conn := match move(found) {
+			Some(x) => x
+			None => c.__dial(u, c.__left(started)?)?
 		}
 		conn.SetTimeout(c.__left(started)?)
 		got_any := false
@@ -731,16 +806,48 @@ func [R io.Reader] __transfer(conn mut __Stream, head []byte, body []byte, sourc
 // __open is __once for a response that is read as it arrives.
 func [R io.Reader] (c Client) __open(u __URL, head []byte, body []byte, source mut R, length int, upload bool, method string, asked bool, expect bool, started time.Time) Result[StreamResponse] {
 	retried := false
+	refusals := 0
 	key := u.scheme + "://" + u.address
 	if u.scheme == "https" {
 		c.__settle()?
 	}
+	h2 := c.HTTP2 && u.scheme == "https"
+	block := []byte{}
+	if h2 {
+		block = __h2_request_block(head)
+	}
 	for {
 		reused := false
-		gen, pooled := c.__take(key)
-		conn := match move(pooled) {
-			Some(x) if !retried => { reused = true; x }
-			_ => c.__dial(u, c.__left(started)?)?
+		gen := 0
+		var found Option[__Stream] = None
+		if h2 {
+			got := c.__h2_get(u, key, block, method, !upload && len(body) == 0, started, retried)?
+			if Some(q) := got.request.take() {
+				used := false
+				match c.__h2_open(move(q), body, source, length, upload, asked, expect, started, used) {
+					Ok(res) => return Ok(res)
+					Err(e) => {
+						if c.__h2_again(q, got.reused, method, used, e, started, retried, refusals) {
+							continue
+						}
+						return Err(e)
+					}
+				}
+			}
+			gen = got.gen
+			reused = got.reused
+			found = move(got.plain)
+		} else {
+			g, pooled := c.__take(key)
+			gen = g
+			if !retried {
+				reused = pooled.is_some()
+				found = move(pooled)
+			}
+		}
+		conn := match move(found) {
+			Some(x) => x
+			None => c.__dial(u, c.__left(started)?)?
 		}
 		per := c.Timeout
 		if upload {
@@ -770,7 +877,7 @@ func [R io.Reader] (c Client) __open(u __URL, head []byte, body []byte, source m
 					answer.drop_field("Content-Length")
 				}
 				reuse := framed.reuse && x.whole && size != -2 && status != 101
-				wire := __Wire{conn: Some(conn), in: move(x.in), frame: __framing(size), per: per, reuse: reuse, pool: c.pool.clone(), key: key.clone(), gen: gen, most: c.MaxIdlePerHost}
+				wire := __Wire{h2: None, conn: Some(conn), in: move(x.in), frame: __framing(size), per: per, reuse: reuse, pool: c.pool.clone(), key: key.clone(), gen: gen, most: c.MaxIdlePerHost}
 				if size == 0 {
 					wire.__release()
 				}
@@ -851,6 +958,11 @@ func [R io.Reader] (c Client) __stream(r ClientRequest, source mut R, length int
 			wait = min(wait, c.__left(started)?)
 		}
 		if Some(x) := res.wire {
+			// An HTTP/2 body that is left costs no connection.
+			if x.h2.is_some() {
+				url = __next_url(u, location)
+				continue
+			}
 			x.per = time.Duration(0) // one limit for all the reads
 			if Some(conn) := x.conn {
 				conn.SetReadTimeout(wait)
