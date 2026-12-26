@@ -189,8 +189,10 @@ func Get(dir, arg string, log io.Writer) error {
 		return err
 	}
 	defer g.close()
-	m := p.inCache(path, query)
-	fetched := m == nil
+	var m *found
+	if ValidVersion(query) && matches(path, query) && present(moduleDir(p.Cache, path, query)) {
+		m = &found{path: path, version: query} // no version ever changes
+	}
 	var first error
 	// The path may be of a package: the module is then a beginning of it.
 	for c := path; m == nil && strings.Contains(c, "/"); c = c[:strings.LastIndexByte(c, '/')] {
@@ -205,13 +207,20 @@ func Get(dir, arg string, log io.Writer) error {
 		}
 	}
 	if m == nil {
+		// Only now by the path of a package: a repository could have said that
+		// there is a module of its own at it.
+		if m = p.packageInCache(path, query); m != nil {
+			fmt.Fprintf(log, "alloyc: %s can't be fetched; using the downloaded copy of %s %s\n", path, m.path, m.version)
+		}
+	}
+	if m == nil {
 		err := fmt.Errorf("%s: %w", arg, first)
 		if v := cachedVersions(p.Cache, path); len(v) > 0 {
 			err = fmt.Errorf("%w\nThis machine has %s of it: name the version to use that, as in %s@%s", err, strings.Join(v, ", "), path, v[len(v)-1])
 		}
 		return err
 	}
-	if fetched {
+	if m.files != nil {
 		if err := p.store(m, sums); err != nil {
 			return err
 		}
@@ -233,10 +242,9 @@ func Get(dir, arg string, log io.Writer) error {
 	return nil
 }
 
-// inCache finds the module of a path in the cache, if it is there in the very
-// version asked for. A version never changes, so its repository isn't needed.
-// download checks the copy.
-func (p *Project) inCache(path, version string) *found {
+// packageInCache finds the module of a package in the cache, if it is there in
+// the version asked for.
+func (p *Project) packageInCache(path, version string) *found {
 	if !ValidVersion(version) {
 		return nil
 	}
@@ -244,7 +252,6 @@ func (p *Project) inCache(path, version string) *found {
 		if CheckPath(c) != nil || !matches(c, version) {
 			continue
 		}
-		// A directory of the copy is no other module's: those are left out of it.
 		if dir := moduleDir(p.Cache, c, version); present(dir) && present(filepath.Join(dir, filepath.FromSlash(path[len(c):]))) {
 			return &found{path: c, version: version}
 		}
@@ -258,7 +265,8 @@ func cachedVersions(cache, path string) []string {
 	entries, _ := os.ReadDir(dir)
 	var out []string
 	for _, e := range entries {
-		if v, ok := strings.CutPrefix(e.Name(), prefix); ok && e.IsDir() && ValidVersion(v) {
+		v, ok := strings.CutPrefix(e.Name(), prefix)
+		if v = capitals(v); ok && e.IsDir() && ValidVersion(v) {
 			out = append(out, v)
 		}
 	}

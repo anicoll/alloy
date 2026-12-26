@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 // The module cache holds each module version in <path>@<version>, read-only,
@@ -40,6 +41,23 @@ func moduleDir(cache, path, version string) string {
 		b.WriteRune(r)
 	}
 	return filepath.Join(cache, filepath.FromSlash(b.String()))
+}
+
+// capitals undoes that: "!b" is "B".
+func capitals(name string) string {
+	var b strings.Builder
+	upper := false
+	for _, r := range name {
+		if r == '!' {
+			upper = true
+			continue
+		}
+		if upper {
+			r, upper = unicode.ToUpper(r), false
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 func present(dir string) bool {

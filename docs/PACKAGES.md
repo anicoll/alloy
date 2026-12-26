@@ -113,11 +113,13 @@ import path.
 
 Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the user's cache
 directory, read-only. All projects share it: a version is there once, however
-many of them use it, and it is only fetched if it isn't there. So a version
+many of them use it. So a version
 that one project has fetched can be used by the others when its repository can't
 be reached or was deleted, with `alloyc get PATH@v1.2.3` as with
 `alloyc mod download`. Name the version in full: which one is the latest, and
-what a branch stands for, only the repository can tell.
+what a branch stands for, only the repository can tell. PATH should be that of
+the module: for a package in it the repository is asked first, as there may be a
+module of its own at that path.
 
 A machine whose cache doesn't have the version can't build without the
 repository. Keep a copy of the cache directory if you depend on one that may go

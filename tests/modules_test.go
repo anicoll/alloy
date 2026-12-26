@@ -741,6 +741,15 @@ func TestModulesShared(t *testing.T) {
 		r.run(dir, 0, args("mod init example.com/ann/app"))
 	}
 	r.run(one, 0, args("get "+path+"@v1.0.0"))
+
+	// What is in the cache doesn't change which module a path is of.
+	mono := map[string]string{"alloy.mod": "module example.com/x/mono\n", "sub/s.alloy": "package sub\n"}
+	f.commit("example.com/x/mono", mono, "v1.0.0", "v1.1.0-RC1")
+	f.commit("example.com/x/mono", map[string]string{"sub/alloy.mod": "module example.com/x/mono/sub\n"}, "sub/v1.0.0")
+	r.run(three, 0, args("get example.com/x/mono@v1.0.0"))
+	r.run(three, 0, args("get example.com/x/mono@v1.1.0-RC1"))
+	r.run(three, 0, args("get example.com/x/mono/sub@v1.0.0"), "require example.com/x/mono/sub v1.0.0")
+
 	if err := os.RemoveAll(f.root); err != nil {
 		t.Fatal(err)
 	}
@@ -757,10 +766,11 @@ func TestModulesShared(t *testing.T) {
 	r.run(three, 0, args("mod download"))
 	// By the path of a package.
 	writeTree(t, three, map[string]string{"alloy.mod": "module example.com/ann/app\n"})
-	r.run(three, 0, args("get "+path+"/csv@v1.0.0"), "alloyc: require "+path+" v1.0.0")
+	r.run(three, 0, args("get "+path+"/csv@v1.0.0"), "using the downloaded copy of "+path+" v1.0.0", "alloyc: require "+path+" v1.0.0")
 
 	// The latest version can't be known, nor one that was never fetched.
 	r.run(three, 1, args("get "+path), "This machine has v1.0.0 of it", path+"@v1.0.0")
+	r.run(three, 1, args("get example.com/x/mono"), "This machine has v1.0.0, v1.1.0-RC1 of it")
 	r.run(three, 1, args("get "+path+"@v1.0.1"), path+"@v1.0.1: ")
 	r.run(three, 1, args("get "+path+"/none@v1.0.0"))
 
