@@ -22,9 +22,9 @@ import (
 // leave the connection as it was: a read loses nothing, and a write takes only
 // what it keeps (__push).
 
-const __clientWindow = 262144  // what a response may send unread
-const __clientHeaders = 65536  // of a response's header list
-const __refusals = 16          // times a refused request is sent again
+const __clientWindow = 262144 // what a response may send unread
+const __clientHeaders = 65536 // of a response's header list
+const __refusals = 16         // times a refused request is sent again
 
 // What a request waits for.
 const (
@@ -43,19 +43,19 @@ type __H2Conn struct {
 }
 
 type __H2State struct {
-	mux      __Mux
-	in       __Input // the reader's
-	out      []byte  // the writer's: what it has gathered
-	sent     int     // of out
-	undrained bool   // the TLS connection may hold some of it
-	reading  bool
-	writing  bool
-	kicked   bool // the reader is to look up from its read
-	greeted  bool // the server's SETTINGS have come
-	closing  bool // no new streams
-	limit    int  // of streams at once
-	heard    int  // when the server was last heard from
-	why      string // the connection is no use
+	mux       __Mux
+	in        __Input // the reader's
+	out       []byte  // the writer's: what it has gathered
+	sent      int     // of out
+	undrained bool    // the TLS connection may hold some of it
+	reading   bool
+	writing   bool
+	kicked    bool   // the reader is to look up from its read
+	greeted   bool   // the server's SETTINGS have come
+	closing   bool   // no new streams
+	limit     int    // of streams at once
+	heard     int    // when the server was last heard from
+	why       string // the connection is no use
 }
 
 // __Host is what a Client knows about an https host it asks for HTTP/2.

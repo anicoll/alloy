@@ -179,8 +179,8 @@ type Client struct {
 	// one of the requests that wait on it reads for all, so while none runs
 	// nothing is read, and PINGs are answered by the next one.
 	HTTP2  bool
-	dialer         Mutex[Option[__Dialing]]
-	pool           shared[Mutex[__Pool]]
+	dialer Mutex[Option[__Dialing]]
+	pool   shared[Mutex[__Pool]]
 }
 
 // __Dialing is a dialer and the Client.TLS it was made from.
