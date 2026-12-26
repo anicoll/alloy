@@ -617,6 +617,76 @@ func main() {
 true
 ```
 
+`Request.Body`, `Response.Body` and `ClientRequest.Body` hold a whole body in
+memory. For a large one, read and write it as it goes. A `HandleStream` route
+gets the request body as an `io.Reader`, `Client.Upload` sends a request body
+from one, and the `StreamResponse` that it and `Client.Open` give is one:
+
+```go
+package main
+
+import (
+	"fmt"
+	"http"
+	"io"
+	"net"
+	"os"
+)
+
+func main() Result[void] {
+	srv := http.NewServer()
+	srv.HandleStream("PUT /files/{name}", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		body.SetLimit(4 << 30) // MaxBodyBytes, 10 MB, unless changed
+		f := os.Create("upload.tmp")?
+		defer f.Close()
+		n := io.Copy(f, body)? // an Err if the body is cut short
+		fmt.Fprintf(&w, "stored %d bytes", n)
+		return Ok()
+	})
+	srv.HandleStream("GET /files/{name}", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		f := os.Open("upload.tmp")?
+		defer f.Close()
+		io.Copy(w, f)?
+		return Ok()
+	})
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	url := "http://" + l.Addr() + "/files/notes"
+	stop := make(chan bool, 1)
+	os.WriteFile("notes.txt", []byte("piece by piece\n"))?
+	scope {
+		t := go srv.ServeUntil(l, stop)
+		c := http.NewClient()
+
+		source := os.Open("notes.txt")?
+		// The length, or -1 to send it in chunks.
+		up := c.Upload(http.NewRequest("PUT", url), source, -1)?
+		fmt.Println(string(io.ReadAll(up)?))
+
+		down := c.Open(http.NewRequest("GET", url))?
+		out := os.Create("copy.txt")?
+		fmt.Println(down.Status, io.Copy(out, down)?)
+
+		stop <- true
+		t.wait()?
+	}
+	os.Remove("upload.tmp")?
+	os.Remove("notes.txt")?
+	os.Remove("copy.txt")?
+	return Ok()
+}
+```
+
+```text
+stored 15 bytes
+200 15
+```
+
+On such a route `ReadTimeout` and `WriteTimeout` limit each read and write,
+where other routes have them for the whole request and response, and
+`Client.Timeout` likewise limits each `Read` of a `StreamResponse`. The server's
+reader is good until the handler returns. What keeps its reader, as
+`gzip.NewReader` does, takes `body.Share()`.
+
 A `tls.Conn` that ends without the peer's goodbye gives `Err`, not a quiet end:
 somebody may have cut it.
 

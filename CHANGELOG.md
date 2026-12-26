@@ -9,6 +9,11 @@ promises.
 
 ### Added
 
+- `http` bodies can be read and written piece by piece. On the server,
+  `Server.HandleStream` gives a handler the request body as an `io.Reader`, and
+  the timeouts of such a route are for each read and write. On the client,
+  `Client.Open` returns once the header has arrived and `Client.Upload` sends a
+  body from any `io.Reader`; both give a `StreamResponse` to read from.
 - Packages from other git repositories, each at a fixed version: `alloy.mod`
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an

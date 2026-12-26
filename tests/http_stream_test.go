@@ -441,6 +441,9 @@ func TestHTTPStreamServer(t *testing.T) {
 		w := dialWire(t, addr)
 		w.send(sized("/keep", "secret"))
 		w.expect(200, "kept")
+		// Also once its connection is gone.
+		w.c.Close()
+		w = dialWire(t, addr)
 		w.send("GET /late HTTP/1.1\r\nHost: x\r\n\r\n")
 		w.expect(200, "http: request body read after the handler returned")
 		w.send(sized("/keep", "secret"))

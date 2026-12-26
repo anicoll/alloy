@@ -59,6 +59,38 @@ StatusText is the reason phrase of a status code.
 
 ## Types
 
+### BodyReader
+
+```
+type BodyReader struct { /* unexported fields */ }
+```
+
+BodyReader is the body of a request to a HandleStream route, an io.Reader.
+It is good until the handler returns: from then on every Read is an Err.
+
+```
+func (b mut BodyReader) Read(buf mut []byte) Result[int]
+```
+
+Read gives the next bytes of the body, up to len(buf), and 0 at its end. It
+waits at most Server.ReadTimeout for them. A body that is cut short, badly
+chunked or over the limit is an Err, and so is every Read after that one. The
+first Read sends "100 Continue" to a client that waits for it.
+
+```
+func (b mut BodyReader) SetLimit(n int)
+```
+
+SetLimit sets how many bytes the whole body may have, in place of
+Server.MaxBodyBytes.
+
+```
+func (b BodyReader) Share() BodyReader
+```
+
+Share is another handle to the same body, for what keeps its reader, such as
+gzip.NewReader(body.Share()). It too is good until the handler returns.
+
 ### Client
 
 ```
@@ -96,11 +128,35 @@ Get fetches a URL. It blocks until the body is read, and returns Err if the
 exchange fails; a status such as 404 is not an error.
 
 ```
+func (c Client) Open(r ClientRequest) Result[StreamResponse]
+```
+
+Open sends a request like Do, but returns once the response's header has
+arrived: the body is read from the result, piece by piece. Redirects are
+followed. Client.Timeout covers everything up to the header, and then each
+Read. MaxBodyBytes doesn't apply.
+
+```
 func (c Client) Post(url string, content_type string, body []byte) Result[Response]
 ```
 
 Post sends body to a URL with the given Content-Type. It blocks, and returns
 Err as Get does.
+
+```
+func [R io.Reader] (c Client) Upload(r ClientRequest, body mut R, length int) Result[StreamResponse]
+```
+
+Upload is Open with the request body read from body as it is sent: length
+bytes of it, sent with a Content-Length, or with length -1 all of it, in
+chunks. r.Body must be empty. Client.Timeout limits each read and write, not
+the whole exchange.
+
+Such a body can't be sent twice, so a redirect that would need it again (307,
+308, or 301 and 302 other than for POST) is an Err, and once some of it has
+been sent the request isn't retried on a new connection. A server that
+refuses an upload may close the connection before its answer is read, which
+is then an Err; SetHeader("Expect", "100-continue") asks first.
 
 ### ClientRequest
 
@@ -274,6 +330,20 @@ again: docs/CONCURRENCY.md, "Panics in handlers", has the whole list. Return Err
 for errors that you expect.
 
 ```
+func (s mut Server) HandleStream(pattern string, handler own func(Request, mut BodyReader, mut ResponseWriter) Result[void])
+```
+
+HandleStream is Handle for a route whose handler reads the request body
+itself, from body, as it arrives: Request.Body is empty. MaxBodyBytes still
+limits the body unless the handler calls body.SetLimit. Going over it, like a
+body that is cut short or badly chunked, is an Err from Read; a handler that
+returns that Err answers 413, 400 or 408. What a handler leaves unread is
+read and thrown away if it is at most 256 KB, else the connection is closed.
+
+On such a route ReadTimeout and WriteTimeout limit each read and each write,
+not the whole request and response, so that long transfers aren't cut off.
+
+```
 func (s Server) ListenAndServe(address string) Result[void]
 ```
 
@@ -314,3 +384,34 @@ ServeUntil accepts connections until a value is sent on stop, which may come
 from signal.Notify, or it is closed. Then requests in progress get
 ShutdownTimeout to finish and idle connections are closed. Each connection is
 a task.
+
+### StreamResponse
+
+```
+type StreamResponse struct {
+	Status int
+	Proto string
+	URL string
+	// unexported fields
+}
+```
+
+StreamResponse is a response whose body is read as it arrives, an io.Reader.
+Make one with Client.Open or Client.Upload. Once the body has been read to
+its end the connection is kept for reuse; dropped before that, it is closed.
+
+```
+func (r StreamResponse) Header(name string) &string
+```
+
+Header gives the first value of a header, "" if it isn't there.
+
+```
+func (r mut StreamResponse) Read(buf mut []byte) Result[int]
+```
+
+Read gives the next bytes of the body, up to len(buf), and 0 at its end. It
+waits at most Client.Timeout for them. A body that is cut short or damaged is
+an Err, and so is every Read after that one. Nothing limits the total, which
+for a gzipped body can be far larger than what was sent: count it, if the
+server isn't trusted.
