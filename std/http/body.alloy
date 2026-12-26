@@ -183,6 +183,7 @@ type __Body struct {
 // __Flags is what can be looked at while a Read holds the lock.
 type __Flags struct {
 	gate Atomic // see __ask
+	done Atomic // all of the body has been read
 	stop Atomic // the handler has returned
 	busy Atomic // a Read is in progress
 }
@@ -215,6 +216,9 @@ func (s mut __Body) __read(buf mut []byte) Result[int] {
 	// busy before stop, as the server stores stop before it loads busy.
 	s.flags.busy.store(1)
 	got := s.__next(buf)
+	if s.frame.done {
+		s.flags.done.store(1)
+	}
 	s.flags.busy.store(0)
 	return got
 }
@@ -269,31 +273,27 @@ func (s mut __Body) __ask() Result[void] {
 // The most of an unread body that is read so that the connection can be kept.
 const __drainMax = 262144
 
-// __keepable: all of the body has been read, or the rest is worth trying.
-func (s __Body) __keepable() bool {
-	// A client that wasn't asked for its body may send it or not.
-	return s.frame.done || (len(s.failed) == 0 && s.flags.gate.load() == 2 && (s.frame.chunked || s.frame.left <= __drainMax))
-}
-
-// __drain reads what the handler left of a __keepable body, so that the
-// connection can carry another request. It has 2 seconds at most for all of it.
-func (s mut __Body) __drain() bool {
+// __skip reads what the handler left of the body, as far as it has arrived: the
+// answer doesn't wait for more. True if that was all of it, so that the
+// connection can carry another request.
+func (s mut __Body) __skip() bool {
 	if s.frame.done {
 		return true
 	}
-	wait := 2 * time.Second
-	if int(s.per) > 0 {
-		wait = min(wait, s.per)
+	// A client that wasn't asked for its body may send it or not.
+	if len(s.failed) > 0 || s.flags.gate.load() != 2 || (!s.frame.chunked && s.frame.left > __drainMax) {
+		return false
 	}
-	ptr_mut(s.conn).SetReadTimeout(wait)
-	started := time.Now()
+	// Passed by the time there is nothing to take.
+	ptr_mut(s.conn).SetReadTimeout(time.Duration(1))
 	junk := make([]byte, 16384)
 	limit := s.frame.got + __drainMax
 	for !s.frame.done {
-		if time.Since(started) > wait || s.frame.__read(ptr_mut(s.in), ptr_mut(s.conn), junk, limit, time.Duration(0)).is_err() {
+		if s.frame.__read(ptr_mut(s.in), ptr_mut(s.conn), junk, limit, time.Duration(0)).is_err() {
 			return false
 		}
 	}
+	s.flags.done.store(1)
 	return true
 }
 

@@ -179,6 +179,12 @@ func main() Result[void] {
 		if r.Query == "panic" {
 			panic("held")
 		}
+		if r.Query == "big" {
+			for i := 0; i < 20000; i++ {
+				w.WriteString("0123456789")
+			}
+			return Ok()
+		}
 		w.WriteString("returned")
 		return Ok()
 	})
@@ -201,6 +207,10 @@ func main() Result[void] {
 			w.WriteString("refused")
 		}
 		return Ok()
+	})
+	s.HandleStream("POST /early", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("early")
+		return w.Flush()
 	})
 	s.HandleStream("POST /halfway", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
 		w.WriteString("begin")
@@ -394,9 +404,9 @@ func TestHTTPStreamServer(t *testing.T) {
 		for _, request := range []string{sized("/some/3", big), chunked("/some/3", big), chunked("/some/0", big[:100000], big[:200000])} {
 			w := dialWire(t, addr)
 			go io.WriteString(w.c, request+whole)
-			// The size of a chunked body isn't known when the head goes.
+			// The client is told: it must not send another request.
 			s, _, closes := w.answer("POST")
-			if s != 200 || !closes && !strings.Contains(request, "chunked") {
+			if s != 200 || !closes {
 				t.Fatal(s, closes)
 			}
 			if b, err := w.r.ReadByte(); err == nil {
@@ -578,8 +588,8 @@ func TestHTTPStreamAnswerFirst(t *testing.T) {
 			w := dialWire(t, addr)
 			started := time.Now()
 			w.send(request)
-			if s, _, _ := w.answer("POST"); s != 200 {
-				t.Fatal(s)
+			if s, _, closes := w.answer("POST"); s != 200 || !closes {
+				t.Fatal(s, closes)
 			}
 			soon(w, started)
 			w.closed()
@@ -610,6 +620,25 @@ func TestHTTPStreamAnswerFirst(t *testing.T) {
 				t.Fatal(path, s, b)
 			}
 		}
+		w = dialWire(t, addr)
+		w.send(sized("/early", strings.Repeat("x", 1<<20)))
+		if s, b, closes := w.answer("POST"); s != 200 || b != "early" || !closes {
+			t.Fatal(s, b, closes)
+		}
+		// Sending on after the handler has returned, while its reader was
+		// held, must not reset the connection and lose the answer.
+		held := dialWire(t, addr)
+		held.send(post("/held?big", "Content-Length: 50\r\n", ""))
+		time.Sleep(100 * time.Millisecond)
+		other := dialWire(t, addr)
+		other.send("GET /pull HTTP/1.1\r\nHost: x\r\n\r\n")
+		time.Sleep(350 * time.Millisecond)
+		held.send("more")
+		time.Sleep(100 * time.Millisecond)
+		if s, b, _ := held.answer("POST"); s != 200 || len(b) != 200000 {
+			t.Fatal(s, len(b))
+		}
+		other.answer("GET")
 		// A response that fails must not read as whole on HTTP/1.0.
 		for _, request := range []string{
 			"POST /halfway HTTP/1.0\r\nContent-Length: 0\r\n\r\n",

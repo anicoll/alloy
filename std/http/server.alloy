@@ -78,10 +78,10 @@ type ResponseWriter struct {
 	head   bool // answering HEAD: no body
 	http10 bool
 	close  bool
-	// For a HandleStream route: the limit on each write, and the gate that the
-	// request body's "100 Continue" goes through.
-	per  time.Duration
-	gate Option[shared[__Flags]]
+	// For a HandleStream route: the limit on each write, and what the request
+	// body says about itself.
+	per   time.Duration
+	flags Option[shared[__Flags]]
 	// 0 without Server.Compress, 1 if the client doesn't take gzip, 2 if it does.
 	encoding int
 	// The compressor of a response that is sent in chunks, from the server's
@@ -113,7 +113,7 @@ func (w mut ResponseWriter) __reset() {
 	w.encoding = 0
 	w.flushed = None
 	w.per = time.Duration(0)
-	w.gate = None
+	w.flags = None
 }
 
 // __arm gives the next write its own time limit, where there is one per write.
@@ -124,23 +124,24 @@ func (w mut ResponseWriter) __arm() {
 }
 
 // __claim is for before the response's first byte: no "100 Continue" goes out
-// after it, or in the middle of it. A client that was answered without being
-// asked for its body may send it or not, so its connection ends.
+// after it, or in the middle of it. The connection is kept only if the whole
+// request body has been read by now: what the handler will do with the rest
+// isn't known, and a client that is told to keep a connection must be able to.
 func (w mut ResponseWriter) __claim() {
-	if Some(f) := w.gate {
-		if __shut_gate(f) {
+	if Some(f) := w.flags {
+		__shut_gate(f)
+		if f.done.load() == 0 {
 			w.close = true
 		}
 	}
 }
 
 // __shut_gate waits out a "100 Continue" that is being written and lets none
-// follow. True if the client was never asked.
-func __shut_gate(f shared[__Flags]) bool {
+// follow.
+func __shut_gate(f shared[__Flags]) {
 	for !f.gate.cas(0, 3) && f.gate.load() == 1 {
 		time.Sleep(time.Millisecond)
 	}
-	return f.gate.load() == 3
 }
 
 // __takePacker readies a compressor: one that another response has given back,
@@ -597,7 +598,9 @@ func (s mut Server) Handle(pattern string, handler own func(Request, mut Respons
 // limits the body unless the handler calls body.SetLimit. Going over it, like a
 // body that is cut short or badly chunked, is an Err from Read; a handler that
 // returns that Err answers 413, 400 or 408. What a handler leaves unread is
-// read and thrown away if it is at most 256 KB, else the connection is closed.
+// thrown away if it has all arrived and is at most 256 KB; else the response
+// says "Connection: close". So does one that is flushed before the body has
+// been read to its end.
 //
 // A client that waits for "100 Continue" is asked by the first Read, so read
 // before the response is flushed: after that such a Read is an Err.
@@ -873,6 +876,7 @@ func (t __Idle) stop() {
 }
 
 extern func rt_net_shutdown(fd int32, how int32) int32
+extern func rt_net_interrupt(fd int32, on int32)
 
 type __Parsed struct {
 	req    Request
@@ -1041,7 +1045,7 @@ func __refuse(w mut ResponseWriter, status int) {
 func __last(w mut ResponseWriter, status int) {
 	if __last_words(w, status) {
 		_ = w.c.CloseWrite()
-		__linger(w, false)
+		__linger(w)
 	}
 }
 
@@ -1052,20 +1056,15 @@ func __last_words(w mut ResponseWriter, status int) bool {
 	return w.__finish().is_ok()
 }
 
-// __linger reads on for a moment after the sending side has ended. After a
-// shutdown of the reading side, 0 only says that nothing has arrived yet.
-func __linger(w mut ResponseWriter, shut bool) {
+// __linger reads on for a moment after the sending side has ended.
+func __linger(w mut ResponseWriter) {
 	w.c.SetReadTimeout(500 * time.Millisecond)
-	started := time.Now()
 	junk := make([]byte, 4096)
 	for i := 0; i < 256; i++ {
 		match w.c.Read(junk) {
 			Ok(n) => {
 				if n == 0 {
-					if !shut || time.Since(started) > 500 * time.Millisecond {
-						return
-					}
-					time.Sleep(10 * time.Millisecond)
+					return
 				}
 			}
 			Err(_) => return
@@ -1074,15 +1073,19 @@ func __linger(w mut ResponseWriter, shut bool) {
 }
 
 // __recall takes the connection back from the handles of a request's body,
-// whose stop flag is set. busy says that a Read was in progress then: it is
-// woken, and the connection can't be read as before.
+// whose stop flag is set. busy says that a Read may be waiting for the peer: its
+// wait is ended. Nothing is shut down, which would have the connection reset
+// when the peer sends more, and the answer lost.
 func __recall(c __Stream, body shared[Mutex[__Body]], busy bool) {
 	if busy {
-		_ = rt_net_shutdown(c.Fd(), 0)
+		rt_net_interrupt(c.Fd(), 1)
 	}
 	// A Read holds the lock: once it is ours, none has the connection.
 	body.get().with(func(b mut __Body) {
 	})
+	if busy {
+		rt_net_interrupt(c.Fd(), 0)
+	}
 }
 
 // __greet does the handshake of an encrypted connection; false if it failed.
@@ -1265,9 +1268,13 @@ func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in
 	if parsed.expect && parsed.length != 0 && in.pos == in.end {
 		ask = 0
 	}
-	flags := shared(__Flags{gate: atomic(ask), stop: atomic(0), busy: atomic(0)})
+	done := 0
+	if parsed.length == 0 {
+		done = 1
+	}
+	flags := shared(__Flags{gate: atomic(ask), done: atomic(done), stop: atomic(0), busy: atomic(0)})
 	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), flags: flags.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: ""}))
-	w.gate = Some(flags.clone())
+	w.flags = Some(flags.clone())
 	w.per = s.WriteTimeout
 	// Nothing is left of the header's time limit, also where there is none now.
 	w.c.SetReadTimeout(s.ReadTimeout)
@@ -1280,32 +1287,28 @@ func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in
 	// The handler's handles are dead from here. One that another request got
 	// hold of may be in a Read: the connection can't be kept then.
 	flags.stop.store(1)
-	busy := flags.busy.load() != 0
-	keepable := !busy && body.get().with(func(b mut __Body) bool {
-		return b.__keepable()
+	busy := flags.busy.load() != 0 && flags.done.load() == 0
+	read := !busy && body.get().with(func(b mut __Body) bool {
+		return b.__skip()
 	})
-	if !keepable {
+	if !read {
 		w.close = true
 	}
-	// The answer goes out before the rest of the body is waited for.
-	done := w.__finish()
+	sent := w.__finish()
 	w.__release()
-	if done.is_err() {
+	if sent.is_err() {
 		__recall(w.c, body, busy)
 		w.c.Abort(w.http10)
 		return false
 	}
-	read := keepable && body.get().with(func(b mut __Body) bool {
-		return b.__drain()
-	})
 	if read && !w.close {
 		return true
 	}
+	__recall(w.c, body, busy)
 	// Closing on a client that is still sending would lose it the answer.
 	_ = w.c.CloseWrite()
-	__recall(w.c, body, busy)
 	if !read {
-		__linger(w, busy)
+		__linger(w)
 	}
 	return false
 }
@@ -1328,10 +1331,10 @@ func (s Server) __contained(route int, req mut Request, body rawptr[shared[Mutex
 	streamed := route >= 0
 	busy := false
 	if streamed {
-		if Some(f) := w.gate {
+		if Some(f) := w.flags {
 			f.stop.store(1)
 			busy = f.busy.load() != 0
-			_ = __shut_gate(f)
+			__shut_gate(f)
 		}
 	}
 	ptr_store(ptr_of(w), __new_writer(conn, pool, begun))
@@ -1347,9 +1350,9 @@ func (s Server) __contained(route int, req mut Request, body rawptr[shared[Mutex
 	if !streamed {
 		__last(w, 500)
 	} else if __last_words(w, 500) {
-		_ = w.c.CloseWrite()
 		__recall(w.c, ptr_ref(body), busy)
-		__linger(w, busy)
+		_ = w.c.CloseWrite()
+		__linger(w)
 	} else {
 		__recall(w.c, ptr_ref(body), busy)
 	}
