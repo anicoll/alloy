@@ -265,6 +265,7 @@ func (v *versioner) run() *mir.Block {
 		t.Term = copyTerm(b.Term, ren, to)
 	}
 	v.out.Term = &mir.Goto{To: twin[l.head]}
+	twin[l.head].Scalar = v.strides()
 	// When a check that runs every round would fail, the loop is on its way to a
 	// panic. One behind a condition may never run: then the loop as it was is as
 	// likely as the copy.
@@ -280,6 +281,98 @@ func (v *versioner) run() *mir.Block {
 		})
 	}
 	return twin[l.head]
+}
+
+// strides: the loop reads neighbouring float64 fields of elements that lie a
+// variable distance apart, like the roots w[k*step] of a Fourier transform.
+// LLVM would fill a vector for each field from as many elements, one number at a
+// time. Without that it still packs the fields of one element, which are next to
+// each other already, and that is faster. With one field, or with float32, of
+// which twice as many fit, its vectors do pay.
+func (v *versioner) strides() bool {
+	l := v.h.l
+	wide := func(t *types.Type, n int) bool {
+		return t.Kind == types.Struct && n >= 0 && n < len(t.Named.Fields) && t.Named.Fields[n].Type.Kind == types.Float64
+	}
+	read := map[string]map[int]bool{} // by the list, the fields read of its elements
+	note := func(list string, t *types.Type, field int) {
+		if !wide(t, field) {
+			return
+		}
+		if read[list] == nil {
+			read[list] = map[int]bool{}
+		}
+		read[list][field] = true
+	}
+	// after notes what is read of an element of type t by a place that goes on
+	// with rest. No rest: all of it.
+	after := func(list string, t *types.Type, rest []mir.Proj) {
+		if len(rest) > 0 {
+			if rest[0].Kind == mir.ProjField {
+				note(list, t, rest[0].N)
+			}
+		} else if t.Kind == types.Struct {
+			for i := range t.Named.Fields {
+				note(list, t, i)
+			}
+		}
+	}
+	// strided finds the first index that goes by a variable distance.
+	strided := func(p mir.Place) int {
+		return slices.IndexFunc(p.Proj, func(j mir.Proj) bool {
+			if j.Kind != mir.ProjIndex {
+				return false
+			}
+			at, ok := v.form(j.Idx, 0)
+			return ok && at.scale != nil && at.scale.Kind != mir.OpConst
+		})
+	}
+	// An element copied to a local counts for what is read of the local.
+	copied := map[mir.LocalID]mir.Place{}
+	for _, b := range l.blocks {
+		for _, s := range b.Stmts {
+			if a, ok := s.(*mir.Assign); ok && len(a.Dst.Proj) == 0 && v.h.defs[a.Dst.Local] == 1 {
+				if u, ok := a.X.(*mir.Use); ok && u.X.Kind == mir.OpCopy {
+					if n := strided(u.X.Place); n >= 0 && n == len(u.X.Place.Proj)-1 {
+						copied[a.Dst.Local] = u.X.Place
+					}
+				}
+			}
+		}
+	}
+	for _, b := range l.blocks {
+		for _, s := range b.Stmts {
+			if a, ok := s.(*mir.Assign); ok && len(a.Dst.Proj) == 0 {
+				if _, ok := copied[a.Dst.Local]; ok {
+					continue
+				}
+			}
+			flow.Stmt(s, func(p mir.Place, a flow.Acc, _ *mir.Operand) {
+				if a != flow.Read && a != flow.Move {
+					return
+				}
+				rest := p.Proj
+				if from, ok := copied[p.Local]; ok {
+					p = from
+				} else if n := strided(p); n >= 0 {
+					rest = p.Proj[n+1:]
+					p.Proj = p.Proj[:n+1]
+				} else {
+					return
+				}
+				n := len(p.Proj) - 1
+				after(key(mir.Place{Local: p.Local, Proj: p.Proj[:n]}), p.Proj[n].Type, rest)
+			})
+		}
+	}
+	for _, fields := range read {
+		for n := range fields {
+			if fields[n+1] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // leaves: a round can end the loop, by a return, a break or a `?`. LLVM doesn't

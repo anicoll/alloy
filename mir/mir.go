@@ -247,6 +247,9 @@ type Block struct {
 	Loop bool
 	// Slow marks the header of a loop that opt made a faster copy of.
 	Slow bool
+	// Scalar marks the header of a loop that is faster without vectors made of
+	// several rounds.
+	Scalar bool
 }
 
 // ---- helpers ----

@@ -46,6 +46,11 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
   Stack traces still show the function, its line and the line of the call.
 - **No gather instructions** on x86. LLVM vectorises lookups such as `t[idx[i]]` and strides
   with them, and they are slow on many CPUs: such loops took 2 to 5 times as long as without.
+- **Strided structs of `float64` aren't vectorised** (`strides` in `opt/version.go`). In `b :=
+  w[k*step]` with a variable `step`, LLVM fills a vector for each field one number at a time. If a
+  counted loop reads neighbouring `float64` fields that way, its copy without checks asks LLVM not
+  to. It still packs the fields of one element. Six such loops took 7 to 60 % less time. Loops
+  that read one field, or `float32`, are left alone, because there the vectors often pay.
 - **Numbers and headers never alias** (`codegen/alias.go`). Storing into a list
   of numbers, or of structs of numbers, doesn't make the program reload any
   list's address or length. Borrowed parameters are `noalias`.

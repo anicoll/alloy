@@ -367,14 +367,16 @@ func hasExit(head, latch *mir.Block, preds map[*mir.Block][]*mir.Block) bool {
 	return false
 }
 
-func (e *fn) loopMD(slow bool) string {
+func (e *fn) loopMD(slow, scalar bool) string {
 	g := e.g
 	mp := g.cached("mustprogress", `!{!"llvm.loop.mustprogress"}`)
+	if slow || scalar {
+		mp += ", " + g.cached("novector", `!{!"llvm.loop.vectorize.enable", i1 false}`)
+	}
 	if slow {
 		// It runs when the test in front of its copy fails, so mostly on the way
 		// to a panic. Keep it small.
-		mp += ", " + g.cached("novector", `!{!"llvm.loop.vectorize.enable", i1 false}`) +
-			", " + g.cached("nounroll", `!{!"llvm.loop.unroll.disable"}`)
+		mp += ", " + g.cached("nounroll", `!{!"llvm.loop.unroll.disable"}`)
 	}
 	n := fmt.Sprintf("!%d", len(g.meta))
 	g.meta = append(g.meta, fmt.Sprintf("distinct !{%s, %s}", n, mp))
@@ -384,7 +386,7 @@ func (e *fn) loopMD(slow bool) string {
 func (e *fn) terminator(b *mir.Block, latches map[*mir.Block]*mir.Block) {
 	loop := ""
 	if latches[b] != nil {
-		loop = e.loopMD(latches[b].Slow)
+		loop = e.loopMD(latches[b].Slow, latches[b].Scalar)
 	}
 	switch t := b.Term.(type) {
 	case *mir.Goto:
