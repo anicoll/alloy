@@ -172,6 +172,39 @@ func __number(s string) int {
 	return v
 }
 
+// __host_ok reports whether a Host header, or the authority of a URL, is what RFC
+// 3986 allows: a name or an address and perhaps a port, no user name.
+func __host_ok(s string) bool {
+	i := 0
+	if len(s) > 0 && s[0] == '[' {
+		i = 1
+		for i < len(s) && (__unhex(s[i]) >= 0 || s[i] == ':' || s[i] == '.') {
+			i++
+		}
+		if i < 3 || i == len(s) || s[i] != ']' {
+			return false
+		}
+		i++
+	} else {
+		for i < len(s) && s[i] != ':' {
+			c := s[i]
+			if c == '%' {
+				if i + 2 >= len(s) || __unhex(s[i + 1]) < 0 || __unhex(s[i + 2]) < 0 {
+					return false
+				}
+				i += 2
+			} else if c == '^' || c == '`' || c == '|' || c == '#' || !(__tchar(c) || c == '(' || c == ')' || c == ',' || c == ';' || c == '=') {
+				return false
+			}
+			i++
+		}
+	}
+	if i == len(s) {
+		return true
+	}
+	return s[i] == ':' && (i + 1 == len(s) || (__number(__window(s, i + 1, len(s))) >= 0 && __number(__window(s, i + 1, len(s))) < 65536))
+}
+
 // ---- heads ----
 
 // __Head is a request or status line's header block, kept as received, with
@@ -203,6 +236,24 @@ func (h __Head) find(name string, from int) int {
 	return -1
 }
 
+// __skip_clean goes from at over printable ASCII, eight bytes at a time. It may
+// stop early, at any byte.
+func __skip_clean(text string, from int) int {
+	at := from
+	p := str_ptr(text)
+	ones := uint64(0x0101010101010101)
+	for at + 8 <= len(text) {
+		w := __load64(ptr_add(p, at))
+		// The top bit of a byte of w - 0x20 is set where that byte is below 0x20,
+		// and that of w + 1 where it is 0x7f. A carry can only set more of them.
+		if (w | (w - ones * 0x20) | (w + ones)) & (ones * 0x80) != 0 {
+			return at
+		}
+		at += 8
+	}
+	return at
+}
+
 // __parse_fields reads "name: value\r\n" lines from text[at:]. False if any is
 // malformed: a space before the colon, a folded line, a control byte or a bare
 // line feed.
@@ -224,6 +275,7 @@ func __parse_fields(h mut __Head, from int) bool {
 			at++
 		}
 		value := at
+		at = __skip_clean(text, at)
 		for at < n && text[at] != '\r' {
 			c := text[at]
 			if (c < 32 && c != '\t') || c == 127 {
@@ -245,6 +297,13 @@ func __parse_fields(h mut __Head, from int) bool {
 		at += 2
 	}
 	return true
+}
+
+// __add puts a well-formed header line at the end.
+func (h mut __Head) __add(line string) {
+	from := len(h.text)
+	h.text.append(line)
+	_ = __parse_fields(h, from)
 }
 
 // drop_field removes all lines of a name.
@@ -318,6 +377,15 @@ func (in __Input) head_end(seen mut int) int {
 	}
 	seen = have
 	return -1
+}
+
+// skip_blank skips an empty line, if one is next.
+func (in mut __Input) skip_blank() bool {
+	if in.end - in.pos < 2 || in.buf[in.pos] != '\r' || in.buf[in.pos + 1] != '\n' {
+		return false
+	}
+	in.pos += 2
+	return true
 }
 
 // line_end is the length of the next line with its CRLF, -1 if there is none
@@ -397,6 +465,27 @@ func (in mut __Input) line(c __Stream, max int) Result[Option[string]] {
 	}
 }
 
+// __overhead keeps count of what a chunked body spends on framing: excess is what
+// lies above 16 bytes for each chunk and twice its data, so far, and line the
+// length of a chunk's first line. False once that is more than 16 KB: what is
+// sent isn't there for the data then.
+func __overhead(excess mut int, line int, size int) bool {
+	left := excess + line + 2 - 16
+	if size > left {
+		excess = 0
+	} else {
+		excess = max(0, left - 2 * size)
+	}
+	return excess <= 16384
+}
+
+// __trailer_ok reports whether a line is a well-formed trailer field.
+func __trailer_ok(line string) bool {
+	h := __empty_head()
+	h.text = line + "\r\n"
+	return __parse_fields(h, 0)
+}
+
 // __chunk_size reads the line that starts a chunk: -1 if it is malformed, -2
 // if the size is too large to hold.
 func __chunk_size(line string) int {
@@ -430,13 +519,14 @@ func __chunk_size(line string) int {
 // server should answer with: 400 malformed, 413 too large.
 func __read_chunked(in mut __Input, c __Stream, out mut []byte, limit int) Result[int] {
 	trailer := 0
+	excess := 0
 	for {
 		line := match in.line(c, 4096)? {
 			Some(s) => s
 			None => return Ok(400)
 		}
 		size := __chunk_size(line)
-		if size == -1 {
+		if size == -1 || (size >= 0 && !__overhead(excess, len(line), size)) {
 			return Ok(400)
 		}
 		if size < 0 {
@@ -468,7 +558,7 @@ func __read_chunked(in mut __Input, c __Stream, out mut []byte, limit int) Resul
 			return Ok(0)
 		}
 		trailer += len(line)
-		if trailer > 8192 {
+		if trailer > 8192 || !__trailer_ok(line) {
 			return Ok(400)
 		}
 	}
@@ -479,10 +569,12 @@ func StatusText(code int) string {
 	switch code {
 	case 100: return "Continue"
 	case 101: return "Switching Protocols"
+	case 103: return "Early Hints"
 	case 200: return "OK"
 	case 201: return "Created"
 	case 202: return "Accepted"
 	case 204: return "No Content"
+	case 205: return "Reset Content"
 	case 206: return "Partial Content"
 	case 301: return "Moved Permanently"
 	case 302: return "Found"

@@ -93,10 +93,11 @@ type ResponseWriter struct {
 	// For HEAD, set once GET would have started sending: whether that varies.
 	flushed Option[bool]
 	begun   rawptr[int] // set with sent, but where a panic can't lose it
+	held    bool        // out is the head, to go with the first chunk
 }
 
 func __new_writer(c own __Stream, pool own Shared[Mutex[[]*gzip.__Packer]], begun rawptr[int]) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, mux: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, mux: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun, held: false}
 }
 
 func (w mut ResponseWriter) __reset() {
@@ -108,6 +109,7 @@ func (w mut ResponseWriter) __reset() {
 	w.body.clear()
 	w.typed = false
 	w.sent = false
+	w.held = false
 	w.head = false
 	w.http10 = false
 	w.close = false
@@ -207,15 +209,26 @@ func (w mut ResponseWriter) SetHeader(name string, value string) {
 	__put(w.extra, "\r\n")
 }
 
-// WriteHeader sets the status code, 200 if never called.
+// WriteHeader sets the status code, 200 if never called. A code below 200 is that
+// of an interim response, which ends no request: it is refused, and the status is
+// 500.
+// Uses: nothing
 func (w mut ResponseWriter) WriteHeader(code int) {
 	if code >= 100 && code <= 999 && !w.sent {
-		w.status = code
+		w.__set_status(code)
+	}
+}
+
+func (w mut ResponseWriter) __set_status(code int) {
+	w.status = code
+	if code < 200 || code > 999 {
+		fmt.Eprintf("http: status %d refused: it is not that of a final response\n", code)
+		w.status = 500
 	}
 }
 
 func (w ResponseWriter) __bodiless() bool {
-	return w.status == 204 || w.status == 304 || w.status < 200
+	return w.status == 204 || w.status == 205 || w.status == 304
 }
 
 // WriteString adds s to the response body. More than 64 KB is flushed to the
@@ -240,7 +253,14 @@ func (w mut ResponseWriter) Write(data []byte) Result[int] {
 	if !w.head && !w.__bodiless() && len(data) > 65536 && !w.http10 && (w.sent || w.typed || w.encoding == 0) {
 		// Large: send it from where it is, as a chunk of its own.
 		w.Flush()?
-		w.__send_chunk(data)?
+		if w.packer.is_some() {
+			w.__send_packed(data)?
+		} else {
+			w.__send_framed(data, len(data))?
+			if !w.mux {
+				w.__check(w.c.WriteString("\r\n"))?
+			}
+		}
 		return Ok(len(data))
 	}
 	if !w.sent || !w.head {
@@ -253,11 +273,12 @@ func (w mut ResponseWriter) Write(data []byte) Result[int] {
 }
 
 // Error replaces the response with a plain message.
+// Uses: nothing
 func (w mut ResponseWriter) Error(code int, message string) {
 	if w.sent {
 		return
 	}
-	w.status = code
+	w.__set_status(code)
 	w.extra.clear()
 	w.typed = false
 	w.flushed = None
@@ -373,6 +394,9 @@ func (w mut ResponseWriter) __start(length int, vary bool, packed bool) {
 	} else if length == -1 && !w.http10 && !w.mux {
 		__put(w.out, "Transfer-Encoding: chunked\r\n")
 	}
+	if w.status == 205 {
+		__put(w.out, "Content-Length: 0\r\n")
+	}
 	if w.mux {
 		// The connection outlives the response, or ends with a GOAWAY.
 	} else if w.close {
@@ -394,50 +418,67 @@ func (w mut ResponseWriter) __check(r own Result[int]) Result[void] {
 	return Ok()
 }
 
-// __send_chunk sends a part of a response in pieces, compressed if the whole
-// is.
-func (w mut ResponseWriter) __send_chunk(data []byte) Result[void] {
-	if w.packer.is_some() {
-		// In pieces, so that the output never grows large.
-		at := 0
-		for at < len(data) {
-			end := min(at + __piece, len(data))
-			if Some(p) := w.packer {
-				p.__add(data[at:end])
-				p.__flush()
-			}
-			w.__send_packed()?
-			at = end
+// __send_packed compresses a part of a response and sends it, in pieces so that
+// the output never grows large.
+func (w mut ResponseWriter) __send_packed(data []byte) Result[void] {
+	at := 0
+	for at < len(data) {
+		end := min(at + __piece, len(data))
+		if Some(p) := w.packer {
+			p.__add(data[at:end])
+			p.__flush()
 		}
-		return Ok()
+		w.__drain_packed(false)?
+		at = end
 	}
-	return w.__send_raw(data)
+	return Ok()
 }
 
-func (w mut ResponseWriter) __send_packed() Result[void] {
-	w.packed.clear()
-	if Some(p) := w.packer {
-		p.__drain(w.packed)
-	}
+func (w mut ResponseWriter) __drain_packed(last bool) Result[void] {
 	data := replace(w.packed, []byte{})
-	r := w.__send_raw(data)
+	data.clear()
+	if Some(p) := w.packer {
+		p.__drain(data)
+	}
+	r := w.__send_owned(data, last)
 	w.packed = data
 	return r
 }
 
-func (w mut ResponseWriter) __send_raw(data []byte) Result[void] {
-	if len(data) == 0 {
+// __send_owned sends data as a chunk, in one write with the line that ends it
+// and, if it is the last, the end of the body. Those are put after it.
+func (w mut ResponseWriter) __send_owned(data mut []byte, last bool) Result[void] {
+	n := len(data)
+	if !w.http10 && !w.mux {
+		if n > 0 {
+			__put(data, "\r\n")
+		}
+		if last {
+			__put(data, "0\r\n\r\n")
+		}
+	}
+	return w.__send_framed(data, n)
+}
+
+// __send_framed sends data, of which the first n bytes are a chunk, after the
+// chunk's size and the head if that is still to go.
+func (w mut ResponseWriter) __send_framed(data []byte, n int) Result[void] {
+	if len(data) == 0 && !w.held {
 		return Ok()
 	}
 	w.__arm()
-	if w.http10 || w.mux {
+	if w.mux {
 		return w.__check(w.c.Write(data))
 	}
-	w.out.clear()
-	__put_hex(w.out, len(data))
-	__put(w.out, "\r\n")
-	w.__check(w.c.WriteBoth(w.out, data))?
-	return w.__check(w.c.WriteString("\r\n"))
+	if !w.held {
+		w.out.clear()
+	}
+	w.held = false
+	if n > 0 && !w.http10 {
+		__put_hex(w.out, n)
+		__put(w.out, "\r\n")
+	}
+	return w.__check(w.c.Respond(w.out, data, false))
 }
 
 // Flush sends what has been written so far.
@@ -475,10 +516,22 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		w.__start(-1, vary, packed)
 		w.sent = true
 		atomic_store(w.begun, 1)
-		w.__check(w.c.Respond(w.out, []byte{}, false))?
+		if w.mux || len(w.body) == 0 {
+			w.__check(w.c.Respond(w.out, []byte{}, false))?
+		} else {
+			w.held = true
+		}
 	}
+	return w.__send_body(false)
+}
+
+// __send_body sends what is in w.body, and the end of the response if last.
+func (w mut ResponseWriter) __send_body(last bool) Result[void] {
 	body := replace(w.body, []byte{})
-	r := w.__send_chunk(body)
+	r := match w.packer.is_some() {
+		true => w.__send_packed(body)
+		false => w.__send_owned(body, last)
+	}
 	w.body = body
 	w.body.clear()
 	return r
@@ -489,20 +542,25 @@ func (w mut ResponseWriter) __finish() Result[void] {
 		return Err(errorf("write: the connection has failed"))
 	}
 	if w.sent {
-		w.Flush()?
-		if w.packer.is_some() {
+		if w.__bodiless() {
+			w.body.clear()
+			if w.mux {
+				w.__arm()
+				return w.__check(w.c.Respond(w.out[:0], []byte{}, true))
+			}
+			return Ok()
+		}
+		packed := w.packer.is_some()
+		w.__send_body(!packed)?
+		if packed {
 			if Some(z) := w.packer {
 				z.__finish()
 			}
-			w.__send_packed()?
+			w.__drain_packed(true)?
 		}
 		if w.mux {
 			w.__arm()
 			return w.__check(w.c.Respond(w.out[:0], []byte{}, true))
-		}
-		if !w.http10 && !w.__bodiless() {
-			w.__arm()
-			w.__check(w.c.WriteString("0\r\n\r\n"))?
 		}
 		return Ok()
 	}
@@ -539,11 +597,23 @@ type __Route struct {
 
 // Server routes requests to handlers, within the limits in its fields.
 type Server struct {
-	routes            []__Route
-	streams           bool // a route takes its body as a stream
-	MaxHeaderBytes    int
-	MaxBodyBytes      int
-	MaxConns          int           // 0: no limit; over HTTP/2 each has up to 100 requests at once
+	routes         []__Route
+	streams        bool // a route takes its body as a stream
+	MaxHeaderBytes int
+	MaxBodyBytes   int
+	// MaxConns is how many connections there may be at once; 0 is no limit. When
+	// all are taken, a new one gets the place of the HTTP/1.1 connection that has
+	// waited longest for its next request, or for more than a second for its
+	// first. If there is none, because the others have a request or a TLS handshake
+	// in progress or speak HTTP/2, new ones wait. Over HTTP/2 each connection has
+	// up to 100 requests at once.
+	MaxConns int
+	// MaxConnsPerIP is how many of them may come from one address, so that no
+	// client can take them all; 0 is no limit. More are closed at once, without an
+	// answer. An IPv6 address counts by its first 64 bits, which one customer
+	// usually has whole. Leave it off behind a proxy, whose address all requests
+	// then have.
+	MaxConnsPerIP     int
 	ReadHeaderTimeout time.Duration // from the first byte of a request
 	ReadTimeout       time.Duration // for the whole request; see HandleStream
 	WriteTimeout      time.Duration // for the response; see HandleStream
@@ -608,6 +678,7 @@ func NewServer() Server {
 		MaxHeaderBytes:    65536,
 		MaxBodyBytes:      10 << 20,
 		MaxConns:          0,
+		MaxConnsPerIP:     0,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -870,27 +941,28 @@ func __run_answer(arg rawptr[byte]) {
 // ---- connections ----
 
 // __Idle is where connections waiting for a request are listed, so that a
-// shutdown can end their reads. Sharded to keep its locks cheap.
+// shutdown can end their reads. Sharded to keep its locks cheap. Each is listed
+// with the time from which on its place can be given away, 0 for never.
 type __Idle struct {
 	stopping Atomic
 	quit     chan bool // closed by the shutdown, for the HTTP/2 connections
-	shards   []Mutex[map[int]bool]
+	shards   []Mutex[map[int]int]
 }
 
 func __new_idle() __Idle {
-	shards := []Mutex[map[int]bool]{}
+	shards := []Mutex[map[int]int]{}
 	for i := 0; i < 32; i++ {
-		shards.append(mutex(make(map[int]bool)))
+		shards.append(mutex(make(map[int]int)))
 	}
 	return __Idle{stopping: atomic(0), quit: make(chan bool), shards: shards}
 }
 
 // enter lists fd as idle; false once the server is stopping.
-func (t __Idle) enter(fd int) bool {
+func (t __Idle) enter(fd int, from int) bool {
 	ok := false
-	t.shards[fd & 31].with(func(m mut map[int]bool) {
+	t.shards[fd & 31].with(func(m mut map[int]int) {
 		if t.stopping.load() == 0 {
-			m[fd] = true
+			m[fd] = from
 			ok = true
 		}
 	})
@@ -898,9 +970,40 @@ func (t __Idle) enter(fd int) bool {
 }
 
 func (t __Idle) leave(fd int) {
-	t.shards[fd & 31].with(func(m mut map[int]bool) {
+	t.shards[fd & 31].with(func(m mut map[int]int) {
 		_ = m.remove(fd)
 	})
+}
+
+// evict ends the wait of the connection that has waited longest; false if none
+// waits.
+func (t __Idle) evict() bool {
+	fd := -1
+	oldest := rt_net_deadline(0) + 1
+	for i := 0; i < len(t.shards); i++ {
+		t.shards[i].with(func(m mut map[int]int) {
+			for k, from := range m {
+				if from != 0 && from < oldest {
+					fd = k
+					oldest = from
+				}
+			}
+		})
+	}
+	if fd < 0 {
+		return false
+	}
+	found := false
+	t.shards[fd & 31].with(func(m mut map[int]int) {
+		// By now it may have a request, or be another connection.
+		if m.get(fd).or(0) == oldest {
+			m[fd] = 0
+			// Not a shutdown: a request that is arriving now has to be read whole.
+			rt_net_interrupt(int32(fd), 1)
+			found = true
+		}
+	})
+	return found
 }
 
 // stop ends the idle reads. An fd listed here is open: its task has to take the
@@ -910,7 +1013,7 @@ func (t __Idle) stop() {
 		t.quit.close()
 	}
 	for i := 0; i < len(t.shards); i++ {
-		t.shards[i].with(func(m mut map[int]bool) {
+		t.shards[i].with(func(m mut map[int]int) {
 			for fd, _ := range m {
 				_ = rt_net_shutdown(int32(fd), 0)
 			}
@@ -982,28 +1085,45 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 	} else {
 		out.req.Method = m.clone()
 	}
-	// The target: a path, "*" or an absolute http URL.
+	// The target: a path, "*" or an absolute http URL, whose host then counts and
+	// not the Host header's.
 	lo := s1 + 1
+	authority := __window(line, 0, 0)
+	absolute := false
 	if line[lo] != '/' {
 		target := __window(line, lo, s2)
 		skip := 0
-		if strings.HasPrefix(target, "http://") {
+		if len(target) > 7 && __same(__window(target, 0, 7), "http://") {
 			skip = 7
-		} else if strings.HasPrefix(target, "https://") {
+		} else if len(target) > 8 && __same(__window(target, 0, 8), "https://") {
 			skip = 8
 		}
 		if skip > 0 {
-			slash := strings.IndexByte(__window(line, lo + skip, s2), '/')
-			if slash < 0 {
+			lo += skip
+			end := lo
+			for end < s2 && line[end] != '/' && line[end] != '?' {
+				end++
+			}
+			authority = __window(line, lo, end)
+			absolute = true
+			if end == lo || line[lo] == ':' || !__host_ok(authority) {
 				return __bad(400)
 			}
-			lo += skip + slash
+			lo = end
 		} else if !(target == "*" && m == "OPTIONS") {
 			return __bad(400)
 		}
 	}
 	q := strings.IndexByte(__window(line, lo, s2), '?')
-	if q < 0 {
+	if absolute && (lo == s2 || q == 0) {
+		// No path: the root, or for OPTIONS alone the whole server.
+		out.req.Path = "/"
+		if q == 0 {
+			out.req.Query = __window(line, lo + 1, s2).clone()
+		} else if m == "OPTIONS" {
+			out.req.Path = "*"
+		}
+	} else if q < 0 {
 		out.req.Path = __window(line, lo, s2).clone()
 	} else {
 		out.req.Path = __window(line, lo, lo + q).clone()
@@ -1023,6 +1143,7 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 	chunked := false
 	hosts := 0
 	close := http10
+	closes := false
 	for i := 0; i < len(marks); i += 4 {
 		name := __window(text, marks[i], marks[i + 1])
 		value := __window(text, marks[i + 2], marks[i + 3])
@@ -1043,9 +1164,12 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 			chunked = true
 		} else if __same(name, "Host") {
 			hosts++
+			if !__host_ok(value) {
+				return __bad(400)
+			}
 		} else if __same(name, "Connection") {
 			if __has_token(value, "close") {
-				close = true
+				closes = true
 			} else if __has_token(value, "keep-alive") {
 				close = false
 			}
@@ -1064,7 +1188,13 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 	if chunked {
 		out.length = -1
 	}
-	out.close = close
+	out.close = close || closes
+	if absolute {
+		named := []byte{}
+		__put_line(named, "Host", authority)
+		out.req.head.drop_field("Host")
+		out.req.head.__add(string(named))
+	}
 	return out
 }
 
@@ -1133,7 +1263,7 @@ func __recall(c __Stream, body shared[Mutex[__Body]], busy bool) {
 // __greet does the handshake of an encrypted connection; false if it failed.
 func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
 	fd := int(c.Fd())
-	if !idle.enter(fd) {
+	if !idle.enter(fd, 0) {
 		return false
 	}
 	c.SetTimeout(s.ReadHeaderTimeout)
@@ -1170,6 +1300,8 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 	}
 	in := __new_input()
 	served := 0
+	fresh := true    // no request yet
+	skipped := false // an empty line before the next request
 	for {
 		// A client that always has the next request ready must not keep the
 		// worker to itself: scheduling is cooperative.
@@ -1179,12 +1311,23 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 		}
 		if in.pos == in.end {
 			// Between requests: a shutdown may end this wait.
-			if !idle.enter(fd) {
+			from := 0
+			if s.MaxConns > 0 {
+				from = max(rt_net_deadline(0), 1) // the clock, never 0
+				if fresh {
+					// Its first request may be on the way.
+					from += int(time.Second)
+				}
+			}
+			if !idle.enter(fd, from) {
 				return
 			}
 			w.c.SetReadTimeout(s.IdleTimeout)
 			got := in.fill(w.c)
 			idle.leave(fd)
+			if from != 0 {
+				rt_net_interrupt(int32(fd), 0) // evict may have set it
+			}
 			match got {
 				Ok(more) => {
 					if !more {
@@ -1192,6 +1335,13 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 					}
 				}
 				Err(_) => return
+			}
+		}
+		// Some clients send an empty line after a body. One is no request.
+		if !skipped && in.skip_blank() {
+			skipped = true
+			if in.pos == in.end {
+				continue
 			}
 		}
 		started := time.Now()
@@ -1216,7 +1366,17 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 					return
 				}
 			}
+			if !skipped && in.skip_blank() {
+				skipped = true
+				seen = 0
+				if in.pos == in.end {
+					break
+				}
+			}
 			n = in.head_end(seen)
+		}
+		if n < 0 {
+			continue // only an empty line: there is no request to wait for yet
 		}
 		if n > s.MaxHeaderBytes {
 			__refuse(w, 431)
@@ -1224,6 +1384,8 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 		}
 		parsed := __parse_request(in.buf, in.pos, n)
 		in.pos += n
+		skipped = false
+		fresh = false
 		if parsed.status != 0 {
 			__refuse(w, parsed.status)
 			return
@@ -1413,10 +1575,100 @@ func (s Server) __contained(route int, req mut Request, body rawptr[shared[Mutex
 	return false
 }
 
-func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]*gzip.__Packer]], h2 Option[__H2]) {
+func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]*gzip.__Packer]], h2 Option[__H2], peers __Peers, peer own string) {
 	__serve_conn(c, secure, s, idle, pool, h2)
+	if len(peer) > 0 {
+		peers.leave(peer)
+	}
 	if s.MaxConns > 0 {
 		_ = <-slots
+	}
+}
+
+// __Peers counts the connections of each address, for MaxConnsPerIP.
+type __Peers struct {
+	count Mutex[map[string]int]
+}
+
+// enter counts one more, unless the address has most of them.
+func (p __Peers) enter(peer string, most int) bool {
+	return p.count.with(func(m mut map[string]int) bool {
+		n := m.get(peer).or(0)
+		if n >= most {
+			return false
+		}
+		m[peer.clone()] = n + 1
+		return true
+	})
+}
+
+func (p __Peers) leave(peer string) {
+	p.count.with(func(m mut map[string]int) {
+		n := m.get(peer).or(1)
+		if n > 1 {
+			m[peer.clone()] = n - 1
+		} else {
+			_ = m.remove(peer)
+		}
+	})
+}
+
+// __peer is what an address counts as: an IPv4 address, also one written as
+// IPv6, or the first 64 bits of an IPv6 one. "" for what has no IP address.
+func __peer(remote string) string {
+	colon := strings.LastIndex(remote, ":")
+	if colon < 0 {
+		return ""
+	}
+	if remote[0] != '[' {
+		return remote[:colon].clone()
+	}
+	host := strings.Trim(remote[:colon], "[]").clone()
+	zone := strings.IndexByte(host, '%')
+	if zone >= 0 {
+		host = host[:zone].clone()
+	}
+	if strings.IndexByte(host, '.') >= 0 {
+		return host[strings.LastIndex(host, ":") + 1:].clone()
+	}
+	groups := []string{}
+	rest := []string{}
+	gap := strings.Index(host, "::")
+	if gap < 0 {
+		groups = strings.Split(host, ":")
+	} else {
+		if gap > 0 {
+			groups = strings.Split(host[:gap], ":")
+		}
+		if gap + 2 < len(host) {
+			rest = strings.Split(host[gap + 2:], ":")
+		}
+		for len(groups) + len(rest) < 8 {
+			groups.append("0")
+		}
+		groups.extend(rest)
+	}
+	return strings.Join(groups[:min(4, len(groups))], ":")
+}
+
+// __place waits for a place among MaxConns, and has idle connections give up
+// theirs. False if the server is told to end.
+func __place(slots chan bool, idle __Idle) bool {
+	left := 0 // for one that was asked to go, before another is
+	for wait := 1; ; wait = min(wait * 2, 50) {
+		select {
+		case slots <- true:
+			return true
+		default:
+		}
+		if cancelled() {
+			return false
+		}
+		left -= wait
+		if left <= 0 && idle.evict() {
+			left = 200
+		}
+		time.Sleep(time.Duration(wait) * time.Millisecond)
 	}
 }
 
@@ -1470,6 +1722,7 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 	finished := make(chan bool, 1)
 	scopes := make(chan rawptr[byte], 1)
 	slots := make(chan bool, max(s.MaxConns, 1))
+	peers := __Peers{count: mutex(make(map[string]int))}
 	failed := ""
 	scope {
 		go __watch(s, l, idle, stop, finished, scopes)
@@ -1477,18 +1730,23 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 			scopes <- scope_current()
 			delay := 0
 			for {
-				if s.MaxConns > 0 {
-					slots <- true
-				}
 				match l.Accept() {
 					Ok(c) => {
 						delay = 0
-						go __conn_task(wrap(c), secure, s, idle, slots, pool.clone(), h2)
+						conn := wrap(c)
+						peer := ""
+						if s.MaxConnsPerIP > 0 {
+							peer = __peer(conn.RemoteAddr())
+							if len(peer) > 0 && !peers.enter(peer, s.MaxConnsPerIP) {
+								continue
+							}
+						}
+						if s.MaxConns > 0 && !__place(slots, idle) {
+							break
+						}
+						go __conn_task(conn, secure, s, idle, slots, pool.clone(), h2, peers, peer)
 					}
 					Err(e) => {
-						if s.MaxConns > 0 {
-							_ = <-slots
-						}
 						if idle.stopping.load() != 0 || cancelled() {
 							break
 						}
