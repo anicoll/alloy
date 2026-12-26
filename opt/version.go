@@ -844,8 +844,12 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 	default:
 		v.need(">=", r, *v.k(-bigCount))
 	}
-	v.need(">=", first, *v.k(0))
-	v.need("<=", first, last)
+	// One unsigned test, not two signed ones: it says the same as
+	// 0 <= first <= last, because last is bounded below (by a length when
+	// short, by limit otherwise), so a first below zero has a huge unsigned
+	// value and fails it. That keeps the sums in the checks below from
+	// wrapping, as the two signed tests did.
+	v.need("<=", v.unsigned(first), v.unsigned(last))
 	// For a few rounds the test costs more than it saves.
 	if least > 0 {
 		v.branch(">=", v.binary("-", last, first), *v.k(least * max(v.step, -v.step)), 0)
