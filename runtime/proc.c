@@ -20,7 +20,7 @@ static char **split(char *blob, int64_t len) {
   int64_t n = 0;
   for (int64_t i = 0; i < len; i++) n += blob[i] == 0;
   char **v = calloc((size_t)n + 1, sizeof *v);
-  if (!v) rt_panic_msg("out of memory");
+  if (!v) rt_fatal("out of memory");
   int64_t at = 0;
   for (int64_t i = 0; i < n; i++) {
     v[i] = blob + at;
@@ -31,7 +31,7 @@ static char **split(char *blob, int64_t len) {
 
 static char *copy(const uint8_t *p, int64_t n) {
   char *s = malloc((size_t)n + 1);
-  if (!s) rt_panic_msg("out of memory");
+  if (!s) rt_fatal("out of memory");
   if (n) memcpy(s, p, (size_t)n);
   s[n] = 0;
   return s;
@@ -235,7 +235,7 @@ static void set_handlers(uint64_t mask, void (*h)(int)) {
     if (!(mask >> sig & 1) || native == SIGKILL || native == SIGSTOP || os_is_fault(native)) continue;
     struct sigaction sa = {0};
     sa.sa_handler = h;
-    sa.sa_flags = SA_RESTART;
+    sa.sa_flags = SA_RESTART | SA_ONSTACK;  // rt_guard counts on it
     sigemptyset(&sa.sa_mask);
     sigaction(native, &sa, NULL);
   }

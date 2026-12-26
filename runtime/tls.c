@@ -199,14 +199,14 @@ RT_NOINLINE void rt_tls_cert_release(void *p) {
 RT_NOINLINE void *rt_tls_cert_parse(const uint8_t *cp, int64_t cn, const uint8_t *kp, int64_t kn, char *err) {
   if (!tls_load(err)) return NULL;
   tls_cert *c = calloc(1, sizeof *c);
-  if (!c || !(c->chain = o.OPENSSL_sk_new_null())) rt_panic_msg("out of memory");
+  if (!c || !(c->chain = o.OPENSSL_sk_new_null())) rt_fatal("out of memory");
   atomic_store(&c->refs, 1);
   BIO *b = pem_open(cp, cn, err);
   if (!b) goto fail;
   bool bad = false;
   c->leaf = pem_next(b, &bad);
   for (X509 *x; c->leaf && !bad && (x = pem_next(b, &bad));)
-    if (o.OPENSSL_sk_push(c->chain, x) <= 0) rt_panic_msg("out of memory");
+    if (o.OPENSSL_sk_push(c->chain, x) <= 0) rt_fatal("out of memory");
   o.BIO_free(b);
   if (bad) {
     ossl_error(err, "bad certificate");
@@ -258,7 +258,7 @@ static RT_NOINLINE uint8_t *slurp(const uint8_t *path, int64_t n, int64_t *len, 
   else if (st.st_size > MAX_PEM) e = EFBIG;
   if (!e) {
     size_t at = 0, size = (size_t)st.st_size;
-    if (!(p = malloc(size + 1))) rt_panic_msg("out of memory");
+    if (!(p = malloc(size + 1))) rt_fatal("out of memory");
     while (at < size) {
       ssize_t r = read(fd, p + at, size - at);
       if (r < 0 && errno == EINTR) continue;
@@ -403,13 +403,13 @@ RT_NOINLINE void *rt_tls_ctx_new(int64_t flags, int64_t min_version, const uint8
                                  char *err) {
   if (!tls_load(err)) return NULL;
   tls_ctx *c = calloc(1, sizeof *c + (size_t)alpn_len);
-  if (!c) rt_panic_msg("out of memory");
+  if (!c) rt_fatal("out of memory");
   atomic_store(&c->refs, 1);
   c->flags = (int)flags;
   c->alpn_len = (uint32_t)alpn_len;
   if (alpn_len) memcpy(c->alpn, alpn, (size_t)alpn_len);
   if (ncerts) {
-    if (!(c->certs = malloc((size_t)ncerts * sizeof *c->certs))) rt_panic_msg("out of memory");
+    if (!(c->certs = malloc((size_t)ncerts * sizeof *c->certs))) rt_fatal("out of memory");
     for (; c->ncerts < ncerts; c->ncerts++) rt_tls_cert_retain(c->certs[c->ncerts] = certs[c->ncerts]);
   }
   o.ERR_clear_error();
@@ -512,7 +512,7 @@ static bool set_name(rt_tls *t, const uint8_t *name, int64_t n, char *err) {
 // for clients.
 RT_NOINLINE void *rt_tls_new(void *ctx, int32_t fd, const uint8_t *name, int64_t n, char *err) {
   rt_tls *t = calloc(1, sizeof *t);
-  if (!t) rt_panic_msg("out of memory");
+  if (!t) rt_fatal("out of memory");
   t->fd = fd;
   t->ctx = ctx;
   rt_tls_ctx_retain(ctx);
@@ -520,7 +520,7 @@ RT_NOINLINE void *rt_tls_new(void *ctx, int32_t fd, const uint8_t *name, int64_t
   t->ssl = o.SSL_new(t->ctx->ssl);
   t->in = o.BIO_new(o.BIO_s_mem());
   t->out = o.BIO_new(o.BIO_s_mem());
-  if (!t->ssl || !t->in || !t->out) rt_panic_msg("out of memory");
+  if (!t->ssl || !t->in || !t->out) rt_fatal("out of memory");
   o.SSL_set_bio(t->ssl, t->in, t->out);
   bool ok = true;
   if (t->ctx->flags & CTX_SERVER) {
@@ -595,7 +595,7 @@ static RT_NOINLINE int64_t flush_out(rt_tls *t) {
       t->unsent = NULL;
       return 0;
     }
-    if (!t->unsent && !(t->unsent = malloc(CHUNK_OUT + 4096))) rt_panic_msg("out of memory");
+    if (!t->unsent && !(t->unsent = malloc(CHUNK_OUT + 4096))) rt_fatal("out of memory");
     t->unsent_len = o.BIO_read(t->out, t->unsent, CHUNK_OUT + 4096);
     if (t->unsent_len < 0) t->unsent_len = 0;
     t->moved += t->unsent_len;
@@ -605,7 +605,7 @@ static RT_NOINLINE int64_t flush_out(rt_tls *t) {
 // Gives OpenSSL what has arrived. More than 0, 0 at the end, AGAIN_READ.
 static RT_NOINLINE int64_t pull(rt_tls *t) {
   uint8_t *b = malloc(CHUNK_IN);
-  if (!b) rt_panic_msg("out of memory");
+  if (!b) rt_fatal("out of memory");
   int64_t out;
   for (;;) {
     ssize_t r = recv(t->fd, b, CHUNK_IN, 0);
@@ -614,7 +614,7 @@ static RT_NOINLINE int64_t pull(rt_tls *t) {
     break;
   }
   if (out > 0) t->moved += out;
-  if (out > 0 && o.BIO_write(t->in, b, (int)out) != (int)out) rt_panic_msg("out of memory");
+  if (out > 0 && o.BIO_write(t->in, b, (int)out) != (int)out) rt_fatal("out of memory");
   free(b);
   return out;
 }
@@ -723,7 +723,7 @@ static void slim(rt_tls *t) {
       o.BIO_ctrl(t->out, BIO_CTRL_PENDING, 0, NULL) > 0)
     return;
   BIO *in = o.BIO_new(o.BIO_s_mem()), *out = o.BIO_new(o.BIO_s_mem());
-  if (!in || !out) rt_panic_msg("out of memory");
+  if (!in || !out) rt_fatal("out of memory");
   o.SSL_set_bio(t->ssl, t->in = in, t->out = out);  // frees the old ones
   t->moved = 0;
 }

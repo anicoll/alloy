@@ -321,6 +321,8 @@ func (m *machine) extern(f *mir.Func, a []value) value {
 		}
 		c.v = int64(1)
 		return nil
+	case "rt_closure_idle":
+		return b2i(m.deref(a[0].(pointer)).v == int64(0))
 	case "rt_closure_leave":
 		m.deref(a[0].(pointer)).v = int64(0)
 		return nil
@@ -467,6 +469,10 @@ func (m *machine) extern(f *mir.Func, a []value) value {
 			m.fail("unlock of a lock that isn't held")
 		}
 		return nil
+	case "rt_held_enter", "rt_held_leave": // no panic is contained in here
+		return nil
+	case "rt_rw_poisoned":
+		return int64(0)
 	case "rt_mutex_unlock":
 		delete(s.locks, m.deref(a[0].(pointer)))
 		return nil

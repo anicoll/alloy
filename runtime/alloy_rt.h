@@ -27,8 +27,9 @@ void *rt_realloc(void *p, int64_t old_size, int64_t new_size);
 // func is already running, in this task or another.
 void rt_closure_enter(void *busy);
 void rt_closure_leave(void *busy);
+bool rt_closure_idle(void *busy);                // false: a panic ended a call; don't drop it
 
-// ---- panics: flush stdout, print, exit(2) ----
+// ---- panics: flush stdout, print, exit(2), or end the innermost rt_guard ----
 _Noreturn void rt_panic(const char *msg, int64_t len, const char *file, int64_t file_len, int32_t line);
 _Noreturn void rt_panic_index(int64_t idx, int64_t len, const char *file, int64_t file_len, int32_t line);
 _Noreturn void rt_panic_slice(int64_t idx, int64_t len, const char *file, int64_t file_len, int32_t line);
@@ -94,6 +95,9 @@ bool rt_coro_resume(void *co);                   // to the next yield (true) or 
 void rt_coro_yield(void *co);                    // only from inside co
 bool rt_coro_suspended(void *co);                // started and not finished
 void rt_coro_free(void *co);                     // never started, or finished
+// Calls fn(arg), an rt_entry1_fn, on another stack. False if it panicked: all it
+// started has ended then, without drops and defers.
+bool rt_guard(void *fn, void *arg);
 
 // ---- channels: elements are moved in and out with memcpy ----
 void *rt_chan_new(int64_t elem_size, int64_t cap, rt_drop_fn drop_elem);
@@ -121,4 +125,9 @@ void rt_mutex_lock(void *m);
 void rt_mutex_unlock(void *m);
 void rt_rw_lock(void *m, bool write);         // 4 words, zero is unlocked
 void rt_rw_unlock(void *m, bool write);
+bool rt_rw_poisoned(void *m);
+// Between lock and unlock: what a panic is to do with the lock. The node is 4
+// words in the caller's frame. kind is a HELD_ constant of rt_internal.h.
+void rt_held_enter(void *node, void *lock, int64_t kind);
+void rt_held_leave(void *node);
 #endif

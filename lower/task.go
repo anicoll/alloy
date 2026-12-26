@@ -196,13 +196,18 @@ func (c *fn) closure(e *hir.Closure, dst mir.Place) {
 	c.intrinsic(c.voidPlace(), hir.PtrStore, c.void(), nil, use(p, pt), use(id, env))
 	raw := c.temp(c.bytePtr())
 	c.assign(mir.L(raw), &mir.Cast{X: use(p, pt), To: c.bytePtr()})
-	v.Env, v.EnvDrop = use(raw, c.bytePtr()), c.envDrop(env)
+	v.Env, v.EnvDrop = use(raw, c.bytePtr()), c.envDrop(env, e.Fn.Guarded)
 	c.assign(dst, v)
 }
 
-// envDrop returns the function that frees a heap environment of this type.
-func (c *fn) envDrop(env *types.Type) string {
+// envDrop returns the function that frees a heap environment of this type. One
+// with a busy word is left alone if that is still set: a panic has ended a call,
+// and what the captures hold is unknown.
+func (c *fn) envDrop(env *types.Type, busy bool) string {
 	sym := fmt.Sprintf("envdrop$%d", env.ID())
+	if busy {
+		sym += "$busy"
+	}
 	if c.made[sym] {
 		return sym
 	}
@@ -215,6 +220,20 @@ func (c *fn) envDrop(env *types.Type) string {
 	pt := c.u.RawPtr(env)
 	p := t.temp(pt)
 	t.assign(mir.L(p), &mir.Cast{X: use(1, c.bytePtr()), To: pt})
+	if busy {
+		n := len(env.Elems) - 1
+		word := env.Elems[n]
+		r := t.temp(c.u.RefMut(word))
+		t.assign(mir.L(r), &mir.Ref{Mut: true, Place: mir.L(p).With(mir.Proj{Kind: mir.ProjDeref, Type: env}).
+			With(mir.Proj{Kind: mir.ProjField, N: n, Type: word})})
+		w := t.intrinsicTemp(hir.PtrOfPlace, c.u.RawPtr(word), nil, use(r, c.u.RefMut(word)))
+		idle := t.rtCall("rt_closure_idle", []mir.Operand{w}, c.basic(types.Bool))
+		yes, no := f.NewBlock(), f.NewBlock()
+		t.term(&mir.If{Cond: idle, Then: yes, Else: no})
+		t.b = no
+		t.term(&mir.Return{})
+		t.b = yes
+	}
 	if env.NeedsDrop() {
 		v := t.temp(env)
 		t.intrinsic(mir.L(v), hir.PtrLoad, env, nil, use(p, pt))

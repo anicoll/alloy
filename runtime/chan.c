@@ -401,6 +401,12 @@ retry:;
 }
 
 // ---- busy word of a closure ----
+// It stays set when a guarded call ends in a panic inside: what the closure
+// captured is in no known state, so it can't be called again, nor dropped.
+
+bool rt_closure_idle(void *busy) {
+  return atomic_load_explicit((_Atomic uint64_t *)busy, memory_order_acquire) == 0;
+}
 
 __attribute__((always_inline)) inline void rt_closure_enter(void *busy) {
   _Atomic uint64_t *w = busy;
@@ -422,9 +428,12 @@ __attribute__((always_inline)) inline void rt_closure_leave(void *busy) {
 // ---- mutex ----
 // The word: bit 0 held, bit 1 someone is queued. Waiters live in a table keyed
 // by the word's address. Unlock wakes the first, which competes again.
+// Bit 2: a panic ended the call that held it, and what it guards is in no known
+// state. That is for good; the held bit stays set too.
 
 #define LOCKED 1u
 #define QUEUED 2u
+#define POISONED 4u
 #define NBUCKET 251
 
 typedef struct mwaiter {
@@ -440,11 +449,16 @@ static struct {
 
 static inline unsigned bucket_of(void *m) { return (unsigned)(((uintptr_t)m >> 3) % NBUCKET); }
 
+static RT_COLD _Noreturn void poisoned(void) {
+  rt_panic_msg("lock of a mutex that a panic left locked");
+}
+
 static RT_NOINLINE void lock_slow(_Atomic uint64_t *w) {
   bool woken = false;
   for (;;) {
     for (int i = 0; i < 40; i++) {
       uint64_t v = atomic_load_explicit(w, memory_order_relaxed);
+      if (RT_UNLIKELY(v & POISONED)) poisoned();
       if (!(v & LOCKED) &&
           atomic_compare_exchange_weak_explicit(w, &v, v | LOCKED, memory_order_acquire,
                                                 memory_order_relaxed))
@@ -457,7 +471,7 @@ static RT_NOINLINE void lock_slow(_Atomic uint64_t *w) {
     // QUEUED is set on a held word the wake can't be missed.
     uint64_t v = atomic_load(w);
     bool queued = false;
-    while (v & LOCKED) {
+    while ((v & (LOCKED | POISONED)) == LOCKED) {
       if (atomic_compare_exchange_weak(w, &v, v | QUEUED)) {
         queued = true;
         break;
@@ -522,16 +536,43 @@ __attribute__((always_inline)) inline void rt_mutex_lock(void *m) {
   lock_slow(w);
 }
 
-__attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
+__attribute__((always_inline)) inline void rt_mutex_release(void *m) {
   _Atomic uint64_t *w = m;
   uint64_t e = LOCKED;
-  if (RT_LIKELY(atomic_compare_exchange_strong_explicit(w, &e, 0, memory_order_release,
-                                                        memory_order_relaxed))) {
-    rt_sched_point();
-    return;
-  }
-  unlock_slow(w);
+  if (RT_UNLIKELY(!atomic_compare_exchange_strong_explicit(w, &e, 0, memory_order_release,
+                                                           memory_order_relaxed)))
+    unlock_slow(w);
+}
+
+__attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
+  rt_mutex_release(m);
   rt_sched_point();
+}
+
+// Every waiter finds out for itself.
+static void mutex_poison(_Atomic uint64_t *w) {
+  unsigned b = bucket_of(w);
+  mwaiter *woken = NULL, *last = NULL;
+  rt_spin_lock(&buckets[b].lock);
+  atomic_store(w, LOCKED | POISONED);
+  for (mwaiter **p = &buckets[b].head; *p;) {
+    mwaiter *q = *p;
+    if (q->key == (void *)w) {
+      *p = q->next;
+      q->next = woken;
+      woken = q;
+    } else {
+      last = q;
+      p = &q->next;
+    }
+  }
+  buckets[b].tail = last;
+  rt_spin_unlock(&buckets[b].lock);
+  while (woken) {
+    rt_task *t = woken->task;
+    woken = woken->next;  // gone once its task runs
+    rt_ready(t);
+  }
 }
 
 // ---- readers-writer lock ----
@@ -541,13 +582,14 @@ __attribute__((always_inline)) inline void rt_mutex_unlock(void *m) {
 typedef struct rwaiter {
   struct rwaiter *next;
   rt_task *task;
-  bool write;
+  bool write, poisoned;
 } rwaiter;
 
 typedef struct {
   rt_spin lock;
   int32_t readers;  // -1: a writer
   rwaiter *head, *tail;
+  int64_t poisoned;  // as for the mutex
 } rt_rwlock;
 _Static_assert(sizeof(rt_rwlock) <= 32, "RWMutex keeps 4 words");
 
@@ -555,6 +597,10 @@ void rt_rw_lock(void *m, bool write) {
   rt_rwlock *l = m;
   rt_sched_point();
   rt_spin_lock(&l->lock);
+  if (RT_UNLIKELY(l->poisoned)) {
+    rt_spin_unlock(&l->lock);
+    poisoned();
+  }
   if (!l->head && (write ? l->readers == 0 : l->readers >= 0)) {
     l->readers = write ? -1 : l->readers + 1;
     rt_spin_unlock(&l->lock);
@@ -566,6 +612,7 @@ void rt_rw_lock(void *m, bool write) {
   l->tail = &me;
   rt_spin_unlock(&l->lock);
   rt_park(me.task);
+  if (RT_UNLIKELY(me.poisoned)) poisoned();
 }
 
 void rt_rw_unlock(void *m, bool write) {
@@ -587,4 +634,50 @@ void rt_rw_unlock(void *m, bool write) {
     rt_ready(t);
   }
   rt_sched_point();
+}
+
+static void rw_poison(rt_rwlock *l) {
+  rt_spin_lock(&l->lock);
+  l->poisoned = 1;
+  rwaiter *first = l->head;
+  l->head = NULL;
+  rt_spin_unlock(&l->lock);
+  while (first) {
+    rt_task *t = first->task;
+    first->poisoned = true;
+    first = first->next;  // gone once its task runs
+    rt_ready(t);
+  }
+}
+
+bool rt_rw_poisoned(void *m) { return ((rt_rwlock *)m)->poisoned != 0; }
+
+// ---- locks that are held ----
+// The with methods list the locks they take, once the program has made a
+// guarded call. A generator that yields inside with keeps the lock on its list,
+// and a panic of the call it was made in leaves it locked.
+
+__attribute__((always_inline)) inline void rt_held_enter(void *node, void *lock, int64_t kind) {
+  rt_held *n = node;
+  n->prev = NULL;
+  if (RT_UNLIKELY(RT_GUARDS())) rt_held_add(n, lock, kind);
+}
+
+__attribute__((always_inline)) inline void rt_held_leave(void *node) {
+  rt_held *n = node;
+  if (RT_UNLIKELY(n->prev != NULL)) {
+    *n->prev = n->next;
+    if (n->next) n->next->prev = n->prev;
+  }
+}
+
+// The task that held it has panicked.
+void rt_held_drop(rt_held *n) {
+  bool permit;
+  switch (n->kind) {
+  case HELD_MUTEX: mutex_poison(n->lock); break;
+  case HELD_WRITE: rw_poison(n->lock); break;
+  case HELD_READ: rt_rw_unlock(n->lock, false); break;
+  case HELD_PERMIT: rt_chan_recv(n->lock, &permit); break;
+  }
 }

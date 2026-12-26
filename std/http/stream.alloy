@@ -7,6 +7,7 @@ import (
 )
 
 extern func rt_net_alive(fd int32) bool
+extern func rt_net_reset_on_close(fd int32)
 
 // __Stream is a connection, encrypted or not. It is an interface value, so a
 // program that serves plain HTTP only has no TLS code in it.
@@ -25,8 +26,10 @@ type __Stream interface {
 	Handshake() Result[void]
 	// Alive: an idle connection can take another request.
 	Alive() bool
-	// Abort closes it such that the peer knows data is missing, if it can.
-	mut Abort()
+	// Abort closes it with the response cut off. If only the end of the
+	// connection ends the response, unframed, the peer has to get an error; that
+	// may cost it data it hasn't read yet.
+	mut Abort(unframed bool)
 }
 
 type __Plain struct {
@@ -41,10 +44,17 @@ func (c __Plain) Alive() bool {
 	return rt_net_alive(c.Fd())
 }
 
-func (c mut __Plain) Abort() {
+func (c mut __Plain) Abort(unframed bool) {
+	if unframed {
+		rt_net_reset_on_close(c.Fd())
+	}
 	c.Close()
 }
 
 type __Secure struct {
 	tls .Conn
+}
+
+func (c mut __Secure) Abort(_ bool) {
+	c.Conn.Abort()
 }

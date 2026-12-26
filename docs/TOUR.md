@@ -581,7 +581,9 @@ server compresses only if `srv.Compress` is set: see the field's comment for
 what it leaves alone, and when not to set it.
 
 A handler that returns `Err` answers 500 and logs the message. A panic in a
-handler ends the program: there is no `recover`.
+handler ends the program, as anywhere else: there is no `recover`. With
+`srv.ContainPanics = true` it answers 500 and ends only that request, at a price:
+see [CONCURRENCY.md](CONCURRENCY.md#panics-in-handlers).
 
 `http.Get("https://..")` works too, and `srv.ListenAndServeTLS(addr, "cert.pem",
 "key.pem")` serves https. Both use the system's OpenSSL 3, loaded at the first

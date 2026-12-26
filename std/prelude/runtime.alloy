@@ -61,3 +61,7 @@ extern func rt_coro_suspended(co rawptr[byte]) bool
 extern func rt_coro_free(co rawptr[byte])
 extern func rt_rw_lock(m rawptr[byte], write bool)
 extern func rt_rw_unlock(m rawptr[byte], write bool)
+extern func rt_rw_poisoned(m rawptr[byte]) bool
+extern func rt_held_enter(node rawptr[byte], lock rawptr[byte], kind int)
+extern func rt_held_leave(node rawptr[byte])
+extern func rt_guard(entry rawptr[byte], arg rawptr[byte]) bool

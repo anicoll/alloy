@@ -111,14 +111,16 @@ void rt_out_flush_waiting(void) {
 }
 
 // From a panic or the overflow handler: take the lock if it is free soon,
-// flush either way. Never parks.
-void rt_out_flush_panic(void) {
+// flush either way. Never parks. Whoever came to wait for the lock meanwhile is
+// only woken if the program goes on, as a signal handler couldn't.
+void rt_out_flush_panic(bool goes_on) {
   _Atomic uint64_t *w = (_Atomic uint64_t *)&out_lock;
   for (int i = 0; i < 1000; i++) {
     uint64_t e = 0;
     if (atomic_compare_exchange_strong(w, &e, 1)) {
       flush_locked();
-      atomic_store(w, 0);
+      if (goes_on) rt_mutex_release(w);
+      else atomic_store(w, 0);
       return;
     }
     sched_yield();
@@ -145,7 +147,7 @@ RT_NOINLINE int64_t rt_read(int32_t fd, uint8_t *p, int64_t n) {
 static char *cpath(const uint8_t *p, int64_t n, char *buf, size_t cap) {
   if (memchr(p, 0, (size_t)n)) return NULL;
   char *s = (size_t)n < cap ? buf : malloc((size_t)n + 1);
-  if (!s) rt_panic_msg("out of memory");
+  if (!s) rt_fatal("out of memory");
   memcpy(s, p, (size_t)n);
   s[n] = 0;
   return s;
@@ -242,10 +244,10 @@ RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **
     if (n == ncap) {
       ncap = ncap ? ncap * 2 : 16;
       names = realloc(names, ncap * sizeof *names);
-      if (!names) rt_panic_msg("out of memory");
+      if (!names) rt_fatal("out of memory");
     }
     size_t l = strlen(e->d_name) + 1;
-    if (!(names[n] = malloc(l + 1))) rt_panic_msg("out of memory");
+    if (!(names[n] = malloc(l + 1))) rt_fatal("out of memory");
     names[n][0] = entry_kind(d, e);
     memcpy(names[n] + 1, e->d_name, l);
     total += l + 1;

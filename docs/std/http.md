@@ -251,6 +251,7 @@ type Server struct {
 	IdleTimeout time.Duration
 	ShutdownTimeout time.Duration
 	Compress bool
+	ContainPanics bool
 	// unexported fields
 }
 ```
@@ -264,6 +265,13 @@ func (s mut Server) Handle(pattern string, handler own func(Request, mut Respons
 Handle adds a route. A pattern is "/path" or "METHOD /path"; a segment
 "{name}" matches any one segment and a final "{name...}" the rest. The most
 literal match wins. A bad pattern panics.
+
+If the handler returns Err, the answer is 500. A panic in the handler ends the
+program, as anywhere else, unless ContainPanics is set. Then it is reported on
+stderr, the answer is 500 and only that request ends. Nothing is unwound, so
+what the request held is leaked and a Mutex it was changing can't be used
+again: docs/CONCURRENCY.md, "Panics in handlers", has the whole list. Return Err
+for errors that you expect.
 
 ```
 func (s Server) ListenAndServe(address string) Result[void]

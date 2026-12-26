@@ -239,7 +239,7 @@ static RT_NOINLINE bool parse_slow(const uint8_t *p, int64_t n, double *out) {
   }
   char buf[128];
   char *s = n < (int64_t)sizeof buf ? buf : malloc((size_t)n + 1);
-  if (!s) rt_panic_msg("out of memory");
+  if (!s) rt_fatal("out of memory");
   memcpy(s, p, (size_t)n);
   s[n] = 0;
   char *end;

@@ -50,7 +50,7 @@ static io_desc *desc_of(int fd, bool make) {
   if (!c) {
     if (!make) return NULL;
     c = calloc(CHUNK, sizeof *c);
-    if (!c) rt_panic_msg("out of memory");
+    if (!c) rt_fatal("out of memory");
     io_desc *none = NULL;
     if (!atomic_compare_exchange_strong(&chunks[fd / CHUNK], &none, c)) {
       free(c);

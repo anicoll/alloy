@@ -87,13 +87,17 @@ type ResponseWriter struct {
 	packed []byte
 	// For HEAD, set once GET would have started sending: whether that varies.
 	flushed Option[bool]
+	begun   rawptr[int] // set with sent, but where a panic can't lose it
 }
 
-func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]]) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None}
+func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]], begun rawptr[int]) ResponseWriter {
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
 }
 
 func (w mut ResponseWriter) __reset() {
+	if w.sent {
+		atomic_store(w.begun, 0)
+	}
 	w.status = 200
 	w.extra.clear()
 	w.body.clear()
@@ -428,6 +432,7 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		}
 		w.__start(-1, vary, packed)
 		w.sent = true
+		atomic_store(w.begun, 1)
 		w.__check(w.c.Write(w.out))?
 	}
 	body := replace(w.body, []byte{})
@@ -508,6 +513,10 @@ type Server struct {
 	// set it where a compressed response holds both a secret and text that an attacker chooses: its length can give the secret
 	// away. Request bodies are never decompressed.
 	Compress bool
+	// ContainPanics: a panic in a handler answers 500 and ends only that request.
+	// Otherwise it ends the program, as everywhere else. Nothing is unwound: what
+	// the request held is leaked, and a Mutex it was changing can't be used again.
+	ContainPanics bool
 }
 
 // NewServer is a Server without routes: headers up to 64 KB, bodies up to
@@ -524,12 +533,20 @@ func NewServer() Server {
 		IdleTimeout:       60 * time.Second,
 		ShutdownTimeout:   10 * time.Second,
 		Compress:          false,
+		ContainPanics:     false,
 	}
 }
 
 // Handle adds a route. A pattern is "/path" or "METHOD /path"; a segment
 // "{name}" matches any one segment and a final "{name...}" the rest. The most
 // literal match wins. A bad pattern panics.
+//
+// If the handler returns Err, the answer is 500. A panic in the handler ends the
+// program, as anywhere else, unless ContainPanics is set. Then it is reported on
+// stderr, the answer is 500 and only that request ends. Nothing is unwound, so
+// what the request held is leaked and a Mutex it was changing can't be used
+// again: docs/CONCURRENCY.md, "Panics in handlers", has the whole list. Return Err
+// for errors that you expect.
 func (s mut Server) Handle(pattern string, handler own func(Request, mut ResponseWriter) Result[void]) {
 	method := ""
 	path := pattern.clone()
@@ -668,7 +685,11 @@ func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
 		return
 	}
 	s.routes[best].__bind(segs, req)
-	match s.routes[best].handler(req, w) {
+	s.routes[best].__call(req, w)
+}
+
+func (r __Route) __call(req Request, w mut ResponseWriter) {
+	match r.handler(req, w) {
 		Ok(_) => {}
 		Err(e) => {
 			fmt.Eprintf("http: %s %s: %s\n", req.Method, req.Path, e.message())
@@ -679,6 +700,18 @@ func (s Server) __dispatch(req mut Request, w mut ResponseWriter) {
 			}
 		}
 	}
+}
+
+// __Answer is what __dispatch gets when it is run in a guarded call.
+type __Answer struct {
+	s   rawptr[Server]
+	req rawptr[Request]
+	w   rawptr[ResponseWriter]
+}
+
+func __run_answer(arg rawptr[byte]) {
+	x := ptr_ref(ptr_cast[__Answer](arg))
+	ptr_ref(x.s).__dispatch(ptr_mut(x.req), ptr_mut(x.w))
 }
 
 // ---- connections ----
@@ -891,6 +924,11 @@ func __read_failure(e error) int {
 // closing with unread input would reset the connection and lose the answer.
 func __refuse(w mut ResponseWriter, status int) {
 	w.__reset()
+	__last(w, status)
+}
+
+// __last answers with an error and ends the connection.
+func __last(w mut ResponseWriter, status int) {
 	w.close = true
 	w.Error(status, StatusText(status))
 	w.c.SetTimeout(2 * time.Second)
@@ -933,7 +971,8 @@ func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
 func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own Shared[Mutex[[]gzip.__Packer]]) {
 	remote := c.RemoteAddr()
 	fd := int(c.Fd())
-	w := __new_writer(c, pool)
+	begun := [1]int{0}
+	w := __new_writer(c, pool, ptr_cast[int](ptr_of(begun)))
 	if secure && !__greet(w.c, s, idle, remote) {
 		return
 	}
@@ -1045,17 +1084,47 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 			}
 		}
 		w.c.SetWriteTimeout(s.WriteTimeout)
-		s.__dispatch(parsed.req, w)
+		if !s.ContainPanics {
+			s.__dispatch(parsed.req, w)
+		} else if !s.__contained(parsed.req, w) {
+			return
+		}
 		done := w.__finish()
 		w.__release()
 		if done.is_err() {
-			w.c.Abort()
+			w.c.Abort(false)
 			return
 		}
 		if w.close {
 			return
 		}
 	}
+}
+
+// __contained is __dispatch with panics contained. After one it has ended the
+// connection and returns false: neither the request nor the writer can be trusted
+// or dropped then, only the connection.
+func (s Server) __contained(req mut Request, w mut ResponseWriter) bool {
+	head := w.head
+	http10 := w.http10
+	begun := w.begun
+	conn := ptr_load(ptr_of(w.c))
+	pool := ptr_load(ptr_of(w.pool))
+	x := __Answer{s: ptr_of(s), req: ptr_of(req), w: ptr_of(w)}
+	if rt_guard(fn_ptr(__run_answer), ptr_cast[byte](ptr_of(x))) {
+		forget(conn)
+		forget(pool)
+		return true
+	}
+	ptr_store(ptr_of(w), __new_writer(conn, pool, begun))
+	ptr_store(ptr_of(req), __bad(500).req.clone())
+	if atomic_load(begun) != 0 {
+		w.c.Abort(http10) // the client must not take what it got for all
+		return false
+	}
+	w.head = head
+	__last(w, 500)
+	return false
 }
 
 func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]gzip.__Packer]]) {
