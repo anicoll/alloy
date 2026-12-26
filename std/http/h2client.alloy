@@ -51,6 +51,7 @@ type __H2State struct {
 	undrained bool    // the TLS connection may hold some of it
 	reading   bool
 	writing   bool
+	mute      bool   // a write failed: what the server sent can still be read
 	kicked    bool   // the reader is to look up from its read
 	greeted   bool   // the server's SETTINGS have come
 	closing   bool   // no new streams
@@ -103,7 +104,7 @@ func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
 	m.ctl.append(6) // MAX_HEADER_LIST_SIZE
 	__put32(m.ctl, __clientHeaders)
 	m.__note(__fWindow, 0, __connWindow - 65535)
-	st := __H2State{mux: m, in: __Input{buf: make([]byte, 32768), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
+	st := __H2State{mux: m, in: __Input{buf: make([]byte, 32768), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
 	return shared(__H2Conn{conn: conn, st: mutex(st)})
 }
 
@@ -113,7 +114,7 @@ func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
 // time at, or when its task is cancelled, and what is left waits for the next.
 func (h shared[__H2Conn]) __flush(at int) {
 	mine := h.get().st.with(func(s mut __H2State) bool {
-		if s.writing || s.mux.dead {
+		if s.writing || s.mute || s.mux.dead {
 			return false
 		}
 		s.writing = true
@@ -156,16 +157,16 @@ func (h shared[__H2Conn]) __flush(at int) {
 				}
 				Err(e) => {
 					if !net.IsTimeout(e) && !net.IsCancelled(e) {
-						s.__die(h, "http: " + e.message())
-						s.writing = false
-						return false
+						// The server may have answered before it left.
+						s.mute = true
+						s.closing = true
 					}
 				}
 			}
 			s.writing = false
 			s.__pass(0)
 			// The reader may be the only one left, and must come out to send.
-			if s.reading && !s.kicked && (s.sent < len(s.out) || s.undrained || len(s.mux.ctl) > 0) {
+			if s.reading && !s.kicked && !s.mute && (s.sent < len(s.out) || s.undrained || len(s.mux.ctl) > 0) {
 				s.kicked = true
 				rt_net_interrupt(h.get().conn.Fd(), 1)
 			}
@@ -751,26 +752,23 @@ func (h shared[__H2Conn]) __catch_up() {
 		at = rt_net_deadline(1000000000)
 		h.__flush(at)
 	}
-	for n := 0; n < 16; n++ {
+	for n := 0; idle; n++ {
 		came := h.__read(at)
-		again := h.get().st.with(func(s mut __H2State) bool {
+		at = 1
+		idle = h.get().st.with(func(s mut __H2State) bool {
 			if !came && s.suspect {
 				s.closing = true
 			}
-			if !came || s.reading || s.mux.dead {
-				return false
+			if came && n < 16 && !s.reading && !s.mux.dead {
+				s.reading = true
+				return true
 			}
-			s.reading = true
-			return true
+			// A request may have gone on a stream meanwhile, and wait for a
+			// reader.
+			s.__pass(0)
+			return false
 		})
-		if !again {
-			return
-		}
-		at = 1
 	}
-	h.get().st.with(func(s mut __H2State) {
-		s.reading = false
-	})
 }
 
 // __open sends a request's header on a new stream; 0 if the connection takes no
