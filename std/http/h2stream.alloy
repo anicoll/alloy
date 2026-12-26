@@ -152,17 +152,29 @@ func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) _
 		none.code = __eProtocol
 		return none
 	}
+	if kind != __fHeaders && kind != __fContinuation {
+		none.code = m.__control(kind, flags, id, data)
+		return none
+	}
+	none.code = m.__assemble(kind, flags, id, data, most)
+	if none.code != 0 || m.on != 0 {
+		return none
+	}
+	return m.__headers(id, most)
+}
+
+// __assemble takes a frame of a header block; on stays its stream until the
+// block is all in m.block. An error code ends the connection.
+func (m mut __Mux) __assemble(kind int, flags int, id int, data []byte, most int) int {
 	if kind == __fHeaders {
 		if id == 0 || id & 1 == 0 {
-			none.code = __eProtocol
-			return none
+			return __eProtocol
 		}
 		lo := 0
 		hi := len(data)
 		if flags & __padded != 0 {
 			if hi == 0 || int(data[0]) >= hi {
-				none.code = __eProtocol
-				return none
+				return __eProtocol
 			}
 			lo = 1
 			hi -= int(data[0])
@@ -170,8 +182,7 @@ func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) _
 		m.self = false
 		if flags & __priority != 0 {
 			if hi - lo < 5 {
-				none.code = __eProtocol
-				return none
+				return __eProtocol
 			}
 			m.self = __get32(data, lo) & 0x7fffffff == id
 			lo += 5
@@ -181,32 +192,26 @@ func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) _
 		m.begun = __now()
 		m.block.clear()
 		__put_bytes(m.block, data[lo:hi])
-	} else if kind == __fContinuation {
+	} else {
 		if m.on == 0 {
-			none.code = __eProtocol
-			return none
+			return __eProtocol
 		}
 		if len(data) == 0 && !m.__cost(10) {
-			none.code = __eCalm
-			return none
+			return __eCalm
 		}
 		__put_bytes(m.block, data)
-	} else {
-		none.code = m.__control(kind, flags, id, data)
-		return none
 	}
 	// Up to a few times the limit it is decoded and answered with 431: the
 	// table has to see all of it, or the connection ends.
 	if len(m.block) / 4 > most {
-		none.code = __eCalm
-		return none
+		return __eCalm
 	}
 	if flags & __endHeaders == 0 {
 		__nudge(m.wake) // it now has a time limit
-		return none
+		return __eNone
 	}
 	m.on = 0
-	return m.__headers(id, most)
+	return __eNone
 }
 
 // __headers takes a whole header block: a request's head or its trailers.
@@ -283,7 +288,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 	length = parsed.length
 	rd := make(chan bool, 1)
 	wr := make(chan bool, 1)
-	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, window: m.initial, fin: false, done: false, reset: false, quit: false, head: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr}))
+	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, window: m.initial, fin: false, done: false, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false}))
 	none.start = id
 	none.req = Some(box(parsed))
 	return none
@@ -352,6 +357,16 @@ func __value_ok(v string) bool {
 	return __clean(v) && (len(v) == 0 || (!__blank(v[0]) && !__blank(v[len(v) - 1])))
 }
 
+// __h2_field_ok: a name in lower case, and no field about the connection.
+func __h2_field_ok(name string, value string) bool {
+	for i := 0; i < len(name); i++ {
+		if !__tchar(name[i]) || (name[i] >= 'A' && name[i] <= 'Z') {
+			return false
+		}
+	}
+	return !(name == "connection" || name == "transfer-encoding" || name == "keep-alive" || name == "proxy-connection" || name == "upgrade" || (name == "te" && value != "trailers"))
+}
+
 // __h2_request makes a request of a decoded header list, held to the rules
 // that keep it from meaning one thing here and another to an HTTP/1.1 server
 // behind this one. status is -1 for a malformed one, which resets the stream.
@@ -399,12 +414,7 @@ func __h2_request(f __Fields, ended bool) __Parsed {
 			continue
 		}
 		regular = true
-		for i := 0; i < len(name); i++ {
-			if !__tchar(name[i]) || (name[i] >= 'A' && name[i] <= 'Z') {
-				return bad
-			}
-		}
-		if name == "connection" || name == "transfer-encoding" || name == "keep-alive" || name == "proxy-connection" || name == "upgrade" || (name == "te" && value != "trailers") {
+		if !__h2_field_ok(name, value) {
 			return bad
 		}
 		if name == "content-length" {
@@ -539,6 +549,73 @@ func __stall(op string) error {
 	return errorf("%s: i/o timeout", op)
 }
 
+// __pull takes what has arrived of a stream's body into buf, and counts it as
+// read.
+func (m mut __Mux) __pull(i int, buf mut []byte) int {
+	pos := m.streams[i].pos
+	k := min(len(buf), len(m.streams[i].recv) - pos)
+	if k == 0 {
+		return 0
+	}
+	mem_copy(list_ptr(buf), ptr_add(list_ptr(m.streams[i].recv), pos), k)
+	pos += k
+	if pos == len(m.streams[i].recv) {
+		m.streams[i].recv.clear()
+		pos = 0
+	} else if pos >= __streamWindow {
+		n := len(m.streams[i].recv) - pos
+		p := list_ptr(m.streams[i].recv)
+		mem_move(p, ptr_add(p, pos), n)
+		m.streams[i].recv.truncate(n)
+		pos = 0
+	}
+	m.streams[i].pos = pos
+	m.streams[i].used += k
+	return k
+}
+
+// __queue puts as much of data as there is room for in a stream, for the
+// writer, and says how much.
+func (m mut __Mux) __queue(i int, data []byte) int {
+	sent := m.streams[i].sent
+	k := min(len(data), __sendMost - (len(m.streams[i].send) - sent))
+	if k > 0 {
+		if sent >= __sendMost {
+			n := len(m.streams[i].send) - sent
+			p := list_ptr(m.streams[i].send)
+			mem_move(p, ptr_add(p, sent), n)
+			m.streams[i].send.truncate(n)
+			m.streams[i].sent = 0
+		}
+		__put_bytes(m.streams[i].send, data[:k])
+		__nudge(m.wake)
+	}
+	return max(k, 0)
+}
+
+// __put_block queues a header block, in CONTINUATION frames if it is long.
+func (m mut __Mux) __put_block(id int, block []byte, end bool) {
+	kind := __fHeaders
+	at := 0
+	for {
+		k := min(len(block) - at, __maxFrame)
+		flags := 0
+		if at + k == len(block) {
+			flags = __endHeaders
+		}
+		if end && kind == __fHeaders {
+			flags |= __endStream
+		}
+		__put_frame(m.ctl, k, kind, flags, id)
+		__put_bytes(m.ctl, block[at:at + k])
+		at += k
+		kind = __fContinuation
+		if at == len(block) {
+			return
+		}
+	}
+}
+
 func (c __H2Sink) Read(buf mut []byte) Result[int] {
 	if len(buf) == 0 {
 		return Ok(0)
@@ -549,28 +626,13 @@ func (c __H2Sink) Read(buf mut []byte) Result[int] {
 			if i < 0 || m.streams[i].reset || m.streams[i].deaf {
 				return __broken_turn("http: the request body can no longer be read: the stream has ended")
 			}
-			pos := m.streams[i].pos
-			k := min(len(buf), len(m.streams[i].recv) - pos)
+			k := m.__pull(i, buf)
 			if k == 0 {
 				if m.streams[i].ended {
 					return __turn(0, true)
 				}
 				return __wait_turn(0, m.streams[i].rd.clone())
 			}
-			mem_copy(list_ptr(buf), ptr_add(list_ptr(m.streams[i].recv), pos), k)
-			pos += k
-			if pos == len(m.streams[i].recv) {
-				m.streams[i].recv.clear()
-				pos = 0
-			} else if pos >= __streamWindow {
-				n := len(m.streams[i].recv) - pos
-				p := list_ptr(m.streams[i].recv)
-				mem_move(p, ptr_add(p, pos), n)
-				m.streams[i].recv.truncate(n)
-				pos = 0
-			}
-			m.streams[i].pos = pos
-			m.streams[i].used += k
 			if m.streams[i].collect {
 				m.streams[i].kept += k
 				m.held += k
@@ -605,19 +667,7 @@ func (c __H2Sink) __push(data []byte, end bool) Result[void] {
 			if m.streams[i].done {
 				return __turn(0, true)
 			}
-			sent := m.streams[i].sent
-			k := min(len(data) - at, __sendMost - (len(m.streams[i].send) - sent))
-			if k > 0 {
-				if sent >= __sendMost {
-					n := len(m.streams[i].send) - sent
-					p := list_ptr(m.streams[i].send)
-					mem_move(p, ptr_add(p, sent), n)
-					m.streams[i].send.truncate(n)
-					m.streams[i].sent = 0
-				}
-				__put_bytes(m.streams[i].send, data[at:at + k])
-				__nudge(m.wake)
-			}
+			k := m.__queue(i, data[at:])
 			if at + k == len(data) {
 				if !end {
 					return __turn(k, true)
@@ -664,26 +714,8 @@ func (c __H2Sink) Respond(head mut []byte, body []byte, end bool) Result[int] {
 			return false
 		}
 		done := end && len(body) == 0
-		kind := __fHeaders
-		at := 0
-		for {
-			k := min(len(block) - at, __maxFrame)
-			flags := 0
-			if at + k == len(block) {
-				flags = __endHeaders
-			}
-			if done && kind == __fHeaders {
-				flags |= __endStream
-			}
-			__put_frame(m.ctl, k, kind, flags, c.id)
-			__put_bytes(m.ctl, block[at:at + k])
-			at += k
-			kind = __fContinuation
-			if at == len(block) {
-				break
-			}
-		}
-		m.streams[i].head = true
+		m.__put_block(c.id, block, done)
+		m.streams[i].begun = true
 		m.streams[i].done = done
 		if done {
 			m.__earn(20)
@@ -705,7 +737,12 @@ func __h2_head(block mut []byte, head []byte) {
 		status = 500 // HTTP/2 has no 101, and an interim one ends nothing
 	}
 	__put_status(block, status)
-	at := strings.IndexByte(text, '\n') + 1
+	__h2_lines(block, text, strings.IndexByte(text, '\n') + 1)
+}
+
+// __h2_lines encodes the header lines of an HTTP/1.1 head that begin at at.
+func __h2_lines(block mut []byte, text string, from int) {
+	at := from
 	for at < len(text) && text[at] != '\r' {
 		colon := at
 		for text[colon] != ':' {
@@ -725,7 +762,7 @@ func __h2_head(block mut []byte, head []byte) {
 		}
 		name := __window(text, at, colon)
 		// What is about the connection has no place in HTTP/2.
-		if !__same(name, "Keep-Alive") && !__same(name, "Upgrade") && !__same(name, "Proxy-Connection") {
+		if !__same(name, "Connection") && !__same(name, "Keep-Alive") && !__same(name, "Upgrade") && !__same(name, "Proxy-Connection") && !__same(name, "Transfer-Encoding") && !__same(name, "Host") && (!__same(name, "TE") || __same(__window(text, lo, hi), "trailers")) {
 			__put_field(block, name, __window(text, lo, hi))
 		}
 		at = end + 2
@@ -736,7 +773,7 @@ func __h2_head(block mut []byte, head []byte) {
 func (c __H2Sink) Continue() Result[int] {
 	c.mux.get().with(func(m mut __Mux) {
 		i := m.__find(c.id)
-		if i >= 0 && !m.streams[i].reset && !m.streams[i].head {
+		if i >= 0 && !m.streams[i].reset && !m.streams[i].begun {
 			block := []byte{}
 			__put_status(block, 100)
 			__put_frame(m.ctl, len(block), __fHeaders, __endHeaders, c.id)

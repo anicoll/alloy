@@ -31,6 +31,12 @@ func __chan_timer[T any](ns int) Chan[T] {
 	return Chan[T]{h: rt_chan_timer(ns)}
 }
 
+// __chan_alarm is the same channel for a wait with a limit inside std, where
+// the time it yields is not looked at. T has the size of time.Time.
+func __chan_alarm[T any](ns int) Chan[T] {
+	return Chan[T]{h: rt_chan_alarm(ns)}
+}
+
 // __chan_ticker is a timer channel that yields again every ns nanoseconds.
 // Uses: clock
 func __chan_ticker[T any](ns int) Chan[T] {

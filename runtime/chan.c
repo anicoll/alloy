@@ -99,6 +99,10 @@ void *rt_chan_timer(int64_t ns) {
   return c;
 }
 
+// The same channel for std's own waits with a limit: nobody is told the time,
+// so it is not the clock's service.
+void *rt_chan_alarm(int64_t ns) { return rt_chan_timer(ns); }
+
 void *rt_chan_ticker(int64_t ns) {
   if (ns <= 0) rt_panic_msg("non-positive interval for NewTicker");
   rt_chan *c = rt_chan_timer(ns);

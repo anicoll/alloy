@@ -853,6 +853,57 @@ RT_NOINLINE int64_t rt_tls_write(void *conn, const uint8_t *a, int64_t an, const
   }
 }
 
+// Takes up to n bytes for sending and says how many, for a connection whose
+// writers must be able to give up: what is taken is kept, and goes out now or
+// with a later call. It waits only while what an earlier call took hasn't gone,
+// and then takes nothing if it is cancelled or runs out of time, which leaves
+// the connection as it was. With n of 0 it sends the rest and returns 0.
+RT_NOINLINE int64_t rt_tls_push(void *conn, const uint8_t *p, int64_t n, int64_t deadline) {
+  rt_tls *t = conn;
+  int64_t r = rt_tls_handshake(t, deadline);
+  if (r < 0) return r;
+  for (;;) {
+    rt_mutex_lock(&t->lock);
+    uint32_t seq = rt_io_seq(t->fd, 1), rseq = rt_io_seq(t->fd, 0);
+    r = t->broken ? t->broken : t->closed ? -EPIPE : flush_out(t);
+    if (r == 0 && n > 0) {
+      r = seal(t, p, n);
+      if (r >= 0) {
+        int64_t f = flush_out(t);
+        if (f < 0 && f != AGAIN_WRITE) r = f, t->cut = true;
+        unlock_and_wake(t, r < 0, true);
+        return r;
+      }
+    }
+    if (r == AGAIN_READ) {  // OpenSSL has only part of a message
+      int64_t in = t->rend < 0 ? t->rend : pull(t);
+      if (in == AGAIN_READ) {
+        if ((r = wait_for(t, 0, rseq, deadline)) < 0) return r;
+        continue;
+      }
+      if (in == 0) in = TLS_CUT;
+      if (in < 0) t->rend = in, t->cut = true;
+      unlock_and_wake(t, true, in < 0);
+      if (in < 0) return in;
+      continue;
+    }
+    if (r == AGAIN_WRITE) {
+      int fd = t->fd;
+      ++t->wwait;
+      rt_mutex_unlock(&t->lock);
+      int w = rt_io_wait(fd, 1, seq, deadline);
+      rt_mutex_lock(&t->lock);
+      --t->wwait;
+      rt_mutex_unlock(&t->lock);
+      if (w < 0) return w;
+      continue;
+    }
+    if (r < 0) t->cut = true;
+    unlock_and_wake(t, r < 0, true);
+    return r;
+  }
+}
+
 // Tells the other end that no more is coming.
 RT_NOINLINE int64_t rt_tls_close_write(void *conn, int64_t deadline) {
   rt_tls *t = conn;

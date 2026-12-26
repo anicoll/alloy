@@ -212,8 +212,8 @@ alloyc run examples/logan examples/testdata/logan.a.log
 - TLS (`crypto/tls`, https) needs OpenSSL 3 on the machine that runs the
   program, loaded at its first use. No session resumption, and a server can't ask
   clients for certificates.
-- No HTTP/2 in the http client (an https server speaks it), and no callbacks
-  from C.
+- HTTP/2 only over TLS, in the client only when asked for, without server push or
+  priorities. No callbacks from C.
 - Build times are clang's: a second or so for a small program.
 
 ## Working on the compiler
