@@ -1,0 +1,27 @@
+package main
+
+import "fmt"
+
+// Option, Result and tuples may borrow as results and locals; so may lists of
+// them, and a func value may have them in its signature, also as a field.
+type H struct{ f func(string) Option[&string] }
+
+type P[T any] struct{ v Option[T] }
+
+func pair(s string) (Option[&string], &string) { return (Some(s), s) }
+
+func parts(s string) Result[(int, &string)] { return Ok((len(s), s[0:1])) }
+
+func main() {
+	s := "abc" + fmt.Sprint(1)
+	a, b := pair(s)
+	n, c := parts(s).unwrap()
+	xs := []Option[&string]{Some(s), None}
+	t := (1, (2, Some(s[1:2])))
+	fmt.Println(a, b, n, c, xs, t.1.1)
+	h := H{f: own func(s string) Option[&string] { return Some(s) }}
+	fmt.Println(h.f(s))
+	p := P{v: Some(s.clone())}
+	q := struct{ x Option[string] }{x: Some(s.clone())}
+	fmt.Println(p.v, q.x)
+}

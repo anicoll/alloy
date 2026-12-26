@@ -1,0 +1,14 @@
+// error: H can't contain a borrow
+// The borrow checker doesn't look into fields: this would read a freed string.
+package main
+
+import "fmt"
+
+type H struct{ x Option[&string] }
+
+func mk() H {
+	s := "abc" + fmt.Sprint(12345678)
+	return H{x: Some(s)}
+}
+
+func main() { fmt.Println(mk().x) }

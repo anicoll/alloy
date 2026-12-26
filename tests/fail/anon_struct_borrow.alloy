@@ -1,0 +1,12 @@
+// error: a struct can't contain a borrow
+// A struct type without a name.
+package main
+
+import "fmt"
+
+func mk() struct{ x &string } {
+	s := "abc" + fmt.Sprint(12345678)
+	return struct{ x &string }{x: s}
+}
+
+func main() { fmt.Println(mk().x) }
