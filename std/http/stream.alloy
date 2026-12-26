@@ -30,10 +30,38 @@ type __Stream interface {
 	// connection ends the response, unframed, the peer has to get an error; that
 	// may cost it data it hasn't read yet.
 	mut Abort(unframed bool)
+	// Proto is what the handshake agreed on by ALPN.
+	Proto() string
+	// Respond sends a response's head, if it isn't empty, and body; end says
+	// that the response is complete, which HTTP/2 marks. head may be added to.
+	Respond(head mut []byte, body []byte, end bool) Result[int]
+	// Continue asks a client that waits for it to send the request body.
+	Continue() Result[int]
+}
+
+// __respond sends a head and a body in one write where they are small.
+func __respond(c __Stream, head mut []byte, body []byte) Result[int] {
+	if len(body) <= 4096 {
+		__put_bytes(head, body)
+		return c.Write(head)
+	}
+	return c.WriteBoth(head, body)
 }
 
 type __Plain struct {
 	net .Conn
+}
+
+func (c __Plain) Proto() string {
+	return ""
+}
+
+func (c __Plain) Respond(head mut []byte, body []byte, end bool) Result[int] {
+	return __respond(c, head, body)
+}
+
+func (c __Plain) Continue() Result[int] {
+	return c.WriteString("HTTP/1.1 100 Continue\r\n\r\n")
 }
 
 func (c __Plain) Handshake() Result[void] {
@@ -57,4 +85,16 @@ type __Secure struct {
 
 func (c mut __Secure) Abort(_ bool) {
 	c.Conn.Abort()
+}
+
+func (c __Secure) Proto() string {
+	return c.ConnectionState().NegotiatedProtocol.clone()
+}
+
+func (c __Secure) Respond(head mut []byte, body []byte, end bool) Result[int] {
+	return __respond(c, head, body)
+}
+
+func (c __Secure) Continue() Result[int] {
+	return c.WriteString("HTTP/1.1 100 Continue\r\n\r\n")
 }

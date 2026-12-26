@@ -261,7 +261,7 @@ func (s mut __Body) __ask() Result[void] {
 	if int(s.write) > 0 {
 		ptr_mut(s.conn).SetWriteTimeout(s.write)
 	}
-	sent := ptr_mut(s.conn).WriteString("HTTP/1.1 100 Continue\r\n\r\n")
+	sent := ptr_mut(s.conn).Continue()
 	s.flags.gate.store(2)
 	if Err(e) := sent {
 		s.failed = e.message().clone()
