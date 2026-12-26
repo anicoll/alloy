@@ -894,12 +894,13 @@ func (f *fn) closureBody(e *ast.FuncLit, want *funcWant, lift, task, late bool) 
 	default:
 		g.infers = true
 	}
-	g.runBody(params, lowered, body)
+	g.runBody(params, lowered, body, nil)
 	return g
 }
 
-// runBody declares the parameters and checks a function body.
-func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block) {
+// runBody declares the parameters and checks a function body: that of decl, or
+// of a func literal if decl is nil.
+func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block, decl *ast.FuncDecl) {
 	c := f.c
 	f.push()
 	for i, p := range params {
@@ -951,6 +952,7 @@ func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block)
 	}
 	f.pop()
 	c.deps[f.hf] = append([]*hir.Func{}, f.deps...)
+	c.owners[f.hf] = owner{pkg: f.pkg, decl: decl}
 	c.funcs = append(c.funcs, f.hf)
 }
 
@@ -972,7 +974,7 @@ func (c *checker) checkBody(in *inst) {
 		n, nf := len(c.d.Diags), len(c.funcs)
 		*start = hir.Func{Sym: start.Sym, Pos: d.Pos, Result: in.result, Detached: start.Detached}
 		f := &fn{c: c, tscope: tscope{pkg: in.obj.pkg, file: in.obj.file, env: in.env}, info: inf, hf: start, result: in.result, note: in.note}
-		f.runBody(params, in.params, d.Body)
+		f.runBody(params, in.params, d.Body, d)
 		if !inf.again {
 			break
 		}

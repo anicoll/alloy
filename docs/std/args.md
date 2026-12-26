@@ -109,12 +109,16 @@ func (p Parser) MustParse() CommandLine
 MustParse parses os.Args(). On a mistake it prints the error to standard
 error and exits with status 2.
 
+Uses: stdio, process
+
 ```
 func (p Parser) Parse(argv []string) Result[CommandLine]
 ```
 
 Parse reads the arguments that follow the program name. -h and --help print
 the help and exit with status 0, unless the program declares those flags.
+
+Uses: stdio, process
 
 ```
 func (p mut Parser) String(name string, def string, help string)

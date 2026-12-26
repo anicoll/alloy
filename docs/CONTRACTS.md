@@ -35,6 +35,10 @@ mir.Verify(p *mir.Program) error             // structural checks, in mir/verify
 For a program with an `alloy.mod`, package `mod` and the driver also say what
 each import means and what each package's symbols start with (`Imports`,
 `Prefixes`); the checker doesn't look for packages itself then.
+`Modules` and `Allow` say which module each dependency is of and what it may use;
+`check/services.go` follows calls from there to the functions of std whose
+comment has a `Uses:` line. A new std function that reaches the system needs that
+line, and a new `extern func` a place in the table of `TestServices`.
 std sources are embedded with `embed` from `std`.
 
 ## Data layout and calling convention (codegen, runtime, std)

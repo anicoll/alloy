@@ -41,6 +41,7 @@ const SeekEnd = 2
 
 // OpenFile is the general form of Open and Create: flags are O_RDONLY and
 // friends, perm the permissions of a file it makes.
+// Uses: files
 func OpenFile(path string, flags int, perm FileMode) Result[File] {
 	fd := rt_open_file(str_ptr(path), len(path), flags, int(perm & ModePerm))
 	if fd < 0 {

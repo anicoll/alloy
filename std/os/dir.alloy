@@ -24,6 +24,7 @@ func (e DirEntry) IsSymlink() bool {
 
 // ReadDirEntries lists a directory, sorted by name. Unlike a Stat of each
 // name, telling directories from files costs no further system call.
+// Uses: files
 func ReadDirEntries(path string) Result[[]DirEntry] {
 	buf := ptr_null[byte]()
 	room := 0
@@ -47,6 +48,7 @@ func ReadDirEntries(path string) Result[[]DirEntry] {
 }
 
 // ReadDir lists the names in a directory, sorted.
+// Uses: files
 func ReadDir(path string) Result[[]string] {
 	out := []string{}
 	for _, DirEntry { Name: name, .. } := range move(ReadDirEntries(path)?) {

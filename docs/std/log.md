@@ -128,6 +128,8 @@ func SetLevel(l Level)
 
 SetLevel drops the levelled messages below l. It starts at LevelInfo.
 
+Uses: stdio
+
 ```
 func Warn(msg string, keyValues ...any)
 ```

@@ -91,6 +91,7 @@ func (c Certificate) clone() Certificate {
 
 // LoadX509KeyPair reads a certificate, followed by any intermediate ones, and
 // its private key from PEM files.
+// Uses: files
 func LoadX509KeyPair(certFile string, keyFile string) Result[Certificate] {
 	var buf [64]uint64
 	err := ptr_cast[byte](ptr_of(buf))
@@ -490,6 +491,7 @@ func NewDialer(cfg Config) Result[Dialer] {
 }
 
 // Dial connects and does the handshake, within d if that is above 0.
+// Uses: net
 func (r Dialer) Dial(network string, address string, d time.Duration) Result[Conn] {
 	if network != "tcp" && network != "unix" {
 		return Err(errorf("tls: unknown network %q", network))
@@ -511,11 +513,13 @@ func (r Dialer) Dial(network string, address string, d time.Duration) Result[Con
 
 // Dial connects to "host:port" ("tcp") or a path ("unix") and does the
 // handshake. The certificate must be valid for the host, or cfg.ServerName.
+// Uses: net
 func Dial(network string, address string, cfg Config) Result[Conn] {
 	return DialTimeout(network, address, cfg, time.Duration(0))
 }
 
 // DialTimeout is Dial with a limit on all of it together.
+// Uses: net
 func DialTimeout(network string, address string, cfg Config, d time.Duration) Result[Conn] {
 	return NewDialer(cfg)?.Dial(network, address, d)
 }
@@ -530,6 +534,7 @@ type Listener struct {
 
 // Listen accepts on "host:port" ("tcp"; ":0" picks a port) or a path ("unix").
 // cfg needs Certificates.
+// Uses: net
 func Listen(network string, address string, cfg Config) Result[Listener] {
 	ctx := __context(cfg, true)?
 	return Ok(Listener{l: net.Listen(network, address)?, ctx: ctx})
@@ -563,6 +568,7 @@ func (l Listener) Shutdown() {
 }
 
 // Close closes the listener now.
+// Uses: nothing
 func (l mut Listener) Close() {
 	l.l.Close()
 }

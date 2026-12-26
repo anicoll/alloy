@@ -2,6 +2,7 @@
 // libc. Each is declared once, here.
 package prelude
 
+// Uses: stdio
 extern func rt_out_write(p rawptr[byte], n int)
 extern func rt_out_flush()
 extern func rt_write(fd int32, p rawptr[byte], n int) int

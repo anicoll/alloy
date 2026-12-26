@@ -17,6 +17,8 @@ func Get(url string) Result[Response]
 Get fetches a URL with a client of its own. Use a Client to reuse
 connections.
 
+Uses: net
+
 ```
 func NewClient() Client
 ```
@@ -43,6 +45,8 @@ func Post(url string, content_type string, body []byte) Result[Response]
 ```
 
 Post is Client.Post with a client of its own.
+
+Uses: net
 
 ```
 func QueryEscape(s string) string
@@ -88,6 +92,8 @@ Do sends a request and reads the whole response, following redirects. A
 status such as 404 is not an error. A redirect from https to http that would
 send the body again is an error.
 
+Uses: net
+
 ```
 func (c Client) Get(url string) Result[Response]
 ```
@@ -95,12 +101,16 @@ func (c Client) Get(url string) Result[Response]
 Get fetches a URL. It blocks until the body is read, and returns Err if the
 exchange fails; a status such as 404 is not an error.
 
+Uses: net
+
 ```
 func (c Client) Post(url string, content_type string, body []byte) Result[Response]
 ```
 
 Post sends body to a URL with the given Content-Type. It blocks, and returns
 Err as Get does.
+
+Uses: net
 
 ### ClientRequest
 
@@ -218,6 +228,8 @@ SetHeader adds a header line. Names and values with line breaks or other
 control bytes are refused, as are the framing headers the server sets.
 "Connection: close" ends the connection after this response.
 
+Uses: nothing
+
 ```
 func (w mut ResponseWriter) Write(data []byte) Result[int]
 ```
@@ -280,6 +292,8 @@ func (s Server) ListenAndServe(address string) Result[void]
 ListenAndServe listens on a TCP address and serves. It blocks, and returns
 Err if it cannot listen or accepting fails.
 
+Uses: net, stdio
+
 ```
 func (s Server) ListenAndServeTLS(address string, certFile string, keyFile string) Result[void]
 ```
@@ -287,11 +301,15 @@ func (s Server) ListenAndServeTLS(address string, certFile string, keyFile strin
 ListenAndServeTLS is ListenAndServe for https, with a certificate and its key
 from PEM files.
 
+Uses: files, net, stdio
+
 ```
 func (s Server) Serve(l net.Listener) Result[void]
 ```
 
 Serve is ServeUntil with no stop signal.
+
+Uses: net, stdio
 
 ```
 func (s Server) ServeTLS(l own net.Listener, certFile string, keyFile string) Result[void]
@@ -300,11 +318,15 @@ func (s Server) ServeTLS(l own net.Listener, certFile string, keyFile string) Re
 ServeTLS serves https on l, with a certificate (followed by any intermediate
 ones) and its key from PEM files.
 
+Uses: files, net, stdio
+
 ```
 func [T any] (s Server) ServeTLSUntil(l tls.Listener, stop chan T) Result[void]
 ```
 
 ServeTLSUntil is ServeUntil for https.
+
+Uses: net, stdio
 
 ```
 func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void]
@@ -314,3 +336,5 @@ ServeUntil accepts connections until a value is sent on stop, which may come
 from signal.Notify, or it is closed. Then requests in progress get
 ShutdownTimeout to finish and idle connections are closed. Each connection is
 a task.
+
+Uses: net, stdio

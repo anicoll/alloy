@@ -20,6 +20,10 @@ promises.
 - A float precision above 100 gives all the digits, in `fmt` and
   `strconv.FormatFloat`, which used to stop at 100 without saying so.
   `strconv.FormatFloat` panics on a precision over a million.
+- A struct of std that has something to close, such as `os.File` or `net.Conn`,
+  can't be written as a literal that leaves out its hidden fields: `os.File{}`
+  was standard input by accident. Write `os.Stdin()`, or use an `Option` for a
+  value that comes later.
 
 ### Added
 
@@ -31,6 +35,9 @@ promises.
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
   `alloy.mod` build as before. A dependency can't declare `extern func`.
+- A dependency can use files, the network, other programs and so on only if an
+  `allow` line in the program's `alloy.mod` says so. See
+  [Permissions](docs/PACKAGES.md#permissions).
 - Error messages show control characters as `\x1b` instead of sending them to
   the terminal.
 - `http.Server.Compress`, off by default, makes the server gzip text, JSON and
