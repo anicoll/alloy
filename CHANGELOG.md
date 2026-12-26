@@ -11,6 +11,7 @@ promises.
 
 - `ServeTLS` and `ListenAndServeTLS` of `http.Server` speak HTTP/2 to clients
   that ask for it, with the same handlers. `Server.HTTP2 = false` turns it off.
+  `MaxConns` then limits connections, each with up to 100 requests at once.
 
 ### Changed
 

@@ -214,6 +214,13 @@ func main() Result[void] {
 		w.WriteString("slow")
 		return Ok()
 	})
+	s.Handle("GET /late", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("early")
+		w.Flush()?
+		time.Sleep(700 * time.Millisecond)
+		w.WriteString(strings.Repeat("x", 200000))
+		return Ok()
+	})
 	s.Handle("GET /panic", func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		xs := []int{}
 		fmt.Fprintf(w, "%d", xs[len(r.Path)])
@@ -1223,6 +1230,16 @@ func TestHTTP2Timeouts(t *testing.T) {
 		if got != want && !(strings.HasSuffix(want, " ") && strings.HasPrefix(got, want)) || time.Since(start) > 5*time.Second {
 			t.Errorf("%s: %s after %v, want %s", what, got, time.Since(start), want)
 		}
+	}
+	// WriteTimeout is for writes: a handler may take longer.
+	c := f.client(t)
+	for range 5 {
+		if _, b := h2Do(t, c, "GET", "https://"+addr+"/slow/700", nil); b != "slow" {
+			t.Errorf("a handler that takes longer than WriteTimeout: %q", b)
+		}
+	}
+	if _, b := h2Do(t, c, "GET", "https://"+addr+"/late", nil); len(b) != 200005 {
+		t.Errorf("a pause after Flush: %d bytes", len(b))
 	}
 	after("idle", dialH2(t, f, addr), 1, "goaway 0")
 	w := dialH2(t, f, addr)
