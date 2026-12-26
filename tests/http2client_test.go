@@ -185,6 +185,10 @@ func main() Result[void] {
 			c.MaxBodyBytes = strconv.Atoi(a[4:])?
 		} else if strings.HasPrefix(a, "sleep=") {
 			time.Sleep(time.Millisecond * time.Duration(strconv.Atoi(a[6:])?))
+		} else if a == "huge" {
+			c.Timeout = time.Duration(9223372036854775807)
+			c.MaxBodyBytes = 9223372036854775807
+			c.MaxIdlePerHost = 9223372036854775807
 		} else if a == "close" {
 			c.CloseIdle()
 		} else if strings.HasPrefix(a, "par=") {
@@ -434,6 +438,8 @@ func TestHTTP2Client(t *testing.T) {
 
 	c.want(c.run("max=1000", "get,0,"+u+"/big?n=1001", "get,0,"+u+"/big?n=1000", "get,0,"+u+"/gzip?n=2000"),
 		"error: http: response body too large", ok(pattern(1000)), "error: http: response body too large")
+	c.want(c.run("huge", "post,100000,"+u+"/echo", "get,0,"+u+"/gzip?n=2000", "upload,10,"+u+"/echo", "get,0,"+u+"/big?n=1"),
+		ok(pattern(100000)), ok(pattern(2000)), ok(pattern(10)), ok(pattern(1)))
 	// CloseIdle, and a connection that the server has closed meanwhile.
 	got = c.run("get,0,"+u+"/big", "close", "get,0,"+u+"/big")
 	if h2Conns(got) != 2 {

@@ -105,6 +105,7 @@ func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
 	m.ctl.append(6) // MAX_HEADER_LIST_SIZE
 	__put32(m.ctl, __clientHeaders)
 	m.step = __clientStep
+	m.lax = true // too many may be cancelled at once to remember
 	m.__note(__fWindow, 0, __connWindow - 65535)
 	st := __H2State{mux: m, in: __Input{buf: make([]byte, 65536), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
 	return shared(__H2Conn{conn: conn, st: mutex(st)})
