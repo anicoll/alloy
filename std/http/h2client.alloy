@@ -25,6 +25,7 @@ import (
 
 const __clientWindow = 262144 // what a response may send unread
 const __clientStep = 131072   // a WINDOW_UPDATE costs a write
+const __clientRoom = 4194304  // for all streams, given back as data arrives
 const __clientHeaders = 65536 // of a response's header list
 const __refusals = 16         // times a refused request is sent again
 
@@ -34,8 +35,9 @@ const (
 	__wHead     = 1
 	__wProceed  = 2 // "100 Continue", or the response
 	__wData     = 3 // of the body, or its end
-	__wRoom     = 4 // to queue more of the request's body
-	__wSent     = 5 // for that body to be on its way
+	__wWhole    = 4 // the end of the body
+	__wRoom     = 5 // to queue more of the request's body
+	__wSent     = 6 // for that body to be on its way
 	__wTail     = 8 // added to those two once the response is whole
 )
 
@@ -116,7 +118,9 @@ func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
 	__put32(m.ctl, __clientHeaders)
 	m.step = __clientStep
 	m.lax = true // too many may be cancelled at once to remember
-	m.__note(__fWindow, 0, __connWindow - 65535)
+	m.back = __clientRoom / 8
+	m.room = __clientRoom
+	m.__note(__fWindow, 0, __clientRoom - 65535)
 	st := __H2State{mux: m, in: __Input{buf: make([]byte, 65536), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
 	return shared(__H2Conn{conn: conn, st: mutex(st)})
 }
@@ -504,6 +508,12 @@ func (s mut __H2State) __response(id int) int {
 		} else {
 			s.mux.streams[i].length = length
 		}
+		if s.mux.streams[i].whole >= 0 && !ends {
+			s.mux.__hold(i)
+			if s.mux.streams[i].reset {
+				return __eNone
+			}
+		}
 	}
 	if !bad && ends {
 		want := s.mux.streams[i].length
@@ -536,6 +546,8 @@ func (s __H2State) __ready(i int, want int) bool {
 		return s.mux.streams[i].proceed || s.mux.streams[i].status != 0
 	case __wData:
 		return s.mux.streams[i].pos < len(s.mux.streams[i].recv) || s.mux.streams[i].ended
+	case __wWhole:
+		return s.mux.streams[i].ended
 	}
 	// Who doesn't know yet that the response is whole has to hear of it.
 	if s.__answered(i) || (want < __wTail && s.mux.streams[i].ended) {
@@ -551,13 +563,19 @@ type __H2Step struct {
 	wait Option[chan bool]
 }
 
-// __until runs the connection until the stream has what is wanted. With collect
-// it also wakes for response data. begun is when the request, or this step of
+// __until runs the connection until the stream has what is wanted. begun is when the request, or this step of
 // it, began.
-func (r __H2Request) __until(want int, collect bool, at int, begun int) Result[void] {
+func (r __H2Request) __until(want int, at int, begun int) Result[void] {
 	id := r.id
+	turns := 0
 	for {
-		r.h.__flush(at)
+		// Who has its data gives back window with it, and flushes then.
+		if (want != __wData && want != __wWhole) || !r.h.get().st.with(func(s mut __H2State) bool {
+			i := s.mux.__find(id)
+			return i >= 0 && !s.mux.streams[i].reset && s.__ready(i, want)
+		}) {
+			r.h.__flush(at)
+		}
 		step := r.h.get().st.with(func(s mut __H2State) __H2Step {
 			i := s.mux.__find(id)
 			if i < 0 {
@@ -566,7 +584,7 @@ func (r __H2Request) __until(want int, collect bool, at int, begun int) Result[v
 			if s.mux.streams[i].reset && !(want == __wHead && s.mux.streams[i].status != 0) && !(want == __wSettings && s.greeted) {
 				return __H2Step{over: true, why: s.mux.streams[i].why.clone(), lead: false, wait: None}
 			}
-			if s.__ready(i, want) || (collect && s.mux.streams[i].pos < len(s.mux.streams[i].recv)) {
+			if s.__ready(i, want) {
 				return __H2Step{over: true, why: "", lead: false, wait: None}
 			}
 			if s.mux.dead {
@@ -602,7 +620,11 @@ func (r __H2Request) __until(want int, collect bool, at int, begun int) Result[v
 		}
 		if step.lead {
 			_ = r.h.__read(at)
-			rt_yield()
+			// A server that is always ahead must not keep the worker.
+			turns++
+			if turns % 16 == 0 {
+				rt_yield()
+			}
 		}
 		if Some(ch) := step.wait {
 			_ = __await(ch, at)
@@ -632,39 +654,24 @@ type __Tail struct {
 	sent  int // of the writer's piece
 }
 
-// __drain moves what has arrived of the response's body into out. over says
-// that it is all there.
-func (r __H2Request) __drain(out mut []byte, limit int) Result[bool] {
-	t := r.h.get().st.with(func(s mut __H2State) __Took {
+// __hold has the whole body of the response collected as it comes, up to limit.
+func (r __H2Request) __hold(limit int) {
+	r.h.get().st.with(func(s mut __H2State) {
 		i := s.mux.__find(r.id)
 		if s.mux.streams[i].reset {
-			return __Took{n: 0, over: true, want: 0, why: s.mux.streams[i].why.clone()}
+			return
 		}
-		pos := s.mux.streams[i].pos
-		n := len(s.mux.streams[i].recv) - pos
-		if s.mux.streams[i].length > limit || n > limit - len(out) {
-			return __Took{n: 0, over: true, want: 0, why: "http: response body too large"}
+		if s.mux.streams[i].whole < 0 {
+			s.mux.streams[i].used += len(s.mux.streams[i].recv)
 		}
-		if n > 0 {
-			__put_bytes(out, s.mux.streams[i].recv[pos:])
-			s.mux.streams[i].recv.clear()
-			s.mux.streams[i].pos = 0
-			s.mux.streams[i].used += n
-			s.mux.__give(i)
-		}
-		return __Took{n: n, over: s.mux.streams[i].ended, want: 0, why: ""}
+		s.mux.streams[i].whole = limit
+		s.mux.__hold(i)
 	})
-	if len(t.why) > 0 {
-		return Err(errorf("%s", t.why))
-	}
-	return Ok(t.over)
 }
 
 // __send queues data of the request's body as the windows allow, and with end
-// waits until all of it is on its way. With collect, response data that comes
-// meanwhile goes into out, so that a server that answers as it reads is not held
-// up. False once the server wants no more.
-func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bool, out mut []byte, limit int) Result[bool] {
+// waits until all of it is on its way. False once the server wants no more.
+func (r __H2Request) __send(data []byte, end bool, at int, begun int) Result[bool] {
 	off := 0
 	tail := __Tail{until: 0, moved: 0, sent: 0}
 	for {
@@ -674,9 +681,6 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bo
 			__in_time(at)?
 		} else if __in_time(at).is_err() {
 			return Ok(false)
-		}
-		if collect {
-			_ = r.__drain(out, limit)?
 		}
 		t := r.h.get().st.with(func(s mut __H2State) __Took {
 			i := s.mux.__find(r.id)
@@ -717,7 +721,7 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bo
 		if tail.until != 0 && (at == 0 || tail.until < at) {
 			until = tail.until
 		}
-		if Err(e) := r.__until(t.want, collect, until, begun) {
+		if Err(e) := r.__until(t.want, until, begun) {
 			if tail.until == 0 || !net.IsTimeout(e) {
 				return Err(errorf("%s", e.message()))
 			}
@@ -763,13 +767,13 @@ func (r mut __H2Request) __read(buf mut []byte, per time.Duration) Result[int] {
 			}
 			return Ok(t.n)
 		}
-		r.__until(__wData, false, at, begun)?
+		r.__until(__wData, at, begun)?
 	}
 }
 
 // __empty reports a body without any bytes.
 func (r __H2Request) __empty(per time.Duration) Result[bool] {
-	r.__until(__wData, false, __h2_in(per), __now())?
+	r.__until(__wData, __h2_in(per), __now())?
 	return Ok(r.h.get().st.with(func(s mut __H2State) bool {
 		i := s.mux.__find(r.id)
 		return s.mux.streams[i].ended && s.mux.streams[i].pos == len(s.mux.streams[i].recv)
@@ -834,7 +838,7 @@ func (h shared[__H2Conn]) __open(block []byte, end bool, bodyless bool) int {
 		}
 		rd := make(chan bool, 1)
 		wr := rd.clone()
-		s.mux.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __clientWindow, used: 0, got: 0, length: length, ended: false, send: []byte{}, sent: 0, window: s.mux.initial, fin: false, done: end, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false}))
+		s.mux.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __clientWindow, used: 0, got: 0, length: length, ended: false, send: []byte{}, sent: 0, lent: ptr_null[byte](), left: 0, window: s.mux.initial, fin: false, done: end, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false, whole: -1}))
 		return id
 	})
 }
@@ -1053,7 +1057,7 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 				id := h.__open(block, end, bodyless)
 				q := __H2Request{h: h.clone(), pool: c.pool.clone(), key: key.clone(), most: c.MaxIdlePerHost, id: id, got: 0}
 				// Its limit of streams is known before others get at it.
-				greeted := q.__until(__wSettings, false, at, __now())
+				greeted := q.__until(__wSettings, at, __now())
 				if greeted.is_ok() {
 					c.__chose(key, pick.gen, false, Some(h.clone()))
 				}
@@ -1115,24 +1119,19 @@ func (r __H2Request) __response_head() Result[Response] {
 func (c Client) __h2_exchange(q mut __H2Request, body []byte, asked bool, started time.Time) Result[Response] {
 	at := __h2_in(c.__left(started)?)
 	begun := __now()
-	early := []byte{}
+	// From the start: a server may answer as it reads.
+	q.__hold(c.__wire_limit(asked))
 	if len(body) > 0 {
-		_ = q.__send(body, true, at, begun, true, early, c.__wire_limit(asked))?
+		_ = q.__send(body, true, at, begun)?
 	}
-	q.__until(__wHead, false, at, begun)?
+	q.__until(__wHead, at, begun)?
 	res := q.__response_head()?
-	res.Body = early
 	packed := c.__packed(res, asked)
-	limit := c.__wire_limit(packed)
-	length := q.h.get().st.with(func(s mut __H2State) int { return s.mux.streams[s.mux.__find(q.id)].length })
-	// Room at once for what is announced, though not on a server's word alone.
-	if length > len(res.Body) && length <= limit {
-		res.Body.reserve(min(length, 4 << 20) - len(res.Body))
-	}
-	for !q.__drain(res.Body, limit)? {
-		__in_time(at)?
-		q.__until(__wData, false, at, begun)?
-	}
+	q.__hold(c.__wire_limit(packed))
+	q.__until(__wWhole, at, begun)?
+	q.h.get().st.with(func(s mut __H2State) {
+		swap(s.mux.streams[s.mux.__find(q.id)].recv, res.Body)
+	})
 	q.__close()
 	if packed {
 		c.__unpack(res)?
@@ -1152,10 +1151,9 @@ func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source m
 		at = __h2_in(per)
 	}
 	begun := __now()
-	none := []byte{}
 	if !upload {
 		if len(body) > 0 {
-			_ = q.__send(body, true, at, begun, false, none, 0)?
+			_ = q.__send(body, true, at, begun)?
 		}
 	} else {
 		send := true
@@ -1165,7 +1163,7 @@ func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source m
 			if at != 0 && at < soon {
 				soon = at
 			}
-			match q.__until(__wProceed, false, soon, begun) {
+			match q.__until(__wProceed, soon, begun) {
 				Ok(_) => send = q.__response_head()?.Status == 0
 				Err(e) => {
 					if !net.IsTimeout(e) {
@@ -1201,19 +1199,19 @@ func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source m
 					left -= n
 				}
 				ended = left == 0
-				if !q.__send(buf[:n], ended, __h2_in(per), __now(), false, none, 0)? {
+				if !q.__send(buf[:n], ended, __h2_in(per), __now())? {
 					ended = true
 					break
 				}
 			}
 			if !ended {
-				_ = q.__send([]byte{}, true, __h2_in(per), __now(), false, none, 0)?
+				_ = q.__send([]byte{}, true, __h2_in(per), __now())?
 			}
 		}
 		at = __h2_in(per)
 		begun = __now()
 	}
-	q.__until(__wHead, false, at, begun)?
+	q.__until(__wHead, at, begun)?
 	res := q.__response_head()?
 	empty := q.h.get().st.with(func(s mut __H2State) bool {
 		i := s.mux.__find(q.id)

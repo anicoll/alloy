@@ -288,7 +288,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 	length = parsed.length
 	rd := make(chan bool, 1)
 	wr := make(chan bool, 1)
-	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, window: m.initial, fin: false, done: false, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false}))
+	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, lent: ptr_null[byte](), left: 0, window: m.initial, fin: false, done: false, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false, whole: -1}))
 	none.start = id
 	none.req = Some(box(parsed))
 	return none
@@ -655,7 +655,9 @@ func (c __H2Sink) Read(buf mut []byte) Result[int] {
 }
 
 // __push queues data of the response, waiting while the stream has enough
-// waiting already. With end it then waits until all of it is on its way.
+// waiting already. With end it then waits until all of it is on its way. Much
+// data is only lent to the writer: a copy, a little at a time, would have the
+// two tasks wake each other for every bit.
 func (c __H2Sink) __push(data []byte, end bool) Result[void] {
 	at := 0
 	for {
@@ -667,7 +669,22 @@ func (c __H2Sink) __push(data []byte, end bool) Result[void] {
 			if m.streams[i].done {
 				return __turn(0, true)
 			}
-			k := m.__queue(i, data[at:])
+			if m.streams[i].left > 0 {
+				return __wait_turn(0, m.streams[i].wr.clone())
+			}
+			most := len(data) - at
+			if !end {
+				most -= __sendMost
+			}
+			k := 0
+			if most > __sendMost {
+				k = most
+				m.streams[i].lent = ptr_add(list_ptr(data), at)
+				m.streams[i].left = k
+				__nudge(m.wake)
+			} else {
+				k = m.__queue(i, data[at:])
+			}
 			if at + k == len(data) {
 				if !end {
 					return __turn(k, true)

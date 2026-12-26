@@ -55,12 +55,14 @@ const __priority = 32
 // Limits, which Server.HTTP2 documents.
 const __maxStreams = 100
 const __maxFrame = 16384
+const __dataFrame = 16375 // of DATA: with its header it fills one TLS record
 const __streamWindow = 65535
 const __connWindow = 1048576
-const __windowStep = 32768 // a server gives a window back in these
-const __sendMost = 65536   // of a response, waiting in its stream
-const __allowance = 10000  // for what costs the server and gives nothing
-const __refill = 1000      // of it, each second
+const __aheadMost = 4194304 // of a response that a client holds whole
+const __windowStep = 32768  // a server gives a window back in these
+const __sendMost = 65536    // of a response, waiting in its stream
+const __allowance = 10000   // for what costs the server and gives nothing
+const __refill = 1000       // of it, each second
 const __resetsKept = 128
 const __queuedMost = 262144 // of frames waiting, before no more are read
 
@@ -75,6 +77,8 @@ type __H2Stream struct {
 	ended   bool   // the peer has sent all
 	send    []byte // the response body that waits for the writer
 	sent    int
+	lent    rawptr[byte] // after send, bytes of a writer that waits until they are gone
+	left    int          // of lent
 	window  int          // what may still be sent
 	fin     bool         // the response ends with send
 	done    bool         // END_STREAM is queued
@@ -93,6 +97,7 @@ type __H2Stream struct {
 	refused bool         // not processed: the request may be sent again
 	why     string       // the stream failed
 	waiting bool         // its task waits on rd for another to read
+	whole   int          // recv is to hold all of the body, up to this much; -1: it is read as it comes
 }
 
 type __Mux struct {
@@ -104,7 +109,8 @@ type __Mux struct {
 	initial  int  // on a new stream, as the client says
 	room     int  // what the client may still send on the connection
 	unacked  int  // of that, to give back
-	step     int  // how much is given back at once
+	step     int  // how much of a stream's window is given back at once
+	back     int  // and of the connection's
 	lax      bool // DATA for any stream that is gone is let pass, as a client does
 	held     int  // bytes of bodies that Handle routes have collected
 	most     int  // of held, before only one of them goes on
@@ -128,7 +134,7 @@ type __Mux struct {
 
 func __new_mux(wake own chan bool, room_for own chan bool, most int) __Mux {
 	now := __now()
-	return __Mux{ctl: []byte{}, streams: []*__H2Stream{}, hpack: __new_hpack(), last: 0, window: 65535, initial: 65535, room: __connWindow, unacked: 0, step: __windowStep, lax: false, held: 0, most: most, budget: __allowance, refilled: now, turn: 0, since: now, block: []byte{}, on: 0, ends: false, self: false, begun: 0, leaving: false, told: false, dead: false, over: false, resets: []int{}, wake: wake, room_for: room_for}
+	return __Mux{ctl: []byte{}, streams: []*__H2Stream{}, hpack: __new_hpack(), last: 0, window: 65535, initial: 65535, room: __connWindow, unacked: 0, step: __windowStep, back: __windowStep, lax: false, held: 0, most: most, budget: __allowance, refilled: now, turn: 0, since: now, block: []byte{}, on: 0, ends: false, self: false, begun: 0, leaving: false, told: false, dead: false, over: false, resets: []int{}, wake: wake, room_for: room_for}
 }
 
 // __now is a time in nanoseconds that only goes forward.
@@ -215,6 +221,7 @@ func (m mut __Mux) __kill(i int) {
 	m.streams[i].reset = true
 	m.streams[i].send.clear()
 	m.streams[i].sent = 0
+	m.streams[i].left = 0
 	m.streams[i].recv = []byte{}
 	m.streams[i].pos = 0
 	__nudge(m.streams[i].rd)
@@ -290,13 +297,49 @@ func (m mut __Mux) __give(i int) {
 		}
 	}
 	n := m.streams[i].used
-	if n < m.step || m.streams[i].ended || m.streams[i].reset {
+	if m.streams[i].ended || m.streams[i].reset {
+		return
+	}
+	if m.streams[i].whole >= 0 {
+		// Room for all that is announced, or else for twice as much as has
+		// come: whoever waits for room costs both sides a wake.
+		room := m.streams[i].room
+		left := m.streams[i].length - m.streams[i].got
+		want := min(max(2 * m.streams[i].got, 2 * m.step), __aheadMost)
+		if left >= 0 {
+			want = min(left, __aheadMost)
+		}
+		if room >= want || (left != want && room > want / 2) {
+			return
+		}
+		n = want - room
+	} else if n < m.step {
 		return
 	}
 	m.streams[i].used = 0
 	m.streams[i].room += n
 	m.__note(__fWindow, m.streams[i].id, n)
 	__nudge(m.wake)
+}
+
+// __hold has a stream collect its whole body, which spares its task to wake for
+// every piece.
+func (m mut __Mux) __hold(i int) {
+	length := m.streams[i].length
+	if len(m.streams[i].recv) > m.streams[i].whole || length > m.streams[i].whole {
+		m.__too_large(i)
+		return
+	}
+	ahead := min(length, __aheadMost) - m.streams[i].got
+	if ahead > 0 {
+		m.streams[i].recv.reserve(ahead)
+	}
+	m.__give(i)
+}
+
+func (m mut __Mux) __too_large(i int) {
+	m.streams[i].why = "http: response body too large"
+	m.__abandon(m.streams[i].id, __eCancel)
 }
 
 // ---- reading ----
@@ -321,7 +364,7 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 	// doesn't read holds up its own stream only, by the stream's window.
 	m.room -= n
 	m.unacked += n
-	if m.unacked >= m.step {
+	if m.unacked >= m.back {
 		m.__note(__fWindow, 0, m.unacked)
 		m.room += m.unacked
 		m.unacked = 0
@@ -365,9 +408,15 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 	if flags & __padded != 0 {
 		start = 1
 	}
-	if m.streams[i].deaf {
+	whole := m.streams[i].whole
+	if whole >= 0 && len(m.streams[i].recv) + length > whole {
+		m.__too_large(i)
+		return __eNone
+	}
+	if m.streams[i].deaf || whole >= 0 {
 		m.streams[i].used += length
-	} else if length > 0 {
+	}
+	if length > 0 && !m.streams[i].deaf {
 		if m.streams[i].pos > 0 && m.streams[i].pos == len(m.streams[i].recv) {
 			m.streams[i].recv.clear()
 			m.streams[i].pos = 0
@@ -377,10 +426,12 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 	if end {
 		m.streams[i].ended = true
 	}
-	if pad > 0 || m.streams[i].deaf {
+	if pad > 0 || m.streams[i].deaf || whole >= 0 {
 		m.__give(i)
 	}
-	__nudge(m.streams[i].rd)
+	if whole < 0 || end {
+		__nudge(m.streams[i].rd)
+	}
 	return __eNone
 }
 
@@ -561,10 +612,19 @@ func (m mut __Mux) __gather(out mut []byte) {
 			continue
 		}
 		have := len(m.streams[i].send) - m.streams[i].sent
-		k := max(0, min(min(have, __maxFrame), min(m.streams[i].window, m.window)))
-		end := m.streams[i].fin && k == have
+		lent := have == 0 && m.streams[i].left > 0
+		if lent {
+			have = m.streams[i].left
+		}
+		k := max(0, min(min(have, __dataFrame), min(m.streams[i].window, m.window)))
+		end := m.streams[i].fin && k == have && (lent || m.streams[i].left == 0)
 		if k == 0 && !end {
 			continue
+		}
+		if len(out) > 0 && len(out) + 9 + k > __sendMost {
+			// It would take a write of its own.
+			m.turn = (m.turn + n - 1) % n
+			break
 		}
 		flags := 0
 		if end {
@@ -574,20 +634,28 @@ func (m mut __Mux) __gather(out mut []byte) {
 		}
 		__put_frame(out, k, __fData, flags, m.streams[i].id)
 		if k > 0 {
-			at := m.streams[i].sent
-			__put_bytes(out, m.streams[i].send[at:at + k])
-			m.streams[i].sent += k
+			if lent {
+				__put_raw(out, m.streams[i].lent, k)
+				m.streams[i].lent = ptr_add(m.streams[i].lent, k)
+				m.streams[i].left -= k
+			} else {
+				at := m.streams[i].sent
+				__put_bytes(out, m.streams[i].send[at:at + k])
+				m.streams[i].sent += k
+			}
 			m.streams[i].window -= k
 			m.window -= k
 			// A client that reads gives back a window of a few KB at a time: one
 			// that dribbles it, a byte at a time, earns nothing.
 			m.__earn(k / 512)
-			if k == have {
+			if k == have && !lent {
 				m.streams[i].send.clear()
 				m.streams[i].sent = 0
 			}
 		}
-		__nudge(m.streams[i].wr)
+		if m.streams[i].left == 0 {
+			__nudge(m.streams[i].wr)
+		}
 		idle = 0
 	}
 }
