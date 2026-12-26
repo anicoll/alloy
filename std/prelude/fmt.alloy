@@ -16,6 +16,11 @@ func __fmt_new() __Fmt {
 	return __Fmt{buf: make([]byte, 0, 64)}
 }
 
+// __fmt_on is a sink that writes to the end of b: a __Fmt is just its list.
+func __fmt_on(b mut []byte) &mut __Fmt {
+	return ptr_mut(ptr_cast[__Fmt](ptr_of(b)))
+}
+
 // __bytes appends n bytes at p.
 func (f mut __Fmt) __bytes(p rawptr[byte], n int) {
 	at := len(f.buf)

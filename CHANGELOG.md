@@ -23,6 +23,8 @@ promises.
 
 ### Added
 
+- `fmt.Append`, `Appendf` and `Appendln`, which format onto the end of a
+  `[]byte` without making a string first.
 - Packages from other git repositories, each at a fixed version: `alloy.mod`
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an

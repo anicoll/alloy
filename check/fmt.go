@@ -13,10 +13,11 @@ import (
 
 // The fmt functions are expanded here, from the static types of their
 // arguments: a block that makes a sink, calls one method per piece, and hands
-// the sink to stdout, stderr, a string or an error.
+// the sink to stdout, stderr, a string or an error. For Append the sink is the
+// list itself.
 
 type fmtFunc struct {
-	dest   string // prelude function that takes the sink; "" = first argument is a writer
+	dest   string // prelude function that takes the sink; "" = first argument is a writer, intoList = a []byte
 	format bool   // the first argument is a format string
 	line   bool   // spaces between arguments and a newline
 }
@@ -27,7 +28,11 @@ var fmtFuncs = map[string]fmtFunc{
 	"Sprintln": {"__fmt_string", false, true}, "Sprint": {"__fmt_string", false, false}, "Sprintf": {"__fmt_string", true, false},
 	"Fprintln": {"", false, true}, "Fprint": {"", false, false}, "Fprintf": {"", true, false},
 	"Errorf": {"__fmt_error", true, false},
+	"Appendln": {intoList, false, true}, "Append": {intoList, false, false}, "Appendf": {intoList, true, false},
 }
+
+// intoList is the prelude function that makes a []byte a sink.
+const intoList = "__fmt_on"
 
 // Flags of the sink's methods (docs/CONTRACTS.md).
 const (
@@ -84,9 +89,85 @@ type piece struct {
 }
 
 func (f *fn) fmtCall(name string, args []arg, pos ast.Pos) *opd {
+	return f.fmtInto(name, args, pos, nil)
+}
+
+// appendedTo checks the list that fmt.Append takes over.
+func (f *fn) appendedTo(name string, a *arg, pos ast.Pos) *opd {
+	c := f.c
+	want := c.U.List(c.tByte)
+	o := f.argOpd(a, want)
+	if o.isBad(c) {
+		return o
+	}
+	if o.t == nil || f.noRef(o).t != want {
+		return f.bad(o.pos, "fmt.%s needs a []byte, not %s", name, f.describe(o))
+	}
+	if o.place && (o.t.Kind == types.Ref || o.v == nil || !o.v.owned) {
+		return f.bad(pos, "fmt.%s takes over the list, but %s is borrowed here", name, o.text()).
+			help(f, "assign the result to it: "+o.text()+" = fmt."+name+"("+o.text()+", ..)")
+	}
+	if !o.place && o.t.Kind == types.Ref {
+		return f.bad(pos, "fmt.%s takes over the list, but %s is only borrowed", name, o.text()).help(f, "clone it first: "+o.text()+".clone()")
+	}
+	return o
+}
+
+// fmtAppendInPlace turns xs = fmt.Appendf(xs, ..) into writing at the end of
+// xs, which then needn't be owned.
+func (f *fn) fmtAppendInPlace(lhs ast.Expr, p *opd, rhs arg, pos ast.Pos) bool {
+	call, ok := rhs.e.(*ast.Call)
+	if !ok || call.Spread || len(call.Args) == 0 || p.t != f.c.U.List(f.c.tByte) && !(p.t.Kind == types.Ref && p.t.Elem == f.c.U.List(f.c.tByte)) {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.Selector)
+	if !ok || fmtFuncs[sel.Name].dest != intoList || exprString(call.Args[0]) != exprString(lhs) || !simplePlace(lhs) {
+		return false
+	}
+	if im := f.importOf(sel.X); im == nil || im.pkg.path != "fmt" || im.pkg.kind != pkgStd {
+		return false
+	}
+	q := *p
+	q.name = exprString(lhs)
+	f.emitOK(pos, f.fmtInto(sel.Name, argsOf(call.Args[1:]), sel.X.Position(), &q))
+	return true
+}
+
+// early evaluates an argument of fmt.Append before the list is lent to the
+// sink, so that it may say len(b) or b[0].
+func (f *fn) early(o *opd) *opd {
+	if o == nil || o.cv != nil {
+		return o
+	}
+	if o.t == nil {
+		x := f.toValue(o)
+		if x.Type() == f.c.bad {
+			return o
+		}
+		o = f.typed(o, x.Type())
+	}
+	if o.place && !f.c.isCopy(o.t) {
+		return o
+	}
+	return f.hidden("an argument", o)
+}
+
+// fmtInto is fmtCall; into is the list that Append writes to in place, and is
+// then not among args.
+func (f *fn) fmtInto(name string, args []arg, pos ast.Pos, into *opd) *opd {
 	c := f.c
 	ff := fmtFuncs[name]
 	var w *opd
+	if ff.dest == intoList && into == nil {
+		if len(args) == 0 {
+			return f.bad(pos, "fmt.%s needs a []byte", name)
+		}
+		w = f.appendedTo(name, &args[0], pos)
+		args = args[1:]
+		if w.isBad(c) {
+			return w
+		}
+	}
 	if ff.dest == "" {
 		if len(args) == 0 {
 			return f.bad(pos, "fmt.%s needs a writer", name)
@@ -147,6 +228,23 @@ func (f *fn) fmtCall(name string, args []arg, pos ast.Pos) *opd {
 	}
 	n := len(c.d.Diags)
 	r := f.blockExpr(pos, func() *opd {
+		if ff.dest == intoList {
+			for i := range ps {
+				if p := &ps[i]; p.o != nil {
+					p.o = f.early(p.o)
+					p.sp.widthOp, p.sp.precOp = f.early(p.sp.widthOp), f.early(p.sp.precOp)
+				}
+			}
+			list := into
+			if list == nil {
+				list = f.hidden("t", w)
+			}
+			f.fmtPieces(f.hidden("fmt."+name, f.preludeCall(pos, intoList, list)), ps, pos)
+			if into != nil {
+				return f.void(pos)
+			}
+			return f.moveOf(list)
+		}
 		sink := f.fmtSink(pos)
 		f.fmtPieces(sink, ps, pos)
 		if w == nil {
