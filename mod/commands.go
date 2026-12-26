@@ -207,6 +207,9 @@ func Get(dir, arg string, log io.Writer) error {
 		}
 	}
 	if m == nil {
+		if err := g.stopped(); err != nil {
+			return err
+		}
 		// Only now by the path of a package: a repository could have said that
 		// there is a module of its own at it.
 		if m = p.packageInCache(path, query); m != nil {

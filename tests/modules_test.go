@@ -601,7 +601,9 @@ func interrupt(t *testing.T, r runner, sig os.Signal) {
 		t.Fatal(err)
 	}
 	r.run(app, 0, args("mod init example.com/ann/app"))
-	cmd := exec.Command(r.alloyc, "get", "example.com/a/b")
+	// A downloaded copy with the package isn't used instead.
+	writeTree(t, moduleCache(t), map[string]string{"example.com/a/b@v1.0.0/sub/x.alloy": "package sub\n"})
+	cmd := exec.Command(r.alloyc, "get", "example.com/a/b/sub@v1.0.0")
 	var out strings.Builder
 	cmd.Dir, cmd.Stdout, cmd.Stderr = app, &out, &out
 	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
