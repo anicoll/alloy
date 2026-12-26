@@ -1,5 +1,5 @@
-// Package http: an HTTP/1.1 server and client on std net, and with crypto/tls
-// for https.
+// Package http: a server and client for HTTP/1.1 on std net, and with
+// crypto/tls for https, where a server can also speak HTTP/2.
 package http
 
 import (

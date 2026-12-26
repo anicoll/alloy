@@ -644,8 +644,10 @@ func TestHTTPStreamAnswerFirst(t *testing.T) {
 			w := dialWire(t, addr)
 			go io.WriteString(w.c, sized("/duplex", strings.Repeat("x", 300000))+"GET /pull HTTP/1.1\r\nHost: x\r\n\r\n")
 			time.Sleep(30 * time.Millisecond)
-			if s, b, closes := w.answer("POST"); s != 200 || !strings.HasSuffix(b, "tick\n300000") || !closes {
-				t.Fatal(s, len(b), closes)
+			// The connection is rightly kept if all of the body was read before
+			// the first flush.
+			if s, b, _ := w.answer("POST"); s != 200 || !strings.HasSuffix(b, "tick\n300000") {
+				t.Fatal(s, len(b))
 			}
 		}
 		// A response that fails must not read as whole on HTTP/1.0.

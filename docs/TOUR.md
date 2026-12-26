@@ -539,7 +539,8 @@ keep it. Programs in [../examples](../examples) show more.
 
 ## Networking
 
-`net` has TCP, UDP and Unix sockets; `http` an HTTP/1.1 server and client. A
+`net` has TCP, UDP and Unix sockets; `http` a server and client for HTTP/1.1,
+and HTTP/2 for servers. A
 call that waits parks its task, so a connection costs a task and no thread.
 Sockets close when dropped.
 
@@ -587,7 +588,10 @@ see [CONCURRENCY.md](CONCURRENCY.md#panics-in-handlers).
 
 `http.Get("https://..")` works too, and `srv.ListenAndServeTLS(addr, "cert.pem",
 "key.pem")` serves https. Both use the system's OpenSSL 3, loaded at the first
-use. `crypto/tls` has `Dial`, `Listen` and `Config` for other protocols. A client
+use. With `srv.HTTP2 = true` the https server also speaks HTTP/2 to clients
+that ask for it: the handlers are the same, and one connection carries many
+requests at once, each in a task of its own.
+`crypto/tls` has `Dial`, `Listen` and `Config` for other protocols. A client
 checks the server's certificate and name; to trust an authority of your own:
 
 ```go

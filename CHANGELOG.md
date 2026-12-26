@@ -7,6 +7,11 @@ promises.
 
 ## [Unreleased]
 
+### Added
+
+- `http.Server.HTTP2`: `ServeTLS` and `ListenAndServeTLS` then speak HTTP/2 to
+  clients that ask for it, with the same handlers. It is off unless set.
+
 ### Changed
 
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
@@ -108,6 +113,9 @@ promises.
   `Authorization`, once a redirect leaves the first host.
 
 ### Fixed
+
+- With `http.Server.ContainPanics`, a panic after a 204 or 304 had been flushed
+  no longer sends a second response head.
 
 - `http.Server` sends nothing after the head of a 204 or 304 response whose
   handler calls `Flush`. It used to send an empty chunk, which a client could

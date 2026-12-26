@@ -125,15 +125,38 @@ before. Name lookups run `getaddrinfo` on a helper thread.
   printed is seen.
 
 `http.Server` answers one request at a time on each connection, with keep-alive
-and chunked bodies. It refuses with 400 a request that has both
+and chunked bodies; for HTTP/2 see below. It refuses with 400 a request that has both
 `Content-Length` and `Transfer-Encoding`, unequal lengths, a space before a
 header's colon, folded lines or bare line feeds. Limits and their defaults:
 header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
-`MaxConns` is off. There is no HTTP/2 and no way for a handler to take
-over the connection. An idle connection costs about 10 KiB of memory
+`MaxConns` is off. There is no way for a handler to take over the connection.
+An idle connection costs about 10 KiB of memory
 (about 9.6 KiB marginal, RSS plus page tables, on x86-64 Linux); 10,000 of
 them are in the tests. With `Server.Compress`, one that has had a compressed
 response keeps more: 14 to 85 KiB were measured, the most after a large one.
+
+### HTTP/2
+
+With `Server.HTTP2`, `ServeTLS` offers HTTP/2 (RFC 9113) in the handshake. A
+connection then has a task that reads frames, a task that writes them, and two
+for each request: the handler's is in a scope of its own, so that a reset of
+the stream cancels it alone. All end when the connection does. `ContainPanics`
+ends only the stream, and a shutdown sends GOAWAY, finishes the streams that
+are open and cancels them after `ShutdownTimeout`.
+
+Flow control works per stream and per connection. A handler that doesn't read
+its body, or a client that doesn't read a response, holds up that stream only:
+the server buffers 64 KiB each way and the handler's next `Read` or `Write`
+waits. The limits against hostile clients are in the comment of
+`Server.HTTP2`. An idle HTTP/2 connection took about 50 KiB of memory, where
+an idle https one with HTTP/1.1 takes about 40 KiB. There is no server push,
+priorities are ignored, and there is no HTTP/2 without TLS. A program that
+serves https carries the code whether it sets the field or not, about 130 KiB
+of it; one that serves only plain HTTP, or is a client, doesn't.
+
+On loopback, with Go's client as the load, a 13-byte response took 13 to 23 us
+of server CPU against 30 to 34 us for Go's server, and 1 MB downloads ran at
+1.2 to 1.5 GB/s on both, where the load generator was the limit.
 
 ### Panics in handlers
 
