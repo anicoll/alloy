@@ -259,19 +259,27 @@ not one compiled for this CPU as the Alloy programs are.
 | deflate1 (level 1, 60 times) | 1.12 | 2.82 | 1.76 |
 | inflate (100 times) | 0.76 | 1.39 | 2.74 |
 
-On 4 MB of Go source code, in MB of input a second (compression) and of output a second
-(decompression), with the size of the output:
+Times on this machine vary by up to one and a half times from run to run and from core to
+core, so only larger differences say anything. Single calls, the lowest and highest of the
+best rates of 6 runs, in MB of input a second (compression) and of output a second
+(decompression), with the size of the output, on 4 MB of Go source code:
 
-| Level | Alloy | zlib | Go |
+| Level | Alloy | Go | zlib (best of 3) |
 |---|---|---|---|
-| 1 | 216, 1264 kB | 106, 1246 kB | 147, 1249 kB |
-| 4 | 143, 1072 kB | 70, 1077 kB | 111, 1121 kB |
-| 6 | 107, 1043 kB | 33, 1024 kB | 85, 1056 kB |
-| 9 | 44, 1027 kB | 20, 1019 kB | 22, 1019 kB |
-| decompress (level 6) | 825 | 361 | 207 |
+| 1 | 136 to 217, 1264 kB | 121 to 139, 1249 kB | 106, 1246 kB |
+| 4 | 76 to 123, 1072 kB | 88 to 139, 1121 kB | 70, 1077 kB |
+| 6 | 67 to 116, 1043 kB | 69 to 114, 1056 kB | 33, 1024 kB |
+| 9 | 29 to 47, 1027 kB | 21 to 29, 1019 kB | 20, 1019 kB |
+| decompress (level 6) | 665 to 870 | 189 to 213 | 361 |
 
-- We lose to Go at level 6 on the log text, by about a tenth. On the source code we are
-  faster, with output 1 % smaller than Go's and 2 % larger than zlib's.
+- At level 6 Alloy and Go are about equal on the source code, at levels 1 and 4 too.
+  Decompression is clearly faster than Go's and zlib's.
+- On the log text Go is ahead at most levels. At level 6, on the same core, Go's best
+  call reached 64 to 105 MB/s and Alloy's 54 to 62; the means of 20 calls were 51 to 85
+  and 47 to 51.
+- The table of whole programs above shows a smaller lead for Go than single calls do. Each
+  of its figures is the quickest of 7 runs, and a run adds up 20 calls, so a quick call
+  counts for little; it also includes making the text and one decompression.
 - Levels 4 to 9 leave out matches of 4 bytes from more than 4 KB back. That makes the
   output smaller on text, which lets level 6 try 16 earlier positions, not 64.
 - `gzip` adds `hash/crc32`, which uses carry-less multiplication: about 25 GB/s from 4 KB

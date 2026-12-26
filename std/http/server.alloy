@@ -80,17 +80,17 @@ type ResponseWriter struct {
 	close  bool
 	// 0 without Server.Compress, 1 if the client doesn't take gzip, 2 if it does.
 	encoding int
-	// Compresses a response that is sent in chunks, while packing. It is kept
-	// for the connection's next one: making it costs more than using it.
-	packer  Option[gzip.__Packer]
-	packing bool
-	packed  []byte // its output
+	// The compressor of a response that is sent in chunks, from the server's
+	// pool for as long as the response takes, and its output.
+	pool   Shared[Mutex[[]gzip.__Packer]]
+	packer Option[gzip.__Packer]
+	packed []byte
 	// For HEAD, set once GET would have started sending: whether that varies.
 	flushed Option[bool]
 }
 
-func __new_writer(c own __Stream) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, packer: None, packing: false, packed: []byte{}, flushed: None}
+func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]]) ResponseWriter {
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None}
 }
 
 func (w mut ResponseWriter) __reset() {
@@ -103,13 +103,41 @@ func (w mut ResponseWriter) __reset() {
 	w.http10 = false
 	w.close = false
 	w.encoding = 0
-	w.packing = false
 	w.flushed = None
-	if list_cap(w.packed) > 1 << 20 {
-		w.packed = []byte{}
+}
+
+// __takePacker readies a compressor: one that another response has given back,
+// or a new one.
+func (w mut ResponseWriter) __takePacker() {
+	w.packer = w.pool.get().with(func(m mut []gzip.__Packer) Option[gzip.__Packer] {
+		return m.pop()
+	})
+	if Some(p) := w.packer {
+		p.__reset(__compressLevel)
+	} else {
+		w.packer = Some(gzip.__newPacker(__compressLevel))
 	}
-	if list_cap(w.body) > 1 << 20 {
+}
+
+// __release is for when a response is over, sent or not: an idle connection
+// holds no compressor and no large buffer. The server keeps one compressor for
+// each CPU at most.
+func (w mut ResponseWriter) __release() {
+	if w.packer.is_some() {
+		var held = replace(w.packer, None)
+		w.pool.get().with(func(m mut []gzip.__Packer) {
+			if len(m) < rt_num_cpus() {
+				if Some(p) := held.take() {
+					m.append(p)
+				}
+			}
+		})
+	}
+	if list_cap(w.body) > __keepBuffer {
 		w.body = []byte{}
+	}
+	if list_cap(w.packed) > __keepBuffer {
+		w.packed = []byte{}
 	}
 }
 
@@ -168,7 +196,8 @@ func (w mut ResponseWriter) WriteString(s string) {
 // Write adds to the body. With WriteString it makes the writer an io.Writer and
 // a target for fmt.Fprintf.
 func (w mut ResponseWriter) Write(data []byte) Result[int] {
-	if !w.head && !w.__bodiless() && len(data) > 65536 && !w.http10 {
+	// Untyped and compressible only with a body: that goes the general way.
+	if !w.head && !w.__bodiless() && len(data) > 65536 && !w.http10 && (w.sent || w.typed || w.encoding == 0) {
 		// Large: send it from where it is, as a chunk of its own.
 		w.Flush()?
 		w.__send_chunk(data)?
@@ -201,6 +230,11 @@ func (w mut ResponseWriter) Error(code int, message string) {
 // twice as fast as the default for output a few percent larger.
 const __compressFrom = 1024
 const __compressLevel = 4
+
+// How much of a large write is compressed before it is sent, and the largest
+// buffer that a connection keeps between responses.
+const __piece = 65536
+const __keepBuffer = 262144
 
 // __compressible reports whether Server.Compress applies to this response,
 // for a client that takes gzip.
@@ -319,15 +353,19 @@ func (w mut ResponseWriter) __check(r own Result[int]) Result[void] {
 // __send_chunk sends a part of a response in pieces, compressed if the whole
 // is.
 func (w mut ResponseWriter) __send_chunk(data []byte) Result[void] {
-	if w.packing {
-		if len(data) == 0 {
-			return Ok()
+	if w.packer.is_some() {
+		// In pieces, so that the output never grows large.
+		at := 0
+		for at < len(data) {
+			end := min(at + __piece, len(data))
+			if Some(p) := w.packer {
+				p.__add(data[at:end])
+				p.__flush()
+			}
+			w.__send_packed()?
+			at = end
 		}
-		if Some(p) := w.packer {
-			p.__add(data)
-			p.__flush()
-		}
-		return w.__send_packed()
+		return Ok()
 	}
 	return w.__send_raw(data)
 }
@@ -368,20 +406,25 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		}
 		return Ok()
 	}
+	if w.__bodiless() {
+		// The head is all there is: no length, no chunks.
+		if !w.sent {
+			w.__start(-2, w.__compressible(), false)
+			w.sent = true
+			w.__check(w.c.Write(w.out))?
+		}
+		w.body.clear()
+		return Ok()
+	}
 	if !w.sent {
 		if w.http10 {
 			// No chunks: the end of the connection ends the body.
 			w.close = true
 		}
 		vary := w.__compressible()
-		packed := vary && w.encoding == 2 && !w.__bodiless()
+		packed := vary && w.encoding == 2
 		if packed {
-			if Some(p) := w.packer {
-				p.__reset(__compressLevel)
-			} else {
-				w.packer = Some(gzip.__newPacker(__compressLevel))
-			}
-			w.packing = true
+			w.__takePacker()
 		}
 		w.__start(-1, vary, packed)
 		w.sent = true
@@ -400,13 +443,13 @@ func (w mut ResponseWriter) __finish() Result[void] {
 	}
 	if w.sent {
 		w.Flush()?
-		if w.packing {
+		if w.packer.is_some() {
 			if Some(z) := w.packer {
 				z.__finish()
 			}
 			w.__send_packed()?
 		}
-		if !w.http10 {
+		if !w.http10 && !w.__bodiless() {
 			w.__check(w.c.WriteString("0\r\n\r\n"))?
 		}
 		return Ok()
@@ -460,9 +503,9 @@ type Server struct {
 	// it: text, JSON, XML, JavaScript and WebAssembly of 1 KB or more, and
 	// those sent in pieces. A response with its own Content-Encoding, a strong
 	// ETag, "Cache-Control: no-transform" or a range is left as it is. It is
-	// off unless set. A connection that has had a response compressed in pieces
-	// keeps about half a megabyte for the next one. Don't set it where a compressed response holds both a
-	// secret and text that an attacker chooses: its length can give the secret
+	// off unless set. A compressor takes about half a megabyte while a response
+	// is sent in pieces; one for each CPU is kept for later responses. Don't
+	// set it where a compressed response holds both a secret and text that an attacker chooses: its length can give the secret
 	// away. Request bodies are never decompressed.
 	Compress bool
 }
@@ -887,10 +930,10 @@ func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
 	return true
 }
 
-func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle) {
+func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own Shared[Mutex[[]gzip.__Packer]]) {
 	remote := c.RemoteAddr()
 	fd := int(c.Fd())
-	w := __new_writer(c)
+	w := __new_writer(c, pool)
 	if secure && !__greet(w.c, s, idle, remote) {
 		return
 	}
@@ -1003,7 +1046,9 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle) {
 		}
 		w.c.SetWriteTimeout(s.WriteTimeout)
 		s.__dispatch(parsed.req, w)
-		if w.__finish().is_err() {
+		done := w.__finish()
+		w.__release()
+		if done.is_err() {
 			w.c.Abort()
 			return
 		}
@@ -1013,8 +1058,8 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle) {
 	}
 }
 
-func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool) {
-	__serve_conn(c, secure, s, idle)
+func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]gzip.__Packer]]) {
+	__serve_conn(c, secure, s, idle, pool)
 	if s.MaxConns > 0 {
 		_ = <-slots
 	}
@@ -1063,6 +1108,8 @@ func [T any] (s Server) ServeTLSUntil(l tls.Listener, stop chan T) Result[void] 
 
 func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, wrap func(own C) __Stream) Result[void] {
 	idle := __new_idle()
+	spare := []gzip.__Packer{}
+	pool := shared(mutex(spare))
 	finished := make(chan bool, 1)
 	scopes := make(chan rawptr[byte], 1)
 	slots := make(chan bool, max(s.MaxConns, 1))
@@ -1079,7 +1126,7 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 				match l.Accept() {
 					Ok(c) => {
 						delay = 0
-						go __conn_task(wrap(c), secure, s, idle, slots)
+						go __conn_task(wrap(c), secure, s, idle, slots, pool.clone())
 					}
 					Err(e) => {
 						if s.MaxConns > 0 {

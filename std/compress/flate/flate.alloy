@@ -115,9 +115,6 @@ func (c mut __Chunker) __reset() {
 	c.z.nbits = 0
 	c.z.ntokens = 0
 	c.z.out.clear()
-	if list_cap(c.z.out) > 1 << 20 {
-		c.z.out = []byte{}
-	}
 }
 
 // __add takes as much of data as there is room for, and says how much.

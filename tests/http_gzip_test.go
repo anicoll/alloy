@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -93,6 +94,18 @@ func main() Result[void] {
 			}
 			return Ok()
 		}
+		if kind == "bodiless" {
+			w.WriteHeader(204 + 100 * len(r.Query))
+			w.Flush()?
+			w.WriteString("never sent")
+			w.Flush()?
+			_ = w.Write([]byte(strings.Repeat("x", 100000)))?
+			return Ok()
+		}
+		if kind == "untyped" {
+			_ = w.Write([]byte(strings.Repeat("u", 200000)))?
+			return Ok()
+		}
 		if kind == "large" {
 			for _ := range 30 {
 				w.WriteString(text())
@@ -118,6 +131,7 @@ func main() Result[void] {
 	return srv.Serve(l)
 }
 `)
+	pid := 0 // of the server started last
 	start := func(args ...string) string {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		t.Cleanup(cancel)
@@ -130,6 +144,7 @@ func main() Result[void] {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+		pid = cmd.Process.Pid
 		addr, err := bufio.NewReader(errs).ReadString('\n')
 		if err != nil {
 			t.Fatal(err)
@@ -300,6 +315,58 @@ func main() Result[void] {
 		plain, err := io.ReadAll(z)
 		if want := fmt.Sprintf("%[1]s piece 0\n%[1]s piece 1\n%[1]s piece 2\n", query); err != nil || string(plain) != want {
 			t.Errorf("response %d: %q %v", i, plain, err)
+		}
+	}
+
+	// Nothing follows the head of a 204 or 304, flushed or not: the next
+	// response on the connection starts right there.
+	for query, status := range map[string]string{"": "204", "x": "304"} {
+		c, err := net.Dial("tcp", strings.TrimPrefix(on, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetDeadline(time.Now().Add(20 * time.Second))
+		fmt.Fprintf(c, "GET /bodiless?%s HTTP/1.1\r\nHost: x\r\n\r\nGET /small HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n", query)
+		all, err := io.ReadAll(c)
+		c.Close()
+		first, rest, _ := strings.Cut(string(all), "\r\n\r\n")
+		if err != nil || !strings.HasPrefix(first, "HTTP/1.1 "+status) || strings.Contains(first, "Transfer-Encoding") || strings.Contains(first, "Content-Length") || !strings.HasPrefix(rest, "HTTP/1.1 200") {
+			t.Errorf("%s then another: %q %v", status, all, err)
+		}
+	}
+	// A large untyped write is text to HEAD and GET alike.
+	got, _ := get("GET", on+"/untyped", "gzip", "")
+	head, _ := get("HEAD", on+"/untyped", "gzip", "")
+	if got.Header.Get("Content-Encoding") != "gzip" || head.Header.Get("Content-Encoding") != "gzip" {
+		t.Errorf("untyped: GET %v, HEAD %v", got.Header, head.Header)
+	}
+	// Idle connections hold no compressor and no large buffer.
+	if _, err := os.Stat("/proc/self/status"); err == nil && os.Getenv("ALLOY_SANITIZE") == "" {
+		rss := func() (kb int) {
+			now, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+			_, after, _ := strings.Cut(string(now), "VmRSS:")
+			fmt.Sscan(after, &kb)
+			return kb
+		}
+		before := rss()
+		var clients []*http.Client
+		for range 100 {
+			client := &http.Client{Transport: &http.Transport{DisableCompression: true}, Timeout: 20 * time.Second}
+			clients = append(clients, client)
+			req, _ := http.NewRequest("GET", on+"/pieces?"+strings.Repeat("m", 10), nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			res, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			io.Copy(io.Discard, res.Body)
+			res.Body.Close()
+		}
+		if grown := rss() - before; grown > 20000 {
+			t.Errorf("100 idle connections hold %d KB", grown)
+		}
+		for _, client := range clients {
+			client.CloseIdleConnections()
 		}
 	}
 

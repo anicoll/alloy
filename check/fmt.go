@@ -393,7 +393,9 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		}
 		f.sinkCall(sink, "str", pos, s, w, p, flags(extra))
 	}
-	if sp.verb == 'v' || sp.verb == 's' || sp.verb == 'q' {
+	// As in Go, %d of a type with a String method prints its fields; not where
+	// one of them would give away an address, as in a key of crypto/aead.
+	if sp.verb == 'v' || sp.verb == 's' || sp.verb == 'q' || sp.verb == 'd' && holdsAddress(t) {
 		if s := f.stringer(o, pos); s != nil {
 			str(s)
 			return
@@ -500,6 +502,20 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		h := f.fmtFn(t, pos)
 		f.emit(&hir.ExprStmt{Pos: pos, X: f.callHIR(pos, h, f.use(sink, h.Params[0].Type, "the sink"), f.use(o, h.Params[1].Type, ""), f.intConst(int64(sp.flags), pos))})
 	}
+}
+
+// holdsAddress reports whether t is a struct with a rawptr field, which only
+// the standard library declares.
+func holdsAddress(t *types.Type) bool {
+	if t.Kind != types.Struct || t.Named.Iface {
+		return false
+	}
+	for _, field := range t.Named.Fields {
+		if field.Type.Kind == types.RawPtr {
+			return true
+		}
+	}
+	return false
 }
 
 // stringer is the text of an error, or of a type with a String method.

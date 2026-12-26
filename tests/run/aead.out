@@ -8,3 +8,4 @@ Err(aead: the message can't be opened: it was changed, or the key or the additio
 true
 28 Ok([])
 aead.Key(secret) [aead.Key(secret)]
+aead.Key(secret) aead.Key(secret)|[aead.Key(secret)]
