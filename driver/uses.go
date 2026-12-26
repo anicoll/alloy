@@ -26,7 +26,7 @@ func ReportUses(dir, module string, w io.Writer) error {
 	if err != nil || p == nil || p.Modules[module] == nil {
 		return err
 	}
-	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}, Uses: new([]check.Use)}}
+	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}, Uses: new([]check.Use), C: new([]check.CUse)}}
 	if err := l.embedded(); err != nil {
 		return err
 	}
@@ -79,6 +79,12 @@ func ReportUses(dir, module string, w io.Writer) error {
 	}
 	if len(lines) > 0 {
 		fmt.Fprintf(w, "alloyc: a build is refused unless %s allows what the packages in it use. For all of the above, if you trust them with it:\n%s", mod.FileName, strings.Join(lines, ""))
+	}
+	for _, u := range *l.in.C {
+		if !l.in.AllowC[u.Module] {
+			fmt.Fprintf(w, "alloyc: %s calls C. %s\n    %s\n", u.Module, check.CWarning, strings.Join(u.Lines(), "\n    "))
+			fmt.Fprintf(w, "alloyc: a build is refused without this line in %s. It is not part of the above: add it only if you trust the module with everything:\n\t%s\n", mod.FileName, u.AllowLine())
+		}
 	}
 	if bad {
 		fmt.Fprintf(w, "alloyc: %s has errors, so it may use more than was found\n", module)

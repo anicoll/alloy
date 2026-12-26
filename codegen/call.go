@@ -186,13 +186,18 @@ func (g *gen) externType(t *types.Type) (tys []string) {
 		return nil
 	case isPair(t):
 		return []string{"ptr", "i64"}
-	case t.Kind == types.String || t.Kind == types.List:
+	case t.Kind == types.String || t.Kind == types.List || isMutList(t):
 		return []string{"ptr", "i64"}
 	case g.isScalar(t):
 		return []string{g.regTy(t) + scalarExt(t)}
 	}
 	g.errorf("extern function: %s cannot cross to C", t)
 	return []string{"ptr"}
+}
+
+// isMutList: a mut []T, which C writes the elements of and can't grow.
+func isMutList(t *types.Type) bool {
+	return t.Kind == types.Ref && t.Mut && t.Elem.Kind == types.List
 }
 
 func (g *gen) declareExtern(f *mir.Func) {
@@ -226,7 +231,7 @@ func (e *fn) externCall(s *mir.Call, f *mir.Func, params []*types.Type, res *typ
 		t := params[i]
 		switch {
 		case isVoid(t):
-		case isPair(t) || t.Kind == types.String || t.Kind == types.List:
+		case isPair(t) || t.Kind == types.String || t.Kind == types.List || isMutList(t):
 			p, n := e.pairParts(o)
 			args = append(args, "ptr "+p, "i64 "+n)
 		default:

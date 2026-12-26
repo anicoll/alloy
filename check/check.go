@@ -30,13 +30,19 @@ type Input struct {
 	// symbols of each package of User start with.
 	Imports  map[Import]Imported
 	Prefixes map[string]string
-	// Dependencies are the keys of User that are of other modules. They can't
-	// declare extern functions: C is not held to the language's rules.
+	// Dependencies are the keys of User that are of other modules.
 	Dependencies map[string]bool
 	// Modules names the module of each of Dependencies, and Allow what each
 	// module may use of the system: names of service.All.
 	Modules map[string]string
 	Allow   map[string][]string
+	// AllowC has the modules that may call C, which no service implies. Link is
+	// the C libraries that each module names; the main module's key is "".
+	AllowC map[string]bool
+	Link   map[string][]string
+	// C is filled in when not nil, with the modules that call C. Nothing is
+	// reported then for those that AllowC lacks.
+	C *[]CUse
 	// Uses is filled in when not nil, with what every dependency uses. Nothing
 	// is reported then for what Allow lacks.
 	Uses *[]Use
@@ -161,7 +167,7 @@ type checker struct {
 
 	work    []*inst
 	externs map[string]*inst
-	clashes map[ast.Pos]string // externs declared again with another signature
+	clashes map[ast.Pos]*inst // externs declared again with another signature
 	funcs   []*hir.Func
 	deps    map[*hir.Func][]*hir.Func
 	owners  map[*hir.Func]owner // of functions with a source
@@ -211,7 +217,7 @@ type mutSite struct {
 
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
-		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]string{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{},
+		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {
@@ -233,9 +239,14 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	for i := 0; i < len(c.pkgList); i++ { // grows as imports are found
 		c.link(c.pkgList[i])
 	}
+	noC := c.checkC()
 	for _, p := range c.pkgList {
 		for _, fo := range p.funcs {
 			c.prepare(fo)
+			if fo.d.Extern && !p.std() && (fo.d.Recv != nil || len(fo.tparams) > 0) {
+				c.errf(fo.d.Pos, "extern func %s: a C function can't be a method or have type parameters", fo.d.Name).Help = "that includes parameters that are interfaces"
+				fo.bad = true
+			}
 		}
 	}
 	var entry *inst
@@ -275,7 +286,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	}
 	if in.Uses != nil {
 		*in.Uses = c.uses()
-	} else if len(d.Diags) == before {
+	} else if len(d.Diags) == before+noC {
 		c.checkServices()
 	}
 	if len(d.Diags) > before || start == nil {
@@ -365,9 +376,6 @@ func (c *checker) collect(key, name string, kind pkgKind, files []*ast.File) *pk
 					c.errf(d.Pos, "there are no init functions; call what is needed from main")
 				}
 				fo := &funcObj{pkg: p, file: f, d: d, insts: map[string]*inst{}}
-				if d.Extern && c.in.Dependencies[key] {
-					c.errf(d.Pos, "extern func %s: only the main module and std can call C", d.Name).Help = "a dependency has to be written in Alloy"
-				}
 				p.funcs = append(p.funcs, fo)
 				if d.Recv == nil {
 					add(d.Name, d.Pos, fo)
@@ -403,7 +411,7 @@ func (c *checker) link(p *pkg) {
 				} else if h := c.errf(im.Pos, "package %q not found", im.Path); moduleImport(im.Path) {
 					h.Help = "packages of other repositories need an alloy.mod: run alloyc mod init PATH, then alloyc get " + im.Path
 				} else if !strings.HasPrefix(im.Path, ".") {
-					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync args path rand testing unicode json log regexp os/exec os/signal crypto/hmac crypto/sha256 crypto/sha512 crypto/sha1 crypto/md5 crypto/aead compress/flate compress/gzip compress/zlib hash/crc32 encoding/hex encoding/base64 encoding/csv bytes slices maps container/heap container/deque container/set container/list text/tabwriter; a package of yours is imported by a path starting with ./"
+					h.Help = "std packages are fmt ffi strings strconv os bufio math time sort errors sync args path rand testing unicode json log regexp os/exec os/signal crypto/hmac crypto/sha256 crypto/sha512 crypto/sha1 crypto/md5 crypto/aead compress/flate compress/gzip compress/zlib hash/crc32 encoding/hex encoding/base64 encoding/csv bytes slices maps container/heap container/deque container/set container/list text/tabwriter; a package of yours is imported by a path starting with ./"
 				}
 				q = &pkg{path: im.Path, name: path.Base(im.Path), objs: nil}
 			}

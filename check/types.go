@@ -1019,7 +1019,8 @@ func (c *checker) externClashes() {
 	}
 	slices.SortFunc(at, func(a, b ast.Pos) int { return cmp.Compare(a.String(), b.String()) })
 	for _, pos := range at {
-		c.errf(pos, "extern func %s is declared elsewhere with another signature", c.clashes[pos]).Help = "a C function has one: write it as std or the other declaration does"
+		other := c.clashes[pos].obj
+		c.errf(pos, "extern func %s is declared elsewhere with another signature", other.d.Name).Help = fmt.Sprintf("a C function has one: this has to be as in %s, at %s", c.moduleName(other.pkg), other.d.Pos)
 	}
 }
 
@@ -1083,6 +1084,9 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 			c.errf(d.Pos, "%s belongs to the runtime and can't be declared here", name)
 			fo.bad = true
 		}
+		if !fo.pkg.std() && !fo.bad {
+			c.crossesC(fo, in)
+		}
 		if old := c.externs[name]; old == nil {
 			c.externs[name] = in
 		} else if sameSignature(old, in) && !fo.bad {
@@ -1091,11 +1095,11 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 		} else if !fo.bad {
 			// Reported at the program's declaration, whichever came first. Each
 			// keeps its own signature, so that std is checked against std's.
-			at := in
+			at, other := in, old
 			if fo.pkg.std() {
-				at = old
+				at, other = old, in
 			}
-			c.clashes[at.obj.d.Pos] = name
+			c.clashes[at.obj.d.Pos] = other
 		}
 	}
 	in.hf.Sym, in.hf.Result = name, in.result
