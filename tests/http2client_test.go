@@ -163,7 +163,17 @@ func op(c http.Client, what string) Result[string] {
 	return Err(errorf("no such verb: %s", verb))
 }
 
-func report(c http.Client, what string) string {
+// within is how long a request may take, 0 for any time.
+func report(c http.Client, what string, within int) string {
+	started := time.Now()
+	said := answer(c, what)
+	if within > 0 && time.Since(started) > time.Millisecond * time.Duration(within) {
+		return "late: " + said
+	}
+	return said
+}
+
+func answer(c http.Client, what string) string {
 	match op(c, what) {
 		Ok(s) => return s.clone()
 		Err(e) => return "error: " + e.message()
@@ -177,6 +187,7 @@ func main() Result[void] {
 	pool.AppendCertsFromPEM(os.ReadFile(os.Getenv("CA").or(""))?)?
 	c.TLS = tls.Config{RootCAs: Some(pool)}
 	args := os.Args()
+	within := 0
 	for i := 1; i < len(args); i++ {
 		a := args[i].clone()
 		if strings.HasPrefix(a, "timeout=") {
@@ -191,17 +202,22 @@ func main() Result[void] {
 			c.MaxIdlePerHost = 9223372036854775807
 		} else if a == "close" {
 			c.CloseIdle()
-		} else if strings.HasPrefix(a, "par=") {
-			// The next argument, so many times at once.
-			n := strconv.Atoi(a[4:])?
+		} else if strings.HasPrefix(a, "within=") {
+			within = strconv.Atoi(a[7:])?
+		} else if strings.HasPrefix(a, "par=") || strings.HasPrefix(a, "every=") {
+			// The next argument, so many times: at once, or one each 20 ms.
+			n := strconv.Atoi(a[strings.IndexByte(a, '=') + 1:])?
 			i++
 			what := args[i].clone()
 			results := make(chan string, n)
 			scope {
 				for k := 0; k < n; k++ {
 					go func() {
-						results <- report(c, what)
+						results <- report(c, what, within)
 					}()
+					if a[0] == 'e' {
+						time.Sleep(time.Millisecond * 20)
+					}
 				}
 			}
 			for k := 0; k < n; k++ {
@@ -210,7 +226,7 @@ func main() Result[void] {
 				}
 			}
 		} else {
-			fmt.Println(report(c, a))
+			fmt.Println(report(c, a, within))
 		}
 	}
 	return Ok()
@@ -945,4 +961,131 @@ func TestHTTP2ClientRetry(t *testing.T) {
 	if most.Load() != 1 {
 		t.Errorf("%d streams at once on a connection that allows 1", most.Load())
 	}
+}
+
+// A request's time limit is its own: a connection that is dead, or takes
+// nothing, or wants no more of a body, costs no request more than that.
+func TestHTTP2ClientStuck(t *testing.T) {
+	c := h2DriverBuild(t)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	each := func(f func()) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f()
+		}()
+	}
+	// server answers each HEADERS with reply, and each PING.
+	server := func(reply func(w *h2Conn, id uint32), other func(w *h2Conn, f h2Frame)) func(*h2Conn) {
+		return func(w *h2Conn) {
+			w.send(h2Settings, 0, 0, nil)
+			for {
+				f, err := w.read()
+				if err != nil {
+					return
+				}
+				switch {
+				case f.kind == h2Headers:
+					reply(w, f.id)
+				case f.kind == h2Ping && f.flags&1 == 0:
+					w.mu.Lock()
+					w.send(h2Ping, 1, 0, f.data)
+					w.mu.Unlock()
+				case other != nil:
+					other(w, f)
+				}
+			}
+		}
+	}
+
+	// One that goes silent is left, while requests keep coming.
+	var seen atomic.Int32
+	dead := c.frames(server(func(w *h2Conn, id uint32) {
+		if w.n > 0 || seen.Add(1) <= 3 {
+			w.reply(id, 1, ":status", "200")
+		}
+	}, nil))
+	each(func() {
+		got := c.run("timeout=1000", "every=150", "get,0,"+dead+"/")
+		failed := 0
+		for _, l := range got {
+			if strings.HasPrefix(l, "error") {
+				failed++
+			}
+		}
+		if len(got) != 150 || failed > 90 {
+			t.Errorf("a dead connection: %d of %d failed", failed, len(got))
+		}
+	})
+
+	// One that is only slow doesn't get a connection for every request.
+	var conns atomic.Int32
+	slow := c.frames(server(func(w *h2Conn, id uint32) {
+		if id == 1 {
+			conns.Add(1)
+		}
+		go func() {
+			time.Sleep(1500 * time.Millisecond)
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.reply(id, 1, ":status", "200")
+		}()
+	}, nil))
+	each(func() {
+		c.run("timeout=1000", "every=150", "get,0,"+slow+"/")
+		if n := conns.Load(); n > 8 {
+			t.Errorf("a slow server: %d connections", n)
+		}
+	})
+
+	// One that takes nothing: neither the reset nor the dropping of the
+	// connection, after GOAWAY, waits for it.
+	for _, goaway := range []bool{true, false} {
+		u := c.frames(func(w *h2Conn) {
+			w.send(h2Settings, 0, 0, []byte{0, 4, 0x40, 0, 0, 0})
+			w.send(h2Window, 0, 0, []byte{0x40, 0, 0, 0})
+			r, ok := w.request()
+			if !ok {
+				return
+			}
+			if w.n > 0 {
+				w.reply(r.id, 1, ":status", "200")
+			}
+			time.Sleep(500 * time.Millisecond)
+			if goaway {
+				w.send(h2GoAway, 0, 0, []byte{0, 0, 0, 1, 0, 0, 0, 0})
+			}
+			time.Sleep(8 * time.Second)
+		})
+		each(func() {
+			if goaway {
+				c.want(c.run("timeout=1000", "cancelpost,300,"+u+"/", "sleep=500", "within=900", "get,0,"+u+"/"),
+					"cancelled", "200 HTTP/2.0 ")
+			} else {
+				c.want(c.run("timeout=2000", "cancelpost,300,"+u+"/", "within=2700", "get,0,"+u+"/"),
+					"cancelled", "error: http: i/o timeout")
+			}
+		})
+	}
+
+	// A whole response to a body that is never read: the rest is not sent, the
+	// stream is reset and the connection stays.
+	var resets atomic.Int32
+	early := c.frames(server(func(w *h2Conn, id uint32) {
+		w.reply(id, 0, ":status", "200")
+		w.send(h2Data, 1, id, []byte("ok"))
+	}, func(w *h2Conn, f h2Frame) {
+		if f.kind == h2Reset && w.n == 0 {
+			resets.Add(1)
+		}
+	}))
+	each(func() {
+		ok := h2Line(200, "HTTP/2.0", []byte("ok"))
+		c.want(c.run("timeout=3000", "post,300000,"+early+"/", "upload,300000,"+early+"/", "chunked,300000,"+early+"/", "get,0,"+early+"/", "sleep=200"),
+			ok, ok, ok, ok)
+		if n := resets.Load(); n != 3 {
+			t.Errorf("%d streams reset, want 3", n)
+		}
+	})
 }
