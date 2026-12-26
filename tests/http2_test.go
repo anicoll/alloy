@@ -1,0 +1,1252 @@
+package tests
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/tls"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"math/rand"
+	"net"
+	"net/http"
+	"net/http/httptrace"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+const h2Server = `package main
+
+import (
+	"crypto/tls"
+	"fmt"
+	"http"
+	"net"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"time"
+)
+
+func main() Result[void] {
+	s := http.NewServer()
+	s.HTTP2 = true
+	s.ContainPanics = true
+	mode := os.Getenv("MODE").or("")
+	if mode == "compress" {
+		s.Compress = true
+	}
+	if mode == "short" {
+		s.ReadHeaderTimeout = 500 * time.Millisecond
+		s.ReadTimeout = 500 * time.Millisecond
+		s.WriteTimeout = 500 * time.Millisecond
+		s.IdleTimeout = 700 * time.Millisecond
+	}
+	cancels := shared(atomic(0))
+	finished := shared(atomic(0))
+	cancelled2 := cancels.clone()
+	finished2 := finished.clone()
+	s.Handle("GET /hello", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		fmt.Fprintf(w, "%s %s %s %s %s", r.Proto, r.Method, r.Host(), r.Query, r.Header("X-Test"))
+		return Ok()
+	})
+	s.Handle("GET /from", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString(r.RemoteAddr)
+		return Ok()
+	})
+	s.Handle("GET /headers", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		n := strconv.Atoi(r.QueryParam("n").or("0"))?
+		for i := 0; i < n; i++ {
+			fmt.Fprintf(w, "%s\n", r.Header(fmt.Sprintf("x-h%d", i)))
+		}
+		fmt.Fprintf(w, "%s\n", r.Header("Cookie"))
+		return Ok()
+	})
+	s.Handle("GET /long", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.SetHeader("X-Long", strings.Repeat("v", 40000))
+		w.WriteString("ok")
+		return Ok()
+	})
+	s.Handle("GET /status/{n}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteHeader(strconv.Atoi(r.Param("n"))?)
+		w.WriteString("body")
+		return Ok()
+	})
+	s.Handle("GET /close", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.SetHeader("Connection", "close")
+		w.WriteString("bye")
+		return Ok()
+	})
+	s.Handle("GET /err", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		return Err(errorf("no"))
+	})
+	s.Handle("GET /big/{n}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		n := strconv.Atoi(r.Param("n"))?
+		piece := make([]byte, 10000)
+		for i := 0; i < len(piece); i++ {
+			piece[i] = byte(i % 251)
+		}
+		for n > 0 {
+			k := min(n, len(piece))
+			w.Write(piece[:k])?
+			n -= k
+		}
+		return Ok()
+	})
+	s.Handle("POST /echo", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.Write(r.Body)?
+		return Ok()
+	})
+	s.HandleStream("POST /pipe", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		buf := make([]byte, 10000)
+		for {
+			n := body.Read(buf)?
+			if n == 0 {
+				return Ok()
+			}
+			w.Write(buf[:n])?
+			w.Flush()?
+		}
+	})
+	s.HandleStream("POST /count", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		buf := make([]byte, 65536)
+		total := 0
+		sum := 0
+		for {
+			n := body.Read(buf)?
+			if n == 0 {
+				break
+			}
+			for i := 0; i < n; i++ {
+				sum += int(buf[i])
+			}
+			total += n
+		}
+		fmt.Fprintf(w, "%d %d", total, sum)
+		return Ok()
+	})
+	s.HandleStream("POST /stall", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		time.Sleep(time.Duration(strconv.Atoi(r.QueryParam("ms").or("100"))?) * time.Millisecond)
+		w.WriteString("stalled")
+		return Ok()
+	})
+	kept := make(chan http.BodyReader, 8)
+	late := kept.clone()
+	s.HandleStream("POST /keep", own func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		kept <- body.Share()
+		w.WriteString("kept")
+		return Ok()
+	})
+	s.HandleStream("POST /late", own func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		if Some(h) := <-late {
+			old := h.Share()
+			buf := make([]byte, 10)
+			fmt.Fprintf(w, "%t", old.Read(buf).is_err())
+		}
+		return Ok()
+	})
+	// A handler's task that reads on after the handler has returned.
+	s.HandleStream("POST /leave", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		other := body.Share()
+		scope {
+			go func(b own http.BodyReader) {
+				buf := make([]byte, 100)
+				for b.Read(buf).is_ok() {
+					time.Sleep(time.Millisecond)
+				}
+			}(other)
+			time.Sleep(20 * time.Millisecond)
+		}
+		return Ok()
+	})
+	s.Handle("GET /wait", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		for i := 0; i < 2000 && !cancelled(); i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		if cancelled() {
+			_ = cancels.get().add(1)
+		}
+		_ = finished.get().add(1)
+		return Ok()
+	})
+	s.Handle("GET /cancels", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		fmt.Fprintf(w, "%d %d", cancelled2.get().load(), finished2.get().load())
+		return Ok()
+	})
+	s.Handle("GET /slow/{ms}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		time.Sleep(time.Duration(strconv.Atoi(r.Param("ms"))?) * time.Millisecond)
+		w.WriteString("slow")
+		return Ok()
+	})
+	s.Handle("GET /panic", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		xs := []int{}
+		fmt.Fprintf(w, "%d", xs[len(r.Path)])
+		return Ok()
+	})
+	s.Handle("GET /panic/late", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("some")
+		w.Flush()?
+		panic("late")
+	})
+	s.HandleStream("POST /panic", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		buf := make([]byte, 10)
+		_ = body.Read(buf)?
+		panic("in a stream")
+	})
+	l := net.Listen("tcp", "127.0.0.1:0")?
+	_ = os.Stdout.WriteString(l.Addr() + "\n")?
+	if mode == "stop" {
+		cfg := tls.Config{NextProtos: []string{"h2", "http/1.1"}}
+		cfg.Certificates.append(tls.LoadX509KeyPair(os.Args[1], os.Args[2])?)
+		stop := signal.Notify(os.SIGTERM)
+		s.ServeTLSUntil(tls.NewListener(l, cfg)?, stop)?
+		_ = os.Stdout.WriteString("stopped\n")?
+		return Ok()
+	}
+	return s.ServeTLS(l, os.Args[1], os.Args[2])
+}
+`
+
+type h2Fixture struct {
+	bin, cert, key string
+	ca             *authority
+}
+
+func h2Build(t *testing.T) h2Fixture {
+	t.Helper()
+	ca := newAuthority(t, "tests", nil)
+	cert, key := ca.issue(t, nil, nil)
+	src := strings.Replace(h2Server, "r.Host()", `r.Header("Host")`, 1)
+	return h2Fixture{buildAlloy(t, src), cert, key, ca}
+}
+
+func (f h2Fixture) start(t *testing.T, mode string) (string, int) {
+	t.Helper()
+	t.Setenv("MODE", mode)
+	return startServer(t, f.bin, f.cert, f.key)
+}
+
+func (f h2Fixture) client(t *testing.T) *http.Client {
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: f.ca.pool()}, ForceAttemptHTTP2: true}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Transport: tr, Timeout: 60 * time.Second}
+}
+
+func h2Do(t *testing.T, c *http.Client, method, url string, body io.Reader, header ...string) (*http.Response, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < len(header); i += 2 {
+		req.Header.Add(header[i], header[i+1])
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		t.Errorf("%s %s: %v", method, url, err)
+		return &http.Response{Header: http.Header{}}, ""
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Errorf("%s %s: %v", method, url, err)
+	}
+	if res.ProtoMajor != 2 {
+		t.Errorf("%s %s: %s", method, url, res.Proto)
+	}
+	return res, string(b)
+}
+
+func pattern(n int) []byte {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = byte(i % 10000 % 251)
+	}
+	return b
+}
+
+func TestHTTP2(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	base := "https://" + addr
+	c := f.client(t)
+
+	_, got := h2Do(t, c, "GET", base+"/hello?a=1", nil, "X-Test", "yes")
+	if want := "HTTP/2.0 GET " + addr + " a=1 yes"; got != want {
+		t.Errorf("hello: %q, want %q", got, want)
+	}
+	res, got := h2Do(t, c, "HEAD", base+"/hello", nil)
+	if res.StatusCode != 200 || got != "" || res.ContentLength <= 0 {
+		t.Errorf("HEAD: %d %q %d", res.StatusCode, got, res.ContentLength)
+	}
+	for path, want := range map[string]int{"/nothing": 404, "/err": 500, "/status/204": 204, "/status/304": 304, "/status/418": 418, "/echo": 405} {
+		if res, _ := h2Do(t, c, "GET", base+path, nil); res.StatusCode != want {
+			t.Errorf("%s: %d, want %d", path, res.StatusCode, want)
+		}
+	}
+	res, got = h2Do(t, c, "GET", base+"/long", nil)
+	if got != "ok" || len(res.Header.Get("X-Long")) != 40000 {
+		t.Errorf("long header: %q %d", got, len(res.Header.Get("X-Long")))
+	}
+	for _, n := range []int{0, 1, 4096, 65535, 65536, 100000, 3000000} {
+		data := pattern(n)
+		if _, got := h2Do(t, c, "POST", base+"/echo", bytes.NewReader(data)); got != string(data) {
+			t.Errorf("echo %d: got %d bytes", n, len(got))
+		}
+		if _, got := h2Do(t, c, "POST", base+"/pipe", bytes.NewReader(data)); got != string(data) {
+			t.Errorf("pipe %d: got %d bytes", n, len(got))
+		}
+		if _, got := h2Do(t, c, "GET", base+"/big/"+strconv.Itoa(n), nil); got != string(data) {
+			t.Errorf("big %d: got %d bytes", n, len(got))
+		}
+		// Without a Content-Length.
+		if _, got := h2Do(t, c, "POST", base+"/echo", io.MultiReader(bytes.NewReader(data))); got != string(data) {
+			t.Errorf("echo, unsized %d: got %d bytes", n, len(got))
+		}
+	}
+	res, _ = h2Do(t, c, "POST", base+"/echo", bytes.NewReader(make([]byte, 11<<20)))
+	if res.StatusCode != 413 {
+		t.Errorf("too large: %d", res.StatusCode)
+	}
+	res, _ = h2Do(t, c, "POST", base+"/echo", io.MultiReader(bytes.NewReader(make([]byte, 11<<20))))
+	if res.StatusCode != 413 {
+		t.Errorf("too large, unsized: %d", res.StatusCode)
+	}
+
+	// Streaming both ways at once.
+	r, w := io.Pipe()
+	req, _ := http.NewRequest("POST", base+"/pipe", r)
+	// The response starts once the first data is back.
+	go io.WriteString(w, "message 0;")
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 50; i++ {
+		msg := fmt.Sprintf("message %d;", i)
+		if i > 0 {
+			io.WriteString(w, msg)
+		}
+		b := make([]byte, len(msg))
+		if _, err := io.ReadFull(res.Body, b); err != nil || string(b) != msg {
+			t.Fatalf("turn %d: %q %v", i, b, err)
+		}
+	}
+	w.Close()
+	if b, err := io.ReadAll(res.Body); err != nil || len(b) != 0 {
+		t.Errorf("end of the pipe: %q %v", b, err)
+	}
+	res.Body.Close()
+
+	// 100 Continue.
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: f.ca.pool()}, ForceAttemptHTTP2: true, ExpectContinueTimeout: 20 * time.Second}
+	defer tr.CloseIdleConnections()
+	ec := &http.Client{Transport: tr}
+	for _, path := range []string{"/echo", "/pipe"} {
+		start := time.Now()
+		if _, got := h2Do(t, ec, "POST", base+path, strings.NewReader("expected"), "Expect", "100-continue"); got != "expected" || time.Since(start) > 10*time.Second {
+			t.Errorf("expect %s: %q after %v", path, got, time.Since(start))
+		}
+	}
+
+	// Readers that outlive their handler.
+	h2Do(t, c, "POST", base+"/keep", strings.NewReader("abc"))
+	if _, got := h2Do(t, c, "POST", base+"/late", nil); got != "true" {
+		t.Errorf("late read: %q", got)
+	}
+	r, w = io.Pipe()
+	req, _ = http.NewRequest("POST", base+"/leave", r)
+	if res, err = c.Do(req); err != nil {
+		t.Fatal(err)
+	}
+	io.ReadAll(res.Body)
+	w.Close()
+
+	// Connection: close sends a GOAWAY, and the next request a new connection.
+	_, first := h2Do(t, c, "GET", base+"/from", nil)
+	h2Do(t, c, "GET", base+"/close", nil)
+	time.Sleep(100 * time.Millisecond)
+	if _, second := h2Do(t, c, "GET", base+"/from", nil); second == first {
+		t.Errorf("Connection: close left the connection: %s", first)
+	}
+
+	// HTTP/1.1 is still spoken to those who want it.
+	old := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: f.ca.pool()}}}
+	defer old.CloseIdleConnections()
+	res, err = old.Get(base + "/hello")
+	if err != nil || res.ProtoMajor != 1 {
+		t.Fatalf("HTTP/1.1: %v", err)
+	}
+	res.Body.Close()
+}
+
+// Many requests at once share a connection, and a slow one holds up nobody.
+func TestHTTP2Concurrent(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	base := "https://" + addr
+	c := f.client(t)
+	_, from := h2Do(t, c, "GET", base+"/from", nil)
+
+	start := time.Now()
+	var wg sync.WaitGroup
+	for i := 0; i < 90; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			reused := false
+			trace := &httptrace.ClientTrace{GotConn: func(i httptrace.GotConnInfo) { reused = i.Reused }}
+			req, _ := http.NewRequestWithContext(httptrace.WithClientTrace(context.Background(), trace), "GET", base+"/slow/300", nil)
+			res, err := c.Do(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			io.Copy(io.Discard, res.Body)
+			res.Body.Close()
+			if !reused {
+				t.Error("a new connection")
+			}
+		}()
+	}
+	wg.Wait()
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("90 requests took %v", d)
+	}
+
+	// A response that nobody reads and a body that nobody reads.
+	res, err := c.Get(base + "/big/20000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stalled := make(chan string, 1)
+	go func() {
+		_, got := h2Do(t, c, "POST", base+"/stall?ms=1000", bytes.NewReader(make([]byte, 8<<20)))
+		stalled <- got
+	}()
+	time.Sleep(200 * time.Millisecond)
+	for i := 0; i < 20; i++ {
+		data := pattern(200000)
+		if _, got := h2Do(t, c, "POST", base+"/echo", bytes.NewReader(data)); got != string(data) {
+			t.Errorf("echo beside stalled streams: %d bytes", len(got))
+		}
+		if _, got := h2Do(t, c, "POST", base+"/count", bytes.NewReader(data)); !strings.HasPrefix(got, "200000 ") {
+			t.Errorf("count beside stalled streams: %q", got)
+		}
+	}
+	if got := <-stalled; got != "stalled" {
+		t.Errorf("stalled: %q", got)
+	}
+	n, err := io.Copy(io.Discard, res.Body)
+	if n != 20000000 || err != nil {
+		t.Errorf("the slow download: %d %v", n, err)
+	}
+	res.Body.Close()
+	if _, again := h2Do(t, c, "GET", base+"/from", nil); again != from {
+		t.Errorf("the connection changed: %s, %s", from, again)
+	}
+
+	// Large bodies of Handle routes, more than are held at once.
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			data := pattern(4 << 20)
+			if _, got := h2Do(t, c, "POST", base+"/echo", bytes.NewReader(data)); got != string(data) {
+				t.Errorf("large echo: %d bytes", len(got))
+			}
+		}()
+	}
+	wg.Wait()
+
+	// Cancelled requests cancel their handlers.
+	for i := 0; i < 20; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		req, _ := http.NewRequestWithContext(ctx, "GET", base+"/wait", nil)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer cancel()
+			if res, err := c.Do(req); err == nil {
+				res.Body.Close()
+				t.Error("not cancelled")
+			}
+		}()
+	}
+	wg.Wait()
+	want := "20 20"
+	got := ""
+	for i := 0; i < 100 && got != want; i++ {
+		time.Sleep(50 * time.Millisecond)
+		_, got = h2Do(t, c, "GET", base+"/cancels", nil)
+	}
+	if got != want {
+		t.Errorf("cancelled handlers: %s, want %s", got, want)
+	}
+
+	// A connection that is lost cancels them too.
+	raw := dialH2(t, f, addr)
+	raw.get(1, "/wait")
+	raw.get(3, "/wait")
+	time.Sleep(100 * time.Millisecond)
+	raw.c.Close()
+	want = "22 22"
+	for i := 0; i < 100 && got != want; i++ {
+		time.Sleep(50 * time.Millisecond)
+		_, got = h2Do(t, c, "GET", base+"/cancels", nil)
+	}
+	if got != want {
+		t.Errorf("after a lost connection: %s, want %s", got, want)
+	}
+}
+
+// Headers as Go's encoder writes them, with its table and Huffman code.
+func TestHTTP2Headers(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	c := f.client(t)
+	r := rand.New(rand.NewSource(1))
+	alphabet := "abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123456789 !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~\t\x80\xc3\xff"
+	common := []string{}
+	value := func() string {
+		if len(common) > 0 && r.Intn(2) == 0 {
+			return common[r.Intn(len(common))]
+		}
+		b := make([]byte, r.Intn(1+r.Intn(1+r.Intn(3000))))
+		set := alphabet[:1+r.Intn(len(alphabet))]
+		for i := range b {
+			b[i] = set[r.Intn(len(set))]
+		}
+		v := strings.Trim(string(b), " \t")
+		common = append(common, v)
+		return v
+	}
+	for round := 0; round < 150; round++ {
+		n := 1 + r.Intn(12)
+		header := []string{}
+		want := ""
+		for i := 0; i < n; i++ {
+			v := value()
+			header = append(header, "x-h"+strconv.Itoa(i), v)
+			want += v + "\n"
+		}
+		header = append(header, "Cookie", "a=1; b=2", "Cookie", "c=3")
+		want += "a=1; b=2; c=3\n"
+		if _, got := h2Do(t, c, "GET", "https://"+addr+"/headers?n="+strconv.Itoa(n), nil, header...); got != want {
+			t.Fatalf("round %d: %q\nwant %q", round, got, want)
+		}
+	}
+}
+
+// ---- frames by hand ----
+
+type h2Wire struct {
+	t    *testing.T
+	c    net.Conn
+	r    *bufio.Reader
+	addr string
+}
+
+type h2Frame struct {
+	kind, flags byte
+	id          uint32
+	data        []byte
+}
+
+const (
+	h2Data = iota
+	h2Headers
+	h2Priority
+	h2Reset
+	h2Settings
+	h2Push
+	h2Ping
+	h2GoAway
+	h2Window
+	h2Continuation
+)
+
+func dialH2Raw(t *testing.T, f h2Fixture, addr string) *h2Wire {
+	t.Helper()
+	c, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: f.ca.pool(), NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(60 * time.Second))
+	return &h2Wire{t, c, bufio.NewReader(c), addr}
+}
+
+// dialH2 has sent the preface and its settings.
+func dialH2(t *testing.T, f h2Fixture, addr string, settings ...uint32) *h2Wire {
+	t.Helper()
+	w := dialH2Raw(t, f, addr)
+	p := []byte{}
+	for i := 0; i < len(settings); i += 2 {
+		p = binary.BigEndian.AppendUint16(p, uint16(settings[i]))
+		p = binary.BigEndian.AppendUint32(p, settings[i+1])
+	}
+	w.c.Write([]byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"))
+	w.send(h2Settings, 0, 0, p)
+	return w
+}
+
+func h2Bytes(kind, flags byte, id uint32, data []byte) []byte {
+	b := []byte{byte(len(data) >> 16), byte(len(data) >> 8), byte(len(data)), kind, flags}
+	return append(binary.BigEndian.AppendUint32(b, id), data...)
+}
+
+// send ignores errors: the server may have hung up, which the reads show.
+func (w *h2Wire) send(kind, flags byte, id uint32, data []byte) {
+	w.c.Write(h2Bytes(kind, flags, id, data))
+}
+
+// lit writes headers as literals without indexing.
+func lit(pairs ...string) []byte {
+	b := []byte{}
+	str := func(s string) {
+		if len(s) < 127 {
+			b = append(b, byte(len(s)))
+		} else {
+			b = append(b, 127)
+			n := len(s) - 127
+			for ; n >= 128; n >>= 7 {
+				b = append(b, byte(n)|128)
+			}
+			b = append(b, byte(n))
+		}
+		b = append(b, s...)
+	}
+	for i := 0; i < len(pairs); i += 2 {
+		b = append(b, 0)
+		str(pairs[i])
+		str(pairs[i+1])
+	}
+	return b
+}
+
+func (w *h2Wire) head(method, path string, extra ...string) []byte {
+	return lit(append([]string{":method", method, ":scheme", "https", ":path", path, ":authority", w.addr}, extra...)...)
+}
+
+func (w *h2Wire) get(id uint32, path string) {
+	w.send(h2Headers, 5, id, w.head("GET", path))
+}
+
+func (w *h2Wire) read() (h2Frame, error) {
+	var h [9]byte
+	if _, err := io.ReadFull(w.r, h[:]); err != nil {
+		return h2Frame{}, err
+	}
+	f := h2Frame{h[3], h[4], binary.BigEndian.Uint32(h[5:]), make([]byte, int(h[0])<<16|int(h[1])<<8|int(h[2]))}
+	_, err := io.ReadFull(w.r, f.data)
+	return f, err
+}
+
+// status reads the :status that the server's encoder starts a block with.
+func h2Status(block []byte) int {
+	if len(block) > 0 && block[0] >= 0x88 && block[0] <= 0x8e {
+		return []int{200, 204, 206, 304, 400, 404, 500}[block[0]-0x88]
+	}
+	if len(block) >= 5 && block[0] == 8 {
+		n, _ := strconv.Atoi(string(block[2:5]))
+		return n
+	}
+	return 0
+}
+
+// outcome reads until the connection fails or stream id is over, and says how.
+func (w *h2Wire) outcome(id uint32) string {
+	w.t.Helper()
+	status, body := 0, 0
+	for {
+		f, err := w.read()
+		if err != nil {
+			return "closed: " + err.Error()
+		}
+		switch {
+		case f.kind == h2GoAway:
+			return fmt.Sprintf("goaway %d", binary.BigEndian.Uint32(f.data[4:]))
+		case f.kind == h2Reset && f.id == id:
+			if status != 0 {
+				return fmt.Sprintf("%d %d reset %d", status, body, binary.BigEndian.Uint32(f.data))
+			}
+			return fmt.Sprintf("reset %d", binary.BigEndian.Uint32(f.data))
+		case f.kind == h2Headers && f.id == id:
+			status = h2Status(f.data)
+		case f.kind == h2Data && f.id == id:
+			body += len(f.data)
+		}
+		if f.id == id && (f.kind == h2Data || f.kind == h2Headers) && f.flags&1 != 0 {
+			return fmt.Sprintf("%d %d", status, body)
+		}
+	}
+}
+
+// The examples of RFC 7541, C.2 to C.4: requests, which share a table.
+func TestHTTP2HpackExamples(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	unhex := func(s string) []byte {
+		b, err := hex.DecodeString(strings.ReplaceAll(s, " ", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	// Each set has the requests of one connection. /hello says what was decoded;
+	// a path of its own takes the place of the example's "/".
+	hello := lit(":path", "/hello")
+	for _, set := range []struct {
+		blocks []string
+		want   []string
+	}{
+		{ // C.3, without Huffman
+			[]string{"8286 8441 0f77 7777 2e65 7861 6d70 6c65 2e63 6f6d", "8286 84be 5808 6e6f 2d63 6163 6865", "8287 85bf 400a 6375 7374 6f6d 2d6b 6579 0c63 7573 746f 6d2d 7661 6c75 65"},
+			[]string{"www.example.com", "www.example.com", "www.example.com"},
+		},
+		{ // C.4, with it
+			[]string{"8286 8441 8cf1 e3c2 e5f2 3a6b a0ab 90f4 ff", "8286 84be 5886 a8eb 1064 9cbf", "8287 85bf 4088 25a8 49e9 5ba9 7d7f 8925 a849 e95b b8e8 b4bf"},
+			[]string{"www.example.com", "www.example.com", "www.example.com"},
+		},
+	} {
+		w := dialH2(t, f, addr)
+		for i, block := range set.blocks {
+			b := unhex(block)
+			// ":path: /" is 0x84 and "/index.html" 0x85: put ours there.
+			b = bytes.Replace(b, []byte{b[2]}, hello, 1)
+			id := uint32(2*i + 1)
+			w.send(h2Headers, 5, id, b)
+			want := fmt.Sprintf("HTTP/2.0 GET %s  ", set.want[i])
+			got := ""
+			for {
+				fr, err := w.read()
+				if err != nil || fr.kind == h2GoAway || fr.kind == h2Reset {
+					t.Fatalf("request %d: %v %v", i, fr, err)
+				}
+				if fr.id == id && fr.kind == h2Data {
+					got += string(fr.data)
+				}
+				if fr.id == id && fr.flags&1 != 0 {
+					break
+				}
+			}
+			if got != want {
+				t.Errorf("request %d: %q, want %q", i, got, want)
+			}
+		}
+	}
+	// C.2: each kind of representation.
+	for _, block := range []string{"400a 6375 7374 6f6d 2d6b 6579 0d63 7573 746f 6d2d 6865 6164 6572", "040c 2f73 616d 706c 652f 7061 7468", "1008 7061 7373 776f 7264 0673 6563 7265 74", "82"} {
+		w := dialH2(t, f, addr)
+		b := unhex(block)
+		full := w.head("GET", "/hello")
+		switch b[0] {
+		case 0x04:
+			full = append(lit(":method", "GET", ":scheme", "https"), b...)
+		case 0x82:
+			full = append(b, lit(":scheme", "https", ":path", "/hello")...)
+		default:
+			full = append(full, b...)
+		}
+		w.send(h2Headers, 5, 1, full)
+		got := w.outcome(1)
+		if b[0] == 0x04 {
+			if !strings.HasPrefix(got, "404 ") {
+				t.Errorf("C.2.2: %s", got)
+			}
+		} else if !strings.HasPrefix(got, "200 ") {
+			t.Errorf("C.2 %x: %s", b[0], got)
+		}
+	}
+}
+
+func TestHTTP2Malformed(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	u32 := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	request := func(extra ...string) func(*h2Wire) {
+		return func(w *h2Wire) { w.send(h2Headers, 5, 1, w.head("GET", "/hello", extra...)) }
+	}
+	block := func(b ...byte) func(*h2Wire) {
+		return func(w *h2Wire) { w.send(h2Headers, 5, 1, b) }
+	}
+	fields := func(pairs ...string) func(*h2Wire) {
+		return func(w *h2Wire) { w.send(h2Headers, 5, 1, lit(pairs...)) }
+	}
+	frame := func(kind, flags byte, id uint32, data []byte) func(*h2Wire) {
+		return func(w *h2Wire) { w.send(kind, flags, id, data) }
+	}
+	body := func(length string, parts ...string) func(*h2Wire) {
+		return func(w *h2Wire) {
+			w.send(h2Headers, 4, 1, w.head("POST", "/echo", "content-length", length))
+			for i, p := range parts {
+				flags := byte(0)
+				if i == len(parts)-1 {
+					flags = 1
+				}
+				w.send(h2Data, flags, 1, []byte(p))
+			}
+		}
+	}
+	const reset, refuse = "reset 1", "goaway 1"
+	cases := []struct {
+		name string
+		send func(*h2Wire)
+		want string
+	}{
+		{"a good request", request(), "200 "},
+		{"a capital in a name", request("X-Test", "a"), reset},
+		{"a colon in a name", request("x:test", "a"), reset},
+		{"a space in a name", request("x test", "a"), reset},
+		{"an empty name", request("", "a"), reset},
+		{"CR in a value", request("x-test", "a\rb"), reset},
+		{"LF in a value", request("x-test", "a\nb: c"), reset},
+		{"NUL in a value", request("x-test", "a\x00b"), reset},
+		{"a space before a value", request("x-test", " a"), reset},
+		{"connection", request("connection", "close"), reset},
+		{"transfer-encoding", request("transfer-encoding", "chunked"), reset},
+		{"keep-alive", request("keep-alive", "1"), reset},
+		{"upgrade", request("upgrade", "x"), reset},
+		{"te: gzip", request("te", "gzip"), reset},
+		{"te: trailers", request("te", "trailers"), "200 "},
+		{"expect", request("expect", "magic"), "417 0"},
+		{"another host", request("host", "elsewhere"), reset},
+		{"two lengths", request("content-length", "0", "content-length", "1"), reset},
+		{"a length that isn't a number", request("content-length", "+0"), reset},
+		{"a length without a body", request("content-length", "3"), reset},
+		{"a pseudo-header twice", request(":method", "GET"), reset},
+		{"an unknown pseudo-header", request(":status", "200"), reset},
+		{"a pseudo-header after a field", fields(":method", "GET", ":scheme", "https", "a", "b", ":path", "/hello"), reset},
+		{"no method", fields(":scheme", "https", ":path", "/hello"), reset},
+		{"no scheme", fields(":method", "GET", ":path", "/hello"), reset},
+		{"no path", fields(":method", "GET", ":scheme", "https"), reset},
+		{"an empty path", fields(":method", "GET", ":scheme", "https", ":path", ""), reset},
+		{"a relative path", fields(":method", "GET", ":scheme", "https", ":path", "hello"), reset},
+		{"a space in a path", fields(":method", "GET", ":scheme", "https", ":path", "/a b"), reset},
+		{"a space in a method", fields(":method", "G T", ":scheme", "https", ":path", "/"), reset},
+		{"CONNECT", fields(":method", "CONNECT", ":authority", "a:1"), "400 0"},
+		{"a body shorter than its length", body("5", "abc"), reset},
+		{"a body longer than its length", body("2", "abc"), reset},
+		{"a body of its length", body("6", "abc", "def"), "200 6"},
+		{"trailers", func(w *h2Wire) {
+			w.send(h2Headers, 4, 1, w.head("POST", "/echo"))
+			w.send(h2Data, 0, 1, []byte("abc"))
+			w.send(h2Headers, 5, 1, lit("x-sum", "1"))
+		}, "200 3"},
+		{"a pseudo-header in trailers", func(w *h2Wire) {
+			w.send(h2Headers, 4, 1, w.head("POST", "/echo"))
+			w.send(h2Headers, 5, 1, lit(":path", "/"))
+		}, reset},
+		{"trailers that don't end", func(w *h2Wire) {
+			w.send(h2Headers, 4, 1, w.head("POST", "/echo"))
+			w.send(h2Headers, 4, 1, lit("a", "b"))
+		}, reset},
+		{"padding and priority", func(w *h2Wire) {
+			b := append([]byte{3, 0, 0, 0, 0, 16}, w.head("POST", "/echo")...)
+			w.send(h2Headers, 4|8|32, 1, append(b, 0, 0, 0))
+			w.send(h2Data, 9, 1, []byte{2, 'h', 'i', 0, 0})
+		}, "200 2"},
+		{"a block in pieces", func(w *h2Wire) {
+			for i, b := 0, w.head("GET", "/hello"); i < len(b); i++ {
+				kind, flags := byte(h2Continuation), byte(0)
+				if i == 0 {
+					kind, flags = h2Headers, 1
+				}
+				if i == len(b)-1 {
+					flags |= 4
+				}
+				w.send(kind, flags, 1, b[i:i+1])
+			}
+		}, "200 "},
+		{"unknown frames and priority", func(w *h2Wire) {
+			w.send(77, 0, 0, []byte("x"))
+			w.send(h2Priority, 0, 9, []byte{0, 0, 0, 0, 1})
+			request()(w)
+		}, "200 "},
+		{"a table size update", block(append([]byte{0x20, 0x3f, 0xe1, 0x1f}, lit(":method", "GET", ":scheme", "https", ":path", "/hello")...)...), "200 "},
+
+		{"index 0", block(0x80), "goaway 9"},
+		{"an index past the table", block(0xff, 0x40), "goaway 9"},
+		{"a huge integer", block(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01), "goaway 9"},
+		{"a cut string", block(0x00, 0x05, 'a'), "goaway 9"},
+		{"a table too large", block(0x3f, 0xe2, 0x1f), "goaway 9"},
+		{"a table size after a field", block(0x82, 0x20), "goaway 9"},
+		{"Huffman padding of zeros", block(0x00, 0x81, 0x00, 0x00), "goaway 9"},
+		{"Huffman padding too long", block(0x00, 0x82, 0x1f, 0xff, 0x00), "goaway 9"},
+		{"the Huffman end mark", block(0x00, 0x84, 0xff, 0xff, 0xff, 0xff, 0x00), "goaway 9"},
+
+		{"a large frame", frame(h2Ping, 0, 0, make([]byte, 16385)), "goaway 6"},
+		{"DATA on stream 0", frame(h2Data, 0, 0, []byte("a")), refuse},
+		{"DATA on an idle stream", frame(h2Data, 0, 3, []byte("a")), refuse},
+		{"DATA with too much padding", frame(h2Data, 8, 1, []byte{5, 1}), refuse},
+		{"HEADERS on stream 0", frame(h2Headers, 5, 0, lit("a", "b")), refuse},
+		{"HEADERS on an even stream", frame(h2Headers, 5, 2, lit("a", "b")), refuse},
+		{"an old stream again", func(w *h2Wire) {
+			w.get(5, "/hello")
+			w.outcome(5)
+			w.get(3, "/hello")
+		}, "goaway 5"},
+		{"a stream that depends on itself", func(w *h2Wire) {
+			w.send(h2Headers, 5|32, 1, append([]byte{0, 0, 0, 1, 1}, w.head("GET", "/hello")...))
+		}, reset},
+		{"DATA after the end", func(w *h2Wire) {
+			w.get(1, "/slow/500")
+			w.send(h2Data, 0, 1, []byte("a"))
+		}, "reset 5"},
+		{"CONTINUATION alone", frame(h2Continuation, 4, 1, nil), refuse},
+		{"a frame inside a block", func(w *h2Wire) {
+			w.send(h2Headers, 1, 1, w.head("GET", "/hello"))
+			w.send(h2Ping, 0, 0, make([]byte, 8))
+		}, refuse},
+		{"RST_STREAM on stream 0", frame(h2Reset, 0, 0, u32(8)), refuse},
+		{"RST_STREAM on an idle stream", frame(h2Reset, 0, 1, u32(8)), refuse},
+		{"RST_STREAM of 3 bytes", frame(h2Reset, 0, 1, []byte{0, 0, 0}), refuse},
+		{"SETTINGS on a stream", frame(h2Settings, 0, 1, nil), refuse},
+		{"SETTINGS of 5 bytes", frame(h2Settings, 0, 0, make([]byte, 5)), "goaway 6"},
+		{"a SETTINGS answer with a body", frame(h2Settings, 1, 0, make([]byte, 6)), "goaway 6"},
+		{"ENABLE_PUSH 2", frame(h2Settings, 0, 0, []byte{0, 2, 0, 0, 0, 2}), refuse},
+		{"a huge window setting", frame(h2Settings, 0, 0, []byte{0, 4, 0x80, 0, 0, 0}), "goaway 3"},
+		{"a small frame setting", frame(h2Settings, 0, 0, []byte{0, 5, 0, 0, 0, 100}), refuse},
+		{"PING on a stream", frame(h2Ping, 0, 1, make([]byte, 8)), refuse},
+		{"PING of 7 bytes", frame(h2Ping, 0, 0, make([]byte, 7)), "goaway 6"},
+		{"PUSH_PROMISE", frame(h2Push, 4, 1, u32(2)), refuse},
+		{"WINDOW_UPDATE of 0", frame(h2Window, 0, 0, u32(0)), refuse},
+		{"a window past the limit", frame(h2Window, 0, 0, u32(0x7fffffff)), "goaway 3"},
+		{"a stream window of 0", func(w *h2Wire) {
+			w.get(1, "/slow/500")
+			w.send(h2Window, 0, 1, u32(0))
+		}, reset},
+		{"a stream window past the limit", func(w *h2Wire) {
+			w.get(1, "/slow/500")
+			w.send(h2Window, 0, 1, u32(0x7fffffff))
+		}, "reset 3"},
+		{"more than the stream's window", func(w *h2Wire) {
+			w.send(h2Headers, 4, 1, w.head("POST", "/stall?ms=500"))
+			for i := 0; i < 5; i++ {
+				w.send(h2Data, 0, 1, make([]byte, 16000))
+			}
+		}, "reset 3"},
+
+		// Limits.
+		{"a header list too large", func(w *h2Wire) {
+			// One entry of 4000 bytes in the table, referred to again and again.
+			b := append([]byte{0x40, 1, 'a', 0x7f, 0xa1, 0x1e}, bytes.Repeat([]byte{'x'}, 4000)...)
+			b = append(b, bytes.Repeat([]byte{0xbe}, 30000)...)
+			w.send(h2Headers, 1, 1, b[:16000])
+			w.send(h2Continuation, 0, 1, b[16000:32000])
+			w.send(h2Continuation, 4, 1, b[32000:])
+		}, "431 0"},
+		{"a header block too large", func(w *h2Wire) {
+			w.send(h2Headers, 1, 1, make([]byte, 16000))
+			for i := 0; i < 8; i++ {
+				w.send(h2Continuation, 0, 1, make([]byte, 16000))
+			}
+		}, "goaway 11"},
+		{"endless empty CONTINUATION", func(w *h2Wire) {
+			w.send(h2Headers, 1, 1, nil)
+			for i := 0; i < 500; i++ {
+				w.send(h2Continuation, 0, 1, nil)
+			}
+		}, "goaway 11"},
+	}
+	for _, c := range cases {
+		w := dialH2(t, f, addr)
+		c.send(w)
+		got := w.outcome(1)
+		if got != c.want && !(strings.HasSuffix(c.want, " ") && strings.HasPrefix(got, c.want)) {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+
+	// A wrong preface and a wrong first frame.
+	for _, first := range [][]byte{[]byte("GET / HTTP/1.1\r\nHost: a\r\n\r\n"), append([]byte("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"), h2Bytes(h2Ping, 0, 0, make([]byte, 8))...)} {
+		w := dialH2Raw(t, f, addr)
+		w.c.Write(first)
+		if got := w.outcome(1); got != "goaway 1" {
+			t.Errorf("%q: %s", first[:8], got)
+		}
+	}
+}
+
+func TestHTTP2Floods(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	u32 := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	floods := map[string]func(*h2Wire) []byte{
+		"PING":     func(*h2Wire) []byte { return h2Bytes(h2Ping, 0, 0, make([]byte, 8)) },
+		"SETTINGS": func(*h2Wire) []byte { return h2Bytes(h2Settings, 0, 0, nil) },
+		"WINDOW_UPDATE": func(*h2Wire) []byte {
+			return h2Bytes(h2Window, 0, 0, u32(1))
+		},
+		"PRIORITY": func(*h2Wire) []byte { return h2Bytes(h2Priority, 0, 3, []byte{0, 0, 0, 0, 1}) },
+		"unknown":  func(*h2Wire) []byte { return h2Bytes(99, 0, 0, nil) },
+	}
+	id := uint32(1)
+	floods["rapid reset"] = func(w *h2Wire) []byte {
+		b := append(h2Bytes(h2Headers, 5, id, w.head("GET", "/wait")), h2Bytes(h2Reset, 0, id, u32(8))...)
+		id += 2
+		return b
+	}
+	floods["streams past the limit"] = func(w *h2Wire) []byte {
+		b := h2Bytes(h2Headers, 5, id, w.head("GET", "/wait"))
+		id += 2
+		return b
+	}
+	floods["empty DATA"] = func(*h2Wire) []byte { return h2Bytes(h2Data, 0, 1, nil) }
+	for name, flood := range floods {
+		id = 1
+		w := dialH2(t, f, addr)
+		if name == "empty DATA" {
+			w.send(h2Headers, 4, 1, w.head("POST", "/count"))
+		}
+		sent := make(chan struct{})
+		go func() {
+			defer close(sent)
+			for i := 0; i < 20000; i++ {
+				if _, err := w.c.Write(flood(w)); err != nil {
+					return
+				}
+			}
+		}()
+		got := ""
+		for got == "" {
+			fr, err := w.read()
+			if err != nil {
+				got = "closed: " + err.Error()
+			} else if fr.kind == h2GoAway {
+				got = fmt.Sprintf("goaway %d", binary.BigEndian.Uint32(fr.data[4:]))
+			}
+		}
+		if got != "goaway 11" {
+			t.Errorf("%s: %s", name, got)
+		}
+		w.c.Close()
+		<-sent
+	}
+	// Past the limit of streams, a stream is refused.
+	w := dialH2(t, f, addr)
+	for i := uint32(0); i <= 100; i++ {
+		w.get(2*i+1, "/slow/500")
+	}
+	if got := w.outcome(201); got != "reset 7" {
+		t.Errorf("stream 101: %s", got)
+	}
+	if got := w.outcome(199); got != "200 4" {
+		t.Errorf("stream 100: %s", got)
+	}
+	// The server is none the worse.
+	c := f.client(t)
+	h2Do(t, c, "GET", "https://"+addr+"/hello", nil)
+}
+
+// Windows of the client's choosing hold up only what they are for.
+func TestHTTP2Windows(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	u32 := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	w := dialH2(t, f, addr, 4, 0) // no room on a new stream
+	w.get(1, "/big/100000")
+	w.get(3, "/status/204")
+	if got := w.outcome(3); got != "204 0" {
+		t.Fatalf("beside a stream without a window: %s", got)
+	}
+	// One byte, then the rest.
+	w.send(h2Window, 0, 1, u32(1))
+	for {
+		fr, err := w.read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fr.kind == h2Data && fr.id == 1 {
+			if len(fr.data) != 1 {
+				t.Fatalf("%d bytes in a window of 1", len(fr.data))
+			}
+			break
+		}
+	}
+	// A larger setting opens the streams that are there.
+	w.send(h2Settings, 0, 0, []byte{0, 4, 0, 1, 0, 0})
+	w.send(h2Window, 0, 0, u32(1<<20))
+	w.send(h2Window, 0, 1, u32(1<<20))
+	if got := w.outcome(1); got != "0 99999" {
+		t.Errorf("the rest: %s", got)
+	}
+}
+
+func TestHTTP2Timeouts(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "short")
+	u32 := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	after := func(what string, w *h2Wire, id uint32, want string) {
+		t.Helper()
+		start := time.Now()
+		got := w.outcome(id)
+		if got != want && !(strings.HasSuffix(want, " ") && strings.HasPrefix(got, want)) || time.Since(start) > 5*time.Second {
+			t.Errorf("%s: %s after %v, want %s", what, got, time.Since(start), want)
+		}
+	}
+	after("idle", dialH2(t, f, addr), 1, "goaway 0")
+	w := dialH2(t, f, addr)
+	w.send(h2Headers, 1, 1, nil)
+	after("a header block that stays open", w, 1, "goaway 11")
+	w = dialH2(t, f, addr)
+	w.send(h2Headers, 4, 1, w.head("POST", "/echo"))
+	after("a body that stays away", w, 1, "408 ")
+	w = dialH2(t, f, addr)
+	w.send(h2Headers, 4, 1, w.head("POST", "/count"))
+	after("a streamed body that stays away", w, 1, "408 ")
+	w = dialH2(t, f, addr, 4, 0)
+	w.get(1, "/big/10")
+	after("a response without a window", w, 1, "200 0 reset 8")
+	w = dialH2(t, f, addr, 4, 0)
+	w.get(1, "/big/1000000")
+	after("a large response without a window", w, 1, "200 0 reset 8")
+	// A client that stops reading is cut off, and costs no more.
+	w = dialH2(t, f, addr, 4, 0x7fffffff)
+	w.send(h2Window, 0, 0, u32(1<<30))
+	w.get(1, "/big/200000000")
+	time.Sleep(2 * time.Second)
+	n, _ := io.Copy(io.Discard, w.r)
+	if n >= 200000000 {
+		t.Errorf("a client that doesn't read got all %d bytes", n)
+	}
+}
+
+func TestHTTP2Panics(t *testing.T) {
+	f := h2Build(t)
+	t.Setenv("MODE", "")
+	cmd := exec.Command(f.bin, f.cert, f.key)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &lockedBuffer{}
+	cmd.Stderr = log
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cmd.Process.Kill()
+		cmd.Wait()
+		if s := log.String(); strings.Contains(s, "DATA RACE") || strings.Contains(s, "AddressSanitizer") && !strings.Contains(s, "LeakSanitizer") || t.Failed() {
+			t.Error(s)
+		}
+	}()
+	line, err := bufio.NewReader(out).ReadString('\n')
+	if err != nil {
+		t.Fatal(err, log.String())
+	}
+	base := "https://" + strings.TrimSpace(line)
+	c := f.client(t)
+	_, from := h2Do(t, c, "GET", base+"/from", nil)
+	for i := 0; i < 3; i++ {
+		if res, got := h2Do(t, c, "GET", base+"/panic", nil); res.StatusCode != 500 || got != "Internal Server Error\n" {
+			t.Errorf("panic: %d %q", res.StatusCode, got)
+		}
+		if res, _ := h2Do(t, c, "POST", base+"/panic", strings.NewReader("abc")); res.StatusCode != 500 {
+			t.Errorf("panic in a stream: %d", res.StatusCode)
+		}
+		res, err := c.Get(base + "/panic/late")
+		if err == nil {
+			_, err = io.ReadAll(res.Body)
+			res.Body.Close()
+		}
+		if err == nil {
+			t.Error("a response cut by a panic looks whole")
+		}
+	}
+	if _, again := h2Do(t, c, "GET", base+"/from", nil); again != from {
+		t.Errorf("a panic ended the connection: %s, %s", from, again)
+	}
+}
+
+// A shutdown says GOAWAY, and finishes what is running.
+func TestHTTP2Shutdown(t *testing.T) {
+	f := h2Build(t)
+	t.Setenv("MODE", "stop")
+	s := startPeer(t, f.bin, f.cert, f.key)
+	base := "https://" + s.addr
+	c := f.client(t)
+	h2Do(t, c, "GET", base+"/hello", nil)
+	idle := dialH2(t, f, s.addr)
+	busy := dialH2(t, f, s.addr)
+	busy.get(1, "/slow/700")
+	got := make(chan string, 1)
+	go func() {
+		_, b := h2Do(t, c, "GET", base+"/slow/700", nil)
+		got <- b
+	}()
+	time.Sleep(200 * time.Millisecond)
+	start := time.Now()
+	s.cmd.Process.Signal(syscall.SIGTERM)
+	if o := idle.outcome(1); o != "goaway 0" {
+		t.Errorf("idle: %s", o)
+	}
+	if o := busy.outcome(1); o != "goaway 0" {
+		t.Errorf("busy: %s", o)
+	}
+	busy.get(3, "/hello") // not taken any more
+	if o := busy.outcome(1); o != "200 4" {
+		t.Errorf("busy, after its GOAWAY: %s", o)
+	}
+	if o := busy.outcome(3); !strings.HasPrefix(o, "closed: ") {
+		t.Errorf("a stream after the GOAWAY: %s", o)
+	}
+	if b := <-got; b != "slow" {
+		t.Errorf("the request in progress: %q", b)
+	}
+	busy.c.Close()
+	idle.c.Close()
+	stdout, stderr := s.stop(t)
+	if stdout != "stopped\n" || stderr != "" || time.Since(start) > 8*time.Second {
+		t.Errorf("stopped: %q %q after %v", stdout, stderr, time.Since(start))
+	}
+}
+
+func TestHTTP2Compress(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "compress")
+	c := f.client(t)
+	c.Transport.(*http.Transport).DisableCompression = true
+	for _, n := range []string{"2000", "1000000"} {
+		res, got := h2Do(t, c, "GET", "https://"+addr+"/big/"+n, nil, "Accept-Encoding", "gzip")
+		_ = res
+		z, err := gzip.NewReader(strings.NewReader(got))
+		// Untyped data written with Write is text/plain.
+		if err != nil {
+			t.Errorf("%s: %v", n, err)
+			continue
+		}
+		b, err := io.ReadAll(z)
+		if want, _ := strconv.Atoi(n); err != nil || len(b) != want {
+			t.Errorf("%s: %d bytes, %v", n, len(b), err)
+		}
+	}
+}
+
+func TestHTTP2Curl(t *testing.T) {
+	out, err := exec.Command("curl", "--version").Output()
+	if err != nil || !strings.Contains(string(out), "HTTP2") {
+		t.Skip("no curl with HTTP/2")
+	}
+	f := h2Build(t)
+	addr, _ := f.start(t, "")
+	cmd := exec.Command("curl", "-sS", "--http2", "--cacert", f.ca.file(), "--noproxy", "*", "-w", " %{http_version};", "-d", "posted", "https://"+addr+"/echo", "--next", "--cacert", f.ca.file(), "-w", " %{http_version}", "-H", "Expect: 100-continue", "--data-binary", "@-", "https://"+addr+"/count")
+	cmd.Stdin = bytes.NewReader(make([]byte, 5<<20))
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	got, err := cmd.CombinedOutput()
+	if err != nil || string(got) != "posted 2;5242880 0 2" {
+		t.Errorf("curl: %q %v", got, err)
+	}
+}

@@ -57,30 +57,30 @@ const __maxStreams = 100
 const __maxFrame = 16384
 const __streamWindow = 65535
 const __connWindow = 1048576
-const __sendMost = 65536  // of a response, waiting in its stream
-const __allowance = 2000  // for what costs the server and gives nothing
-const __refill = 100      // of it, each second
+const __sendMost = 65536 // of a response, waiting in its stream
+const __allowance = 2000 // for what costs the server and gives nothing
+const __refill = 100     // of it, each second
 const __resetsKept = 128
 
 type __H2Stream struct {
 	id      int
 	recv    []byte // the body: what has arrived and isn't read
 	pos     int
-	room    int // what the peer may still send
-	used    int // read since the peer was last told
-	got     int // of the body
-	length  int // its Content-Length, -1 without one
-	ended   bool // the peer has sent all
+	room    int    // what the peer may still send
+	used    int    // read since the peer was last told
+	got     int    // of the body
+	length  int    // its Content-Length, -1 without one
+	ended   bool   // the peer has sent all
 	send    []byte // the response body that waits for the writer
 	sent    int
-	window  int  // what may still be sent
-	fin     bool // the response ends with send
-	done    bool // END_STREAM is queued
-	reset   bool // by either side: nothing more goes or comes
-	head    bool // the response's HEADERS are queued
-	collect bool // a Handle route is reading the body
-	kept    int  // of held, its part
-	deaf    bool // the handler has returned: what comes is thrown away
+	window  int          // what may still be sent
+	fin     bool         // the response ends with send
+	done    bool         // END_STREAM is queued
+	reset   bool         // by either side: nothing more goes or comes
+	head    bool         // the response's HEADERS are queued
+	collect bool         // a Handle route is reading the body
+	kept    int          // of held, its part
+	deaf    bool         // the handler has returned: what comes is thrown away
 	owner   rawptr[byte] // of the handler's task, to cancel
 	rd      chan bool    // something to read, or never will be
 	wr      chan bool    // room to write, or never will be
@@ -99,18 +99,18 @@ type __Mux struct {
 	most     int // of held, before only one of them goes on
 	budget   int // see __cost
 	refilled int
-	turn     int // of the streams, for the writer
-	since    int // when the last stream went
-	block    []byte // a header block that is arriving
-	on       int    // its stream, 0 without one
-	ends     bool   // it ends the stream
-	self     bool   // the stream is made to depend on itself
-	begun    int    // when it began
-	leaving  bool   // no new streams: GOAWAY is queued or to be
-	told     bool   // GOAWAY is queued
-	dead     bool   // nothing more of the requests goes or comes
-	over     bool   // the reader has ended
-	resets   []int  // streams the server has reset, whose frames are late ones
+	turn     int       // of the streams, for the writer
+	since    int       // when the last stream went
+	block    []byte    // a header block that is arriving
+	on       int       // its stream, 0 without one
+	ends     bool      // it ends the stream
+	self     bool      // the stream is made to depend on itself
+	begun    int       // when it began
+	leaving  bool      // no new streams: GOAWAY is queued or to be
+	told     bool      // GOAWAY is queued
+	dead     bool      // nothing more of the requests goes or comes
+	over     bool      // the reader has ended
+	resets   []int     // streams the server has reset, whose frames are late ones
 	wake     chan bool // the writer
 }
 
@@ -316,9 +316,7 @@ func (m mut __Mux) __data(id int, flags int, data []byte) int {
 	if length == 0 && !end && !m.__cost(1) {
 		return __eCalm
 	}
-	if length >= 1024 {
-		m.__earn(2)
-	}
+	m.__earn(length / 512)
 	i := m.__find(id)
 	if i < 0 || m.streams[i].reset {
 		if i < 0 && !m.resets.contains(id) {
@@ -553,9 +551,9 @@ func (m mut __Mux) __gather(out mut []byte) {
 			m.streams[i].sent += k
 			m.streams[i].window -= k
 			m.window -= k
-			if k >= 1024 {
-				m.__earn(2)
-			}
+			// A client that reads gives back a window of a few KB at a time: one
+			// that dribbles it, a byte at a time, earns nothing.
+			m.__earn(k / 512)
 			if k == have {
 				m.streams[i].send.clear()
 				m.streams[i].sent = 0

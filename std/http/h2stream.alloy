@@ -47,9 +47,9 @@ func (in mut __Input) __need(c __Stream, n int) bool {
 
 // __Step is what a frame leads to.
 type __Step struct {
-	code  int                // an error that ends the connection
-	start int                // a stream that wants a task
-	req   Option[*__Parsed]  // and its request
+	code  int               // an error that ends the connection
+	start int               // a stream that wants a task
+	req   Option[*__Parsed] // and its request
 }
 
 // __h2_read takes the client's frames. It starts the request tasks, so it
