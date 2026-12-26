@@ -17,6 +17,12 @@ promises.
 
 ### Changed
 
+- A field or enum payload whose type has a borrow inside, such as
+  `Option[&string]` or `(int, &string)`, is an error, as one of type `&string`
+  was already. So is any borrow in a struct type without a name. Such programs
+  were accepted, and could read freed memory. A type argument of a declared
+  struct or enum that borrows is now an error where it is inferred too, not only
+  where it is written. Store the value itself, made with `.clone()`.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`

@@ -1,0 +1,19 @@
+// error: H can't contain a borrow
+// The borrow comes from the type argument of the function around the type.
+package main
+
+import "fmt"
+
+func opt(s string) Option[&string] { return Some(s) }
+
+func f[T any](v own T, mk func(string) T) string {
+	type H struct{ x T }
+	h := H{x: v}
+	{
+		s := "abc" + fmt.Sprint(12345678)
+		h.x = mk(s)
+	}
+	return fmt.Sprint(h.x)
+}
+
+func main() { fmt.Println(f(opt("a"), opt)) }

@@ -1,0 +1,13 @@
+// error: H can't contain a borrow
+// A list of Options that borrow.
+package main
+
+import "fmt"
+
+type H struct{ x []Option[&string] }
+
+func main() {
+	s := "a"
+	h := H{x: []Option[&string]{Some(s)}}
+	fmt.Println(h.x)
+}
