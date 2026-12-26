@@ -155,17 +155,20 @@ func main() Result[void] {
 		}
 		return Ok()
 	})
-	// A handler's task that reads on after the handler has returned.
-	s.HandleStream("POST /leave", func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
-		other := body.Share()
-		scope {
-			go func(b own http.BodyReader) {
-				buf := make([]byte, 100)
-				for b.Read(buf).is_ok() {
-					time.Sleep(time.Millisecond)
-				}
-			}(other)
-			time.Sleep(20 * time.Millisecond)
+	// Another request reads the body while its own handler returns.
+	given := make(chan http.BodyReader, 1)
+	taken := given.clone()
+	s.HandleStream("POST /give", own func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		given <- body.Share()
+		time.Sleep(200 * time.Millisecond)
+		w.WriteString("given")
+		return Ok()
+	})
+	s.HandleStream("POST /take", own func(r http.Request, body mut http.BodyReader, w mut http.ResponseWriter) Result[void] {
+		if Some(h) := <-taken {
+			old := h.Share()
+			buf := make([]byte, 10)
+			fmt.Fprintf(w, "%t", old.Read(buf).is_err())
 		}
 		return Ok()
 	})
@@ -365,11 +368,22 @@ func TestHTTP2(t *testing.T) {
 		t.Errorf("late read: %q", got)
 	}
 	r, w = io.Pipe()
-	req, _ = http.NewRequest("POST", base+"/leave", r)
-	if res, err = c.Do(req); err != nil {
-		t.Fatal(err)
+	req, _ = http.NewRequest("POST", base+"/give", r)
+	given := make(chan struct{})
+	go func() {
+		defer close(given)
+		if res, err := c.Do(req); err != nil {
+			t.Error(err)
+		} else {
+			io.ReadAll(res.Body)
+			res.Body.Close()
+		}
+	}()
+	start := time.Now()
+	if _, got := h2Do(t, c, "POST", base+"/take", nil); got != "true" || time.Since(start) > 10*time.Second {
+		t.Errorf("a read as its handler returns: %q after %v", got, time.Since(start))
 	}
-	io.ReadAll(res.Body)
+	<-given
 	w.Close()
 
 	// Connection: close sends a GOAWAY, and the next request a new connection.

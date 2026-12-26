@@ -661,7 +661,11 @@ func (c __H2Sink) Respond(head mut []byte, body []byte, end bool) Result[int] {
 // __h2_head encodes an HTTP/1.1 response head, as ResponseWriter makes it.
 func __h2_head(block mut []byte, head []byte) {
 	text := __copy(head, 0, len(head))
-	__put_status(block, __number(__window(text, 9, 12)))
+	status := __number(__window(text, 9, 12))
+	if status < 200 {
+		status = 500 // HTTP/2 has no 101, and an interim one ends nothing
+	}
+	__put_status(block, status)
 	at := strings.IndexByte(text, '\n') + 1
 	for at < len(text) && text[at] != '\r' {
 		colon := at
@@ -820,11 +824,12 @@ func __h2_run(s Server, mux shared[Mutex[__Mux]], id int, parsed own *__Parsed, 
 func (m mut __Mux) __remove(id int) {
 	i := m.__find(id)
 	m.streams[i].owner = ptr_null[byte]()
-	if !m.streams[i].reset && !m.streams[i].ended {
+	if m.streams[i].reset || (!m.streams[i].ended && m.streams[i].got == m.streams[i].length) {
+		// All that is to come is the mark of the end, which is let pass.
+		m.__forget(id)
+	} else if !m.streams[i].ended {
 		// Its body wasn't all wanted.
 		m.__abandon(id, __eNone)
-	} else if m.streams[i].reset {
-		m.__forget(id)
 	}
 	m.held -= m.streams[i].kept
 	_ = m.streams.remove(i)

@@ -622,9 +622,8 @@ func __h2_write(c rawptr[__Stream], mux shared[Mutex[__Mux]], wake chan bool, qu
 			return m.__plan(int(s.IdleTimeout), int(s.ReadHeaderTimeout))
 		})
 		if len(out) > 0 {
-			if int(s.WriteTimeout) > 0 {
-				ptr_mut(c).SetWriteTimeout(s.WriteTimeout)
-			}
+			// Always: a deadline of the handshake must not linger.
+			ptr_mut(c).SetWriteTimeout(s.WriteTimeout)
 			if ptr_ref(c).Write(out).is_err() {
 				mux.get().with(func(m mut __Mux) {
 					m.dead = true
@@ -666,6 +665,7 @@ func __h2_write(c rawptr[__Stream], mux shared[Mutex[__Mux]], wake chan bool, qu
 	}
 	// All is sent. The reader reads on until the client has closed, as closing
 	// with bytes unread would lose it the end of what was sent.
+	ptr_mut(c).SetWriteTimeout(2 * time.Second)
 	_ = ptr_ref(c).CloseWrite()
 	if !__await(gone, __now() + 1000000000) {
 		_ = rt_net_shutdown(ptr_ref(c).Fd(), 0)
