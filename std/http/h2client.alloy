@@ -62,6 +62,15 @@ type __H2State struct {
 	why       string // the connection is no use
 }
 
+// Nobody is left to wait for a server that takes nothing: what can't go at once
+// is given up.
+func (c mut __H2Conn) drop() {
+	c.conn.SetWriteTimeout(time.Nanosecond)
+	if c.conn.CloseWrite().is_err() {
+		c.conn.Abort()
+	}
+}
+
 // __Host is what a Client knows about an https host it asks for HTTP/2.
 type __Host struct {
 	conns []shared[__H2Conn]
@@ -838,7 +847,9 @@ func (r mut __H2Request) __close() {
 		gone = idle && s.closing
 		s.__pass(0)
 	})
-	r.h.__flush(rt_net_deadline(1000000000))
+	// For the reset. What doesn't go goes with the next write: the request's
+	// time may be up.
+	r.h.__flush(rt_net_deadline(10000000))
 	if !idle {
 		return
 	}
