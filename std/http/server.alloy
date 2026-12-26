@@ -16,7 +16,7 @@ type Request struct {
 	Method     string
 	Path       string // as sent, without the query
 	Query      string // as sent, without "?"
-	Proto      string // "HTTP/1.1" or "HTTP/1.0"
+	Proto      string // "HTTP/2.0", "HTTP/1.1" or "HTTP/1.0"
 	Body       []byte
 	RemoteAddr string
 	head       __Head

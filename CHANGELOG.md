@@ -7,6 +7,11 @@ promises.
 
 ## [Unreleased]
 
+### Added
+
+- `http.Server.HTTP2`: `ServeTLS` and `ListenAndServeTLS` then speak HTTP/2 to
+  clients that ask for it, with the same handlers. It is off unless set.
+
 ### Changed
 
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
