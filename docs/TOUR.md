@@ -575,6 +575,11 @@ func main() Result[void] {
 200 hello, gopher
 ```
 
+The client asks for gzip and decompresses what comes, within `MaxBodyBytes` of
+decompressed body; set your own `Accept-Encoding` to get the bytes as sent. A
+server compresses only if `srv.Compress` is set: see the field's comment for
+what it leaves alone, and when not to set it.
+
 A handler that returns `Err` answers 500 and logs the message. A panic in a
 handler ends the program: there is no `recover`.
 
@@ -991,8 +996,10 @@ Err(error parsing regexp: missing closing ): `a(`)
 
 ## Digests and encodings
 
-`crypto/sha256`, `crypto/sha1`, `crypto/md5`, `hash/crc32`, `encoding/hex` and
-`encoding/base64` have Go's names.
+`crypto/sha256`, `crypto/sha512`, `crypto/sha1`, `crypto/md5`, `crypto/hmac`,
+`hash/crc32`, `encoding/hex` and `encoding/base64` have Go's names. The one
+difference: `hmac.New` takes a new hash (`sha256.New()`), not the function that
+makes one. Compare tags with `hmac.Equal`.
 
 ```go
 package main
@@ -1016,6 +1023,67 @@ func main() {
 ```text
 2cf24dba5fb0a30e
 aGVsbG8= 907060870
+```
+
+## Encryption
+
+`crypto/aead` encrypts and authenticates with AES-256-GCM, through the system's
+OpenSSL 3. There is one key type and two calls: `Seal` picks a random nonce and
+puts it in front of the result, and `Open` gives an `Err` if anything was
+changed. Don't seal more than 2^32 messages with one key.
+
+```go
+package main
+
+import (
+	"crypto/aead"
+	"fmt"
+)
+
+func main() {
+	key := aead.NewKey()
+	sealed := key.Seal([]byte("hello"), []byte("to Ann")).unwrap()
+	fmt.Println(len(sealed), string(key.Open(sealed, []byte("to Ann")).unwrap()))
+	fmt.Println(key.Open(sealed, []byte("to Bob")).is_err())
+}
+```
+
+```text
+33 hello
+true
+```
+
+## Compression
+
+`compress/gzip`, `compress/zlib` and `compress/flate` have Go's level
+constants (in `flate`). `Compress` and `Decompress` work on data in memory;
+`Decompress` needs the largest size you will accept, because a few bytes can
+stand for gigabytes. `NewWriter` and `NewReader` work in pieces over any
+`io.Writer` and `io.Reader`, which they keep. Call `Close` on a `Writer`: it is
+not closed when dropped.
+
+```go
+package main
+
+import (
+	"compress/flate"
+	"compress/gzip"
+	"fmt"
+	"strings"
+)
+
+func main() {
+	text := []byte(strings.Repeat("so it goes. ", 100))
+	small := gzip.Compress(text, flate.DefaultCompression).unwrap()
+	back := gzip.Decompress(small, 1 << 20).unwrap()
+	fmt.Println(len(text), len(small) < 100, len(back))
+	fmt.Println(gzip.Decompress(small, 100))
+}
+```
+
+```text
+1200 true 1200
+Err(flate: the output is larger than the limit of 100 bytes)
 ```
 
 ## Containers, tables and CSV

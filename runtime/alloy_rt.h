@@ -56,6 +56,12 @@ const uint8_t *rt_argv(int64_t i, int64_t *len);
 const uint8_t *rt_getenv(const uint8_t *name, int64_t name_len, int64_t *len); // NULL if unset
 int64_t rt_strerror(int32_t err, uint8_t *buf, int64_t cap);  // returns length
 
+// hmac.Equal: the time depends on n only.
+bool rt_ct_equal(const uint8_t *a, const uint8_t *b, int64_t n);
+// The CRC-32 state after p[0:n], n at least 64 and a multiple of 16, or -1 if
+// the processor has no instructions for it.
+int64_t rt_crc32(uint32_t state, const uint8_t *p, int64_t n);
+
 // ---- time ----
 int64_t rt_now_ns(void);                         // wall clock
 int64_t rt_mono_ns(void);

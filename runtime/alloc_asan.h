@@ -8,8 +8,15 @@ size_t __sanitizer_get_allocated_size(const volatile void *p);
 int __sanitizer_get_ownership(const volatile void *p);
 void __sanitizer_print_stack_trace(void);
 
+// Apple's AddressSanitizer has no leak detector, and stops at once when asked for one.
+#ifdef __APPLE__
+#define LEAKS "0"
+#else
+#define LEAKS "1"
+#endif
+
 const char *__asan_default_options(void) {
-  return "exitcode=99:detect_leaks=1:detect_stack_use_after_return=1:abort_on_error=0:"
+  return "exitcode=99:detect_leaks=" LEAKS ":detect_stack_use_after_return=1:abort_on_error=0:"
          "allocator_may_return_null=1:alloc_dealloc_mismatch=0";
 }
 

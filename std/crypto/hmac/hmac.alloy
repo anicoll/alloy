@@ -1,0 +1,87 @@
+// Package hmac implements HMAC (RFC 2104): a tag that shows that a message was
+// made by someone who has the key.
+//
+//	m := hmac.New(sha256.New(), key)
+//	_ = m.Write(message)
+//	tag := m.Sum([]byte{})
+//
+// Check a tag that was received with Equal, never with == or a loop of your
+// own: the time those take tells an attacker how much of a guess was right.
+package hmac
+
+// Hash is what HMAC needs from a hash function. The Digest types of
+// crypto/sha256, crypto/sha512, crypto/sha1 and crypto/md5 have it.
+type Hash interface {
+	mut Write(data []byte) Result[int]
+	mut WriteString(s string) Result[int]
+	Sum(b []byte) []byte
+	BlockSize() int
+}
+
+// HMAC is a tag computation in progress. It holds what was derived from the
+// key, not the key.
+type HMAC[H Hash] struct {
+	inner H // the hash after the inner key block
+	outer H // the hash after the outer key block
+	sum   H // inner and the message so far
+}
+
+// New is an HMAC with nothing written yet. h must be a hash with nothing
+// written to it, as sha256.New() makes; key may have any length.
+func New[H Hash](h own H, key []byte) HMAC[H] {
+	n := h.BlockSize()
+	block := key.clone()
+	if len(block) > n {
+		long := h.clone()
+		_ = long.Write(block)
+		block = long.Sum([]byte{})
+	}
+	for len(block) < n {
+		block.append(0)
+	}
+	for i := range block {
+		block[i] ^= 0x36
+	}
+	inner := h.clone()
+	_ = inner.Write(block)
+	for i := range block {
+		block[i] ^= 0x36 ^ 0x5c
+	}
+	outer := h
+	_ = outer.Write(block)
+	sum := inner.clone()
+	return HMAC[H]{inner: inner, outer: outer, sum: sum}
+}
+
+// Write adds data to the message. It never returns Err.
+func (m mut HMAC[H]) Write(data []byte) Result[int] {
+	return m.sum.Write(data)
+}
+
+// WriteString adds s to the message. It never returns Err.
+func (m mut HMAC[H]) WriteString(s string) Result[int] {
+	return m.sum.WriteString(s)
+}
+
+// Sum appends the tag of what was written to b. More may be written afterwards.
+func (m HMAC[H]) Sum(b []byte) []byte {
+	o := m.outer.clone()
+	_ = o.Write(m.sum.Sum([]byte{}))
+	return o.Sum(b)
+}
+
+// Reset forgets the message, to start another one with the same key.
+func (m mut HMAC[H]) Reset() {
+	m.sum = m.inner.clone()
+}
+
+extern func rt_ct_equal(a rawptr[byte], b rawptr[byte], n int) bool
+
+// Equal reports whether a and b are the same bytes. The time it takes depends
+// on their lengths and not on what is in them.
+func Equal(a []byte, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	return rt_ct_equal(list_ptr(a), list_ptr(b), len(a))
+}

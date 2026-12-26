@@ -384,7 +384,7 @@ func (c *checker) link(p *pkg) {
 				} else if h := c.errf(im.Pos, "package %q not found", im.Path); moduleImport(im.Path) {
 					h.Help = "packages of other repositories need an alloy.mod: run alloyc mod init PATH, then alloyc get " + im.Path
 				} else if !strings.HasPrefix(im.Path, ".") {
-					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync args path rand testing unicode json log regexp os/exec os/signal crypto/sha256 crypto/sha1 crypto/md5 hash/crc32 encoding/hex encoding/base64 encoding/csv bytes slices maps container/heap container/deque container/set container/list text/tabwriter; a package of yours is imported by a path starting with ./"
+					h.Help = "std packages are fmt strings strconv os bufio math time sort errors sync args path rand testing unicode json log regexp os/exec os/signal crypto/hmac crypto/sha256 crypto/sha512 crypto/sha1 crypto/md5 crypto/aead compress/flate compress/gzip compress/zlib hash/crc32 encoding/hex encoding/base64 encoding/csv bytes slices maps container/heap container/deque container/set container/list text/tabwriter; a package of yours is imported by a path starting with ./"
 				}
 				q = &pkg{path: im.Path, name: path.Base(im.Path), objs: nil}
 			}

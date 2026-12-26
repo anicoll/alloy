@@ -1,12 +1,13 @@
 ---
 title: "Package hash/crc32"
-description: "Package crc32 is the CRC-32 checksum with the IEEE polynomial, eight bytes at a"
+description: "Package crc32 is the CRC-32 checksum with the IEEE polynomial. It uses the"
 ---
 
 # Package hash/crc32
 
-Package crc32 is the CRC-32 checksum with the IEEE polynomial, eight bytes at a
-time.
+Package crc32 is the CRC-32 checksum with the IEEE polynomial. It uses the
+processor's carry-less multiplication (x86-64) or CRC32 instructions (arm64)
+where there are any, and tables, eight bytes at a time, where not.
 
 ## Constants
 

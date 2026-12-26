@@ -610,7 +610,7 @@ func (f *fn) pkgMember(im *importRef, e *ast.Selector, want *types.Type) *opd {
 		}
 		return r
 	}
-	if !exported(e.Name) {
+	if !reachable(f.pkg, e.Name) {
 		return f.bad(e.Pos, "%s is not exported by package %s", e.Name, name)
 	}
 	if r, ok := f.osValue(im, e, o, want); ok {
@@ -670,7 +670,7 @@ func (f *fn) visible(owner, name string) bool {
 	if exported(name) || f.pkg == nil || f.pkg.prefix == owner || f.file != nil && f.file.generated {
 		return true
 	}
-	if owner == "" {
+	if owner == "" || strings.HasPrefix(name, "__") {
 		return f.pkg.std()
 	}
 	return false

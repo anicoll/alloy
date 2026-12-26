@@ -67,7 +67,7 @@ func (f *fn) funcRef(e ast.Expr) (*funcObj, bool) {
 		}
 		return fo, ok
 	case *ast.Selector:
-		if im := f.importOf(e.X); im != nil && exported(e.Name) {
+		if im := f.importOf(e.X); im != nil && reachable(f.pkg, e.Name) {
 			fo, ok := im.pkg.objs[e.Name].(*funcObj)
 			return fo, ok
 		}

@@ -1,0 +1,258 @@
+// Package flate reads and writes DEFLATE streams (RFC 1951). Most data wants
+// compress/gzip or compress/zlib instead, which add a header and a checksum:
+// a damaged DEFLATE stream can decode to the wrong bytes without an error.
+//
+//	small := flate.Compress(data, flate.DefaultCompression)?
+//	back := flate.Decompress(small, 1 << 20)? // at most 1 MB
+//
+// Writer and Reader work in pieces over any io.Writer and io.Reader.
+package flate
+
+import "io"
+
+// Compression levels. Higher ones give smaller output and take longer.
+const (
+	// DefaultCompression is level 6.
+	DefaultCompression = -1
+	// NoCompression stores the data as it is, in DEFLATE's framing.
+	NoCompression = 0
+	// BestSpeed is the fastest level that compresses.
+	BestSpeed = 1
+	// BestCompression is the slowest level, with the smallest output.
+	BestCompression = 9
+)
+
+// Compress gives data as a DEFLATE stream. Err only if level isn't one.
+func Compress(data []byte, level int) Result[[]byte] {
+	return __compressTo([]byte{}, data, level)
+}
+
+// __compressTo is Compress appending to out.
+func __compressTo(out own []byte, data []byte, level int) Result[[]byte] {
+	z := __newDeflater(level, len(data))?
+	z.out = out
+	z.__compress(list_ptr(data), 0, len(data), true)
+	z.__align()
+	return Ok(replace(z.out, []byte{}))
+}
+
+// Decompress gives what a DEFLATE stream holds. It is an Err if that is more
+// than limit bytes, if the stream is damaged or cut short, or if something
+// follows it. Give the largest size that you expect: a few bytes of input can
+// stand for gigabytes.
+func Decompress(data []byte, limit int) Result[[]byte] {
+	most := __checkLimit(limit)?
+	d := __memoryDecoder(data)
+	out := __outputBuffer(len(data) * 4, len(data), most)
+	d.__all(out, most)?
+	if d.__byte()?.is_some() {
+		return Err(errorf("flate: there is data after the end of the stream"))
+	}
+	return Ok(out)
+}
+
+// Reader decompresses a DEFLATE stream as it is read. It is an io.Reader. It
+// reads ahead, so bytes that follow the stream in its source are lost.
+type Reader struct {
+	d   __Decoder
+	err string // why it failed
+}
+
+// NewReader decompresses what comes from r, which it keeps.
+func NewReader(r own io.Reader) Reader {
+	return Reader{d: __newDecoder(r), err: ""}
+}
+
+// Read gives up to len(buf) decompressed bytes; 0 at the end of the stream.
+// After an Err every Read gives the same one. Nothing limits the total: count
+// it, if the source isn't trusted.
+func (r mut Reader) Read(buf mut []byte) Result[int] {
+	if len(r.err) > 0 {
+		return Err(errorf("%s", r.err))
+	}
+	match r.d.__read(buf) {
+		Ok(n) => return Ok(n)
+		Err(e) => {
+			r.err = e.message().clone()
+			return Err(e)
+		}
+	}
+}
+
+const __pendingSize = 131072
+
+// __Chunker compresses what it is given a large piece at a time, into memory:
+// the part of a writer that doesn't write.
+type __Chunker struct {
+	z    __Deflater
+	buf  []byte // the window, then input that is not compressed yet
+	hist int    // bytes of window in front
+	end  int
+}
+
+func __newChunker(level int) Result[__Chunker] {
+	z := __newDeflater(level, __pendingSize)?
+	return Ok(__Chunker{z: z, buf: make([]byte, __window + __pendingSize), hist: 0, end: 0})
+}
+
+func (c mut __Chunker) __run(final bool) {
+	p := list_ptr(c.buf)
+	c.z.__compress(p, c.hist, c.end, final)
+	keep := min(c.end, __window)
+	mem_move(p, ptr_add(p, c.end - keep), keep)
+	c.z.offset += uint32(c.end - keep)
+	c.hist = keep
+	c.end = keep
+}
+
+// __reset starts a new stream. What the tables hold is left there: the new
+// positions start beyond it, so none of it is in reach.
+func (c mut __Chunker) __reset() {
+	c.z.offset += uint32(c.end)
+	c.hist = 0
+	c.end = 0
+	c.z.bits = 0
+	c.z.nbits = 0
+	c.z.ntokens = 0
+	c.z.out.clear()
+}
+
+// __add takes as much of data as there is room for, and says how much.
+func (c mut __Chunker) __add(data []byte) int {
+	n := min(len(data), len(c.buf) - c.end)
+	mem_copy(ptr_add(list_ptr(c.buf), c.end), list_ptr(data), n)
+	c.end += n
+	if c.end == len(c.buf) {
+		c.__run(false)
+	}
+	return n
+}
+
+// __flush compresses all that was added and ends on a byte boundary.
+func (c mut __Chunker) __flush() {
+	if c.end > c.hist {
+		c.__run(false)
+	}
+	c.z.__sync()
+}
+
+// __finish ends the stream.
+func (c mut __Chunker) __finish() {
+	c.__run(true)
+	c.z.__align()
+}
+
+// __append adds bytes of a header or trailer to the output.
+func (c mut __Chunker) __append(data []byte) {
+	c.z.out.extend(data)
+}
+
+// __drain moves the output so far to the end of out.
+func (c mut __Chunker) __drain(out mut []byte) {
+	out.extend(c.z.out)
+	c.z.out.clear()
+}
+
+// __Encoder is a chunker that writes to a destination, for this package,
+// compress/gzip and compress/zlib.
+type __Encoder struct {
+	w      io.Writer
+	c      __Chunker
+	err    string // why it can't be used any more
+	closed bool
+}
+
+func __newEncoder(w own io.Writer, level int) Result[__Encoder] {
+	return Ok(__Encoder{w: w, c: __newChunker(level)?, err: "", closed: false})
+}
+
+func (e __Encoder) __usable() Result[void] {
+	if len(e.err) > 0 {
+		return Err(errorf("%s", e.err))
+	}
+	if e.closed {
+		return Err(errorf("flate: the writer is closed"))
+	}
+	return Ok()
+}
+
+func (e mut __Encoder) __append(data []byte) {
+	e.c.__append(data)
+}
+
+// __closed reports whether the stream has been ended without trouble.
+func (e __Encoder) __closed() bool {
+	return e.closed && len(e.err) == 0
+}
+
+// __emit writes out what has been compressed.
+func (e mut __Encoder) __emit() Result[void] {
+	if len(e.c.z.out) == 0 {
+		return Ok()
+	}
+	if Err(x) := e.w.Write(e.c.z.out) {
+		e.err = x.message().clone()
+		return Err(x)
+	}
+	e.c.z.out.clear()
+	return Ok()
+}
+
+func (e mut __Encoder) __write(data []byte) Result[void] {
+	e.__usable()?
+	at := 0
+	for at < len(data) {
+		at += e.c.__add(data[at:])
+		e.__emit()?
+	}
+	return Ok()
+}
+
+func (e mut __Encoder) __flush() Result[void] {
+	e.__usable()?
+	e.c.__flush()
+	return e.__emit()
+}
+
+// __finish ends the stream. The caller may add a trailer before __emit.
+func (e mut __Encoder) __finish() Result[void] {
+	e.__usable()?
+	e.c.__finish()
+	e.closed = true
+	return Ok()
+}
+
+// Writer compresses what is written to it. Call Close when done: without it the
+// stream has no end, and a reader says it was cut short.
+type Writer struct {
+	e __Encoder
+}
+
+// NewWriter writes a DEFLATE stream to w, which it keeps. level is one of the
+// constants above or 1 to 9.
+func NewWriter(w own io.Writer, level int) Result[Writer] {
+	return Ok(Writer{e: __newEncoder(w, level)?})
+}
+
+// Write compresses data. Output is written in large pieces, not at once. After
+// a failed write to the destination every call gives that Err.
+func (w mut Writer) Write(data []byte) Result[int] {
+	w.e.__write(data)?
+	return Ok(len(data))
+}
+
+// Flush writes out everything given so far, so that a reader of the other end
+// can decompress it. Doing that often makes the output larger.
+func (w mut Writer) Flush() Result[void] {
+	return w.e.__flush()
+}
+
+// Close ends the stream. It doesn't close the destination. Closing again does
+// nothing.
+func (w mut Writer) Close() Result[void] {
+	if w.e.__closed() {
+		return Ok()
+	}
+	w.e.__finish()?
+	return w.e.__emit()
+}

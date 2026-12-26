@@ -1,0 +1,24 @@
+// SHA-512 and SHA-384 of the messages of FIPS 180-2's examples.
+package main
+
+import (
+	"crypto/sha512"
+	"encoding/hex"
+	"fmt"
+	"strings"
+)
+
+func main() {
+	for _, s := range []string{"", "abc", "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"} {
+		full := sha512.Sum512([]byte(s))
+		short := sha512.Sum384([]byte(s))
+		fmt.Println(hex.EncodeToString(full[:]))
+		fmt.Println(hex.EncodeToString(short[:]))
+	}
+	d := sha512.New()
+	piece := strings.Repeat("a", 1000)
+	for range 1000 {
+		_ = d.WriteString(piece)
+	}
+	fmt.Println(hex.EncodeToString(d.Sum([]byte{})))
+}
