@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -278,7 +279,8 @@ func (p *Project) dropUnused(g *fetcher, sums Sums, used map[string]bool, log io
 		fmt.Fprintf(log, "alloyc: dropped %s %s%s\n", r.Path, r.Version, why)
 	}
 	// What is imported has to be there. Of the rest, one that can't be had any
-	// more goes: it takes no other with it.
+	// more goes, unless it seems to have had a say in the versions of others: the build
+	// must not change unseen because a server is down.
 	var unused []Require
 	kept := p.Main.File.Format()
 	for _, r := range all {
@@ -290,7 +292,7 @@ func (p *Project) dropUnused(g *fetcher, sums Sums, used map[string]bool, log io
 	if _, err := p.download(g, sums, log); err != nil {
 		return err
 	}
-	only := p.Main.File.Format()
+	only, needed := p.Main.File.Format(), p.Modules
 	var gone []Require
 	for _, r := range unused {
 		if err := p.parse(only); err != nil {
@@ -301,6 +303,12 @@ func (p *Project) dropUnused(g *fetcher, sums Sums, used map[string]bool, log io
 		var f *fetchError
 		switch {
 		case errors.As(err, &f) && g.stopped() == nil:
+			if path := sums.newer(needed); path != "" || needed[r.Path] != nil {
+				if path == "" {
+					path = r.Path
+				}
+				return fmt.Errorf("%w\nnothing imports %s, but without it the build could use an older %s: if it is gone for good, remove its line from %s by hand", err, r.Path, path, FileName)
+			}
 			gone = append(gone, r)
 		case err != nil:
 			return err
@@ -365,6 +373,18 @@ func lowered(before, after map[string]*Module) string {
 	}
 	slices.Sort(paths)
 	return paths[0] + " would go from " + before[paths[0]].Version + " to " + after[paths[0]].Version
+}
+
+// newer is the path of a module that the sums have in a newer version than the
+// build uses, or "".
+func (s Sums) newer(modules map[string]*Module) string {
+	for _, key := range slices.Sorted(maps.Keys(s)) {
+		path, version, _ := strings.Cut(key, " ")
+		if m := modules[path]; m != nil && m.Version != "" && !strings.HasSuffix(version, modSuffix) && Compare(version, m.Version) > 0 {
+			return path
+		}
+	}
+	return ""
 }
 
 // Tidy drops the requirements that nothing imports, and the lines of alloy.sum

@@ -687,3 +687,44 @@ func TestModulesTidy(t *testing.T) {
 		t.Errorf("alloy.mod:\n%s", now)
 	}
 }
+
+// An outage must not make tidy take a version back.
+func TestModulesTidyOutage(t *testing.T) {
+	f := newForge(t)
+	r := newRunner(t)
+	moduleCache(t)
+	lib := func(path, version, more string) {
+		f.commit(path, map[string]string{"alloy.mod": "module " + path + "\n" + more, "x.alloy": "package x\n\nconst V = \"" + version + "\"\n"}, version)
+	}
+	lib("example.com/o/c", "v1.0.0", "")
+	lib("example.com/o/c", "v1.1.0", "")
+	lib("example.com/o/b", "v1.0.0", "require example.com/o/c v1.0.0\n")
+	lib("example.com/o/up", "v1.0.0", "require example.com/o/c v1.1.0\n")
+	for _, raise := range []string{"example.com/o/c@v1.1.0", "example.com/o/up"} {
+		moduleCache(t)
+		app := t.TempDir()
+		writeTree(t, app, map[string]string{"main.alloy": "package main\n\nimport \"example.com/o/b\"\n\nfunc main() {\n\tprintln(x.V)\n}\n"})
+		r.run(app, 0, args("mod init example.com/ann/app"))
+		r.run(app, 0, args("get example.com/o/b"))
+		r.run(app, 0, args("get "+raise))
+		before, _ := os.ReadFile(filepath.Join(app, "alloy.mod"))
+		// Only the older c is in the new cache, and the server goes away.
+		moduleCache(t)
+		old := t.TempDir()
+		writeTree(t, old, map[string]string{"main.alloy": "package main\n\nfunc main() {}\n"})
+		r.run(old, 0, args("mod init example.com/ann/old"))
+		r.run(old, 0, args("get example.com/o/b"))
+		path, _, _ := strings.Cut(raise, "@")
+		repo := filepath.Join(f.root, path)
+		if err := os.Rename(repo, repo+".away"); err != nil {
+			t.Fatal(err)
+		}
+		r.run(app, 1, args("mod tidy"), "could use an older example.com/o/c")
+		if now, _ := os.ReadFile(filepath.Join(app, "alloy.mod")); string(now) != string(before) {
+			t.Errorf("%s: alloy.mod changed:\n%s", raise, now)
+		}
+		if err := os.Rename(repo+".away", repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

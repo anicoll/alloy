@@ -103,7 +103,7 @@ SHA-256 of the contents, two spaces and the name. Only names and contents count.
 | `alloyc mod init PATH` | write an `alloy.mod` here |
 | `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit. PATH can also be that of a package in the module |
 | `alloyc mod download` | fetch everything the build needs |
-| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module. One that nothing imports and can't be fetched any more is dropped |
+| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module. One that nothing imports and can't be fetched any more is dropped, unless versions seem to depend on it |
 | `alloyc mod verify` | check the downloaded modules against `alloy.sum` |
 
 `alloyc doc PATH` documents a package of the module or of one it requires, by its
