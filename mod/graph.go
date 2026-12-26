@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"unicode"
 )
 
 // Module is one module of a build.
@@ -90,19 +89,7 @@ func (p *Project) downloaded() bool {
 	if !ok {
 		return false
 	}
-	var b strings.Builder
-	upper := false
-	for _, r := range v { // the capitals of a pre-release are written "!x"
-		if r == '!' {
-			upper = true
-			continue
-		}
-		if upper {
-			r, upper = unicode.ToUpper(r), false
-		}
-		b.WriteRune(r)
-	}
-	v = b.String()
+	v = capitals(v)
 	if !ValidVersion(v) || moduleDir(p.Cache, p.Main.Path, v) != p.Root {
 		return false
 	}
