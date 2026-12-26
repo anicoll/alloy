@@ -128,9 +128,12 @@ func (f mut __Fmt) str(s string, width int, prec int, flags int) {
 // their %q.
 // T is byte or a type made of it.
 func [T any] (f mut __Fmt) hex(v []T, width int, prec int, flags int) {
-	p := ptr_cast[byte](list_ptr(v))
 	if flags & 32 != 0 {
-		f.str(str_window(p, len(v)), width, prec, flags)
+		b := make([]byte, 0, len(v))
+		for i := 0; i < len(v); i++ {
+			b.append(byte(v[i]))
+		}
+		f.str(str_window(list_ptr(b), len(b)), width, prec, flags)
 		return
 	}
 	n := len(v)
@@ -176,7 +179,7 @@ func [T any] (f mut __Fmt) hex(v []T, width int, prec int, flags int) {
 		if i == 0 || space {
 			f.raw(prefix)
 		}
-		c := ptr_load(ptr_add(p, i))
+		c := byte(v[i])
 		f.buf.append(digits[c >> 4])
 		f.buf.append(digits[c & 15])
 	}
