@@ -818,21 +818,6 @@ void rt_sleep_ns(int64_t ns) {
 
 // ---- idle workers ----
 
-// ThreadSanitizer puts a signal's handler off until the thread that got the
-// signal makes a call it intercepts or is blocked in one, and a futex wait is
-// neither: a thread asleep in one would keep the signal to itself for as long
-// as it has nothing to do. So there it wakes now and then and makes such a call.
-#define SIGNAL_LOOK_NS 20000000
-static inline void futex_wait(_Atomic uint32_t *word, uint32_t val, int64_t deadline) {
-#ifdef RT_TSAN
-  int64_t look = rt_mono_ns() + SIGNAL_LOOK_NS;
-  os_futex_wait(word, val, deadline < look ? deadline : look);
-  rt_mono_ns();
-#else
-  os_futex_wait(word, val, deadline);
-#endif
-}
-
 static inline void monitor_kick(void) {
   if (RT_UNLIKELY(atomic_load(&mon.asleep))) {
     atomic_fetch_add(&mon.word, 1);
@@ -922,7 +907,7 @@ static RT_NOINLINE void retire(rt_worker *w) {
   }
   rt_spin_unlock(&idle.lock);
   if (go)
-    while (!atomic_load(&w->park)) futex_wait(&w->park, 0, NEVER);
+    while (!atomic_load(&w->park)) os_futex_wait(&w->park, 0, NEVER);
 }
 
 static void ready_ring(rt_task *t, void *w) { ring_push(w, t); }
@@ -1012,7 +997,7 @@ static RT_NOINLINE rt_task *find_task_slow(rt_worker *w) {
       }
       if (poll_sleep(w, deadline)) continue;
       while (!atomic_load(&w->park)) {
-        futex_wait(&w->park, 0, deadline);
+        os_futex_wait(&w->park, 0, deadline);
         if (deadline != NEVER && rt_mono_ns() >= deadline) break;
       }
     }
@@ -1532,7 +1517,7 @@ static void *monitor_main(void *arg) {
       if (gq.nstacks > WARM_STACKS && now + TRIM_NS < due) due = now + TRIM_NS;
       if (atomic_load(&surplus_pool.n) > 0 && now + TRIM_NS < due) due = now + TRIM_NS;
       rt_spin_unlock(&gq.lock);
-      futex_wait(&mon.word, seq, due);
+      os_futex_wait(&mon.word, seq, due);
       atomic_store(&mon.asleep, false);
       continue;
     }
@@ -1828,6 +1813,34 @@ static void init_limits(void) {
   if (env && atoll(env) > 0) max_stacks = atoll(env);
 }
 
+#ifdef RT_TSAN
+// ThreadSanitizer puts a signal's handler off until the thread that got the
+// signal makes a call it intercepts or is blocked in one, and keeps the signal
+// with the fiber that was running. A task that computes and then ends would
+// take it along, and a thread asleep in a futex never makes such a call. So a
+// thread that runs no tasks and is always blocked in one gets all signals but
+// those a thread causes itself. The others inherit main's mask.
+static void *signal_main(void *arg) {
+  pthread_sigmask(SIG_SETMASK, arg, NULL);
+  for (;;) pause();
+}
+
+static void signal_start(void) {
+  static sigset_t old;
+  static const int own[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGABRT, SIGSYS, SIGPIPE};
+  sigset_t most;
+  sigfillset(&most);
+  for (size_t i = 0; i < sizeof own / sizeof *own; i++) sigdelset(&most, own[i]);
+  pthread_sigmask(SIG_BLOCK, &most, &old);
+  pthread_t t;
+  pthread_attr_t attr;
+  pthread_attr_init(&attr);
+  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+  if (pthread_create(&t, &attr, signal_main, &old) != 0) pthread_sigmask(SIG_SETMASK, &old, NULL);
+  pthread_attr_destroy(&attr);
+}
+#endif
+
 int main(int argc, char **argv) {
   rt_set_args(argc, argv);
   rt_worker **p;
@@ -1848,6 +1861,9 @@ int main(int argc, char **argv) {
   sigaction(SIGBUS, &sa, NULL);  // what a guard page gives there
 #endif
   init_limits();
+#ifdef RT_TSAN
+  signal_start();
+#endif
   const char *seed = getenv("ALLOY_SCHED_SEED");
   if (seed && *seed) {
     uint64_t x = strtoull(seed, NULL, 10) * 0x9e3779b97f4a7c15u;

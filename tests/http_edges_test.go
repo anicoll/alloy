@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -455,7 +456,6 @@ func main() {
 }
 `
 
-// The client against a peer that answers just what the test says.
 // A request that has begun to arrive when the server is told to stop is answered,
 // or its connection is closed. It is not told that it was cut short: a client
 // sends a request again for the one, but takes the other as final.
@@ -496,9 +496,16 @@ func TestHTTPStopWhole(t *testing.T) {
 				t.Errorf("round %d: %q", round, line)
 			}
 		}
+		// It has stopped once it no longer listens and has closed what was idle.
+		for _, w := range idle {
+			if _, err := io.Copy(io.Discard, w.r); err != nil && !errors.Is(err, syscall.ECONNRESET) {
+				t.Fatalf("round %d: the server goes on: %v", round, err)
+			}
+		}
 	}
 }
 
+// The client against a peer that answers just what the test says.
 func TestHTTPClientEdges(t *testing.T) {
 	bin := buildAlloy(t, edgeClient)
 	l, err := net.Listen("tcp", "127.0.0.1:0")

@@ -68,15 +68,19 @@ func TestScheduler(t *testing.T) {
 			}
 		}
 	})
-	// The thread sanitizer runs a signal's handler only at certain calls, and
-	// the first thread, which gets the signals, may be asleep for good.
+	// The thread sanitizer runs a signal's handler only at certain calls. The
+	// thread that got it may be asleep for good, or its task may end before one.
 	t.Run("signal", func(t *testing.T) {
 		bin := compile("signal", "--sanitize=thread")
-		for i := range 12 {
+		for i := range 14 {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {
 				t.Parallel()
 				cmd := exec.Command(bin)
 				cmd.Env = append(os.Environ(), "ALLOY_THREADS=2")
+				if i >= 12 {
+					cmd = exec.Command(bin, "compute")
+					cmd.Env = append(os.Environ(), "ALLOY_THREADS=1")
+				}
 				out, err := cmd.StderrPipe()
 				if err != nil {
 					t.Fatal(err)
