@@ -235,7 +235,7 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 		return c.bad
 	case *typeObj:
 		c.note(Ref{Pos: te.Pos, Name: te.Name, Def: o.d.Pos, Kind: RefType})
-		if te.Pkg != "" && !exported(te.Name) {
+		if te.Pkg != "" && !reachable(s.pkg, te.Name) {
 			c.errf(te.Pos, "%s is not exported by package %s", te.Name, te.Pkg)
 			return c.bad
 		}
@@ -273,6 +273,12 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 		}
 	}
 	return c.bad
+}
+
+// reachable reports whether from may name n in another package: what is
+// exported, and between the packages of std also their __ names.
+func reachable(from *pkg, n string) bool {
+	return exported(n) || strings.HasPrefix(n, "__") && from != nil && from.std()
 }
 
 func exported(n string) bool { return n != "" && n[0] >= 'A' && n[0] <= 'Z' }

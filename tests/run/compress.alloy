@@ -1,0 +1,76 @@
+// compress/flate, gzip and zlib: levels, headers, members and the errors.
+package main
+
+import (
+	"compress/flate"
+	"compress/gzip"
+	"compress/zlib"
+	"fmt"
+	"os"
+	"slices"
+	"time"
+)
+
+func same(got own Result[[]byte], want []byte) bool {
+	return slices.Equal(got.unwrap(), want)
+}
+
+func save(path string, data []byte) Result[void] {
+	z := gzip.NewWriter(os.Create(path)?, flate.BestCompression)?
+	z.Name = "naïve.txt"
+	z.Comment = "a comment"
+	z.ModTime = time.Unix(1700000000, 0)
+	_ = z.Write(data)?
+	return z.Close()
+}
+
+func main() Result[void] {
+	data := []byte{}
+	for i := range 4000 {
+		data.extend([]byte(fmt.Sprintf("line %d of some text\n", i % 100)))
+	}
+	for level := -1; level <= 9; level++ {
+		a := flate.Compress(data, level)?
+		b := gzip.Compress(data, level)?
+		c := zlib.Compress(data, level)?
+		ok := same(flate.Decompress(a, len(data)), data) && same(gzip.Decompress(b, len(data)), data) && same(zlib.Decompress(c, len(data)), data)
+		fmt.Println(level, ok, len(a) < len(data) / 10 || level == 0)
+	}
+	fmt.Println(flate.Compress(data, 10).is_err(), gzip.NewWriter(os.Stdout, -2).is_err())
+	empty := gzip.Compress([]byte{}, 6)?
+	fmt.Println(len(empty), gzip.Decompress(empty, 0))
+
+	packed := gzip.Compress(data, 6)?
+	fmt.Println(gzip.Decompress(packed, len(data) - 1))
+	fmt.Println(gzip.Decompress(packed[:len(packed) - 1], 1 << 20))
+	bad := packed.clone()
+	bad[len(bad) - 5] ^= 1
+	fmt.Println(gzip.Decompress(bad, 1 << 20))
+	fmt.Println(gzip.Decompress([]byte("not gzip at all"), 100))
+	fmt.Println(zlib.Decompress([]byte{}, 100))
+	fmt.Println(flate.Decompress([]byte{7}, 100))
+	fmt.Println(flate.Decompress(packed, -1))
+
+	// Two members are read one after the other.
+	two := packed.clone()
+	two.extend(packed)
+	fmt.Println(len(gzip.Decompress(two, 1 << 20)?) == 2 * len(data))
+
+	dir := os.MkdirTemp("", "gz-*")?
+	defer os.RemoveAll(dir)
+	path := dir + "/a.gz"
+	save(path, data)?
+	r := gzip.NewReader(os.Open(path)?)?
+	fmt.Println(r.Name, r.Comment, r.ModTime.Unix(), r.OS)
+	buf := make([]byte, 1000)
+	total := 0
+	for {
+		n := r.Read(buf)?
+		if n == 0 {
+			break
+		}
+		total += n
+	}
+	fmt.Println(total)
+	return Ok()
+}

@@ -4,6 +4,13 @@
 
 - `t := go f(a)` starts a task: a stackful coroutine with its own 256 KiB stack
   (only touched pages use memory). `t.wait()` returns its result, once.
+  A blocked task uses only about 200 bytes of stack, but holds one 4 KiB page
+  for it (plus about 0.63 KiB of page tables per stack on x86-64), so about
+  4.85 KiB in all on Linux. The runtime asks for small pages
+  (`MADV_NOHUGEPAGE`), so multi-size THP does not back that page with a 16 KiB
+  block; on hardware with larger pages (16 KiB on macOS on Apple silicon,
+  64 KiB on some arm64 Linux) one page is the least a blocked task can hold.
+  Generators use the same stacks and cost the same while suspended.
 - Tasks are structured. A function that contains `go`, or a `scope { }` block,
   doesn't finish before its tasks do. There are no detached tasks and no
   WaitGroup.
@@ -123,7 +130,8 @@ and chunked bodies. It refuses with 400 a request that has both
 header's colon, folded lines or bare line feeds. Limits and their defaults:
 header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
 `MaxConns` is off. There is no HTTP/2 and no way for a handler to take
-over the connection. An idle connection costs about 20 KiB of memory; 10,000 of
+over the connection. An idle connection costs about 10 KiB of memory
+(about 9.6 KiB marginal, RSS plus page tables, on x86-64 Linux); 10,000 of
 them are in the tests.
 
 ### Panics in handlers
@@ -248,3 +256,10 @@ The Go spawn figure includes the channel its result comes back on.
   switch. Only C code could change it.
 - Task switching is tested on x86-64 only. The aarch64 code has not been built
   or run.
+- Linux before 6.13 has no `MADV_GUARD_INSTALL`, so each stack costs two
+  mappings instead of one. The runtime then caps stacks at about 30,700 with
+  the default `vm.max_map_count` (65,530), leaving room for the rest of the
+  program; tasks beyond the cap wait for a stack, and if a blocked one needs
+  one to run, the program panics with
+  `out of memory: cannot allocate a task stack`. Raising `vm.max_map_count`
+  helps.

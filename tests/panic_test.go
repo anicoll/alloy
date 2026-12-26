@@ -91,6 +91,7 @@ func main() Result[void] {
 	})
 	s := http.NewServer()
 	s.ContainPanics = true
+	s.Compress = true
 	s.Handle("GET /ok", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		w.WriteString("fine")
 		return Ok()
@@ -107,6 +108,13 @@ func main() Result[void] {
 		w.WriteString("some")
 		w.Flush()?
 		panic("late")
+	})
+	s.Handle("GET /zipped", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.SetHeader("Content-Type", "text/plain")
+		w.WriteString("some")
+		w.Flush()?
+		w.WriteString("more")
+		panic("while compressing")
 	})
 	s.Handle("GET /task", own func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		never := make(chan int)
@@ -270,11 +278,13 @@ func handlerPanics(t *testing.T, bin, threads string) {
 		get("/table/badread", 500, failed)
 	}
 	// Part of the answer had gone: the client must notice.
-	if r, err := client.Get(base + "/late"); err == nil {
-		b, err := io.ReadAll(r.Body)
-		r.Body.Close()
-		if err == nil {
-			t.Errorf("/late: ended as if complete, with %q", b)
+	for _, path := range []string{"/late", "/zipped"} {
+		if r, err := client.Get(base + path); err == nil {
+			b, err := io.ReadAll(r.Body)
+			r.Body.Close()
+			if err == nil {
+				t.Errorf("%s: ended as if complete, with %q", path, b)
+			}
 		}
 	}
 	get("/table/write", 200, "")

@@ -1,0 +1,169 @@
+package flate
+
+import "io"
+
+const __inSize = 32768
+const __window = 32768
+const __chunk = 98304
+
+// What a decoder over data in memory reads more from.
+type __NoInput struct {
+}
+
+func (r mut __NoInput) Read(buf mut []byte) Result[int] {
+	return Ok(0)
+}
+
+// __Decoder feeds an inflater, for this package, compress/gzip and
+// compress/zlib.
+type __Decoder struct {
+	r     io.Reader
+	z     __Inflate
+	in    []byte // the input, with room for the slack behind it
+	out   []byte // history and output, when reading in pieces
+	taken int    // what of out has been delivered
+}
+
+func __newDecoder(r own io.Reader) __Decoder {
+	d := __Decoder{r: r, z: __newInflate(), in: make([]byte, __inSize + __slack), out: make([]byte, __window + __chunk + __room), taken: 0}
+	d.z.in = list_ptr(d.in)
+	d.z.slack = true
+	d.z.out = list_ptr(d.out)
+	return d
+}
+
+// __memoryDecoder decodes data, which must outlive it, with __all.
+func __memoryDecoder(data []byte) __Decoder {
+	d := __Decoder{r: __NoInput{}, z: __newInflate(), in: []byte{}, out: []byte{}, taken: 0}
+	d.z.in = list_ptr(data)
+	d.z.end = len(data)
+	return d
+}
+
+// __more gets more input. False at the end of it.
+func (d mut __Decoder) __more() Result[bool] {
+	d.z.__unread()
+	keep := d.z.__consumed()
+	rest := d.z.end - keep
+	from := ptr_add(d.z.in, keep)
+	d.z.pos -= keep
+	d.z.end = rest
+	if !d.z.slack {
+		// The end of data in memory: go on in a copy with slack behind it.
+		d.in = make([]byte, rest + __slack)
+		mem_copy(list_ptr(d.in), from, rest)
+		d.z.in = list_ptr(d.in)
+		d.z.slack = true
+		return Ok(true)
+	}
+	mem_move(d.z.in, from, rest)
+	room := len(d.in) - __slack - rest
+	n := d.r.Read(d.in[rest:rest + room])?
+	if n < 0 || n > room {
+		return Err(errorf("flate: Read returned an impossible count"))
+	}
+	d.z.end += n
+	mem_zero(ptr_add(d.z.in, d.z.end), __slack)
+	return Ok(n > 0)
+}
+
+// __byte is the next input byte outside a stream, or None at the end.
+func (d mut __Decoder) __byte() Result[Option[byte]] {
+	for d.z.pos >= d.z.end {
+		if !d.__more()? {
+			return Ok(None)
+		}
+	}
+	b := ptr_load(ptr_add(d.z.in, d.z.pos))
+	d.z.pos++
+	return Ok(Some(b))
+}
+
+// __read gives the next output of the stream, 0 bytes when it is over.
+func (d mut __Decoder) __read(buf mut []byte) Result[int] {
+	if len(buf) == 0 {
+		return Ok(0)
+	}
+	stop := len(d.out) - __room
+	for {
+		have := d.z.op - d.taken
+		if have > 0 {
+			n := min(have, len(buf))
+			mem_copy(list_ptr(buf), ptr_add(d.z.out, d.taken), n)
+			d.taken += n
+			return Ok(n)
+		}
+		if d.z.op >= stop {
+			// Keep the history that distances can reach.
+			shift := d.z.op - __window
+			mem_move(d.z.out, ptr_add(d.z.out, shift), __window)
+			d.z.op = __window
+			d.z.base = max(d.z.base - shift, 0)
+			d.taken = __window
+		}
+		status := d.z.__run(stop)
+		if status == __corrupt {
+			return Err(errorf("flate: the data is damaged"))
+		}
+		if d.z.op > d.taken {
+			continue
+		}
+		if status == __streamEnd {
+			return Ok(0)
+		}
+		if status == __needInput && !d.__more()? {
+			return Err(errorf("flate: unexpected end of input"))
+		}
+	}
+}
+
+// __all appends the rest of the stream to out, which may not get longer than
+// limit.
+func (d mut __Decoder) __all(out mut []byte, limit int) Result[void] {
+	d.z.op = len(out)
+	d.z.base = len(out)
+	for {
+		stop := min(list_cap(out) - __room, limit + 1)
+		d.z.out = list_ptr(out)
+		status := d.z.__run(stop)
+		list_set(out, list_ptr(out), d.z.op, list_cap(out))
+		if d.z.op > limit {
+			return Err(errorf("flate: the output is larger than the limit of %d bytes", limit))
+		}
+		if status == __streamEnd {
+			return Ok()
+		}
+		if status == __corrupt {
+			return Err(errorf("flate: the data is damaged"))
+		}
+		if status == __needInput {
+			if !d.__more()? {
+				return Err(errorf("flate: unexpected end of input"))
+			}
+		} else if d.z.op >= list_cap(out) - __room {
+			out.__grow(list_cap(out) + 4096)
+		}
+	}
+}
+
+// __restart makes the decoder ready for another stream, further on in the
+// same input.
+func (d mut __Decoder) __restart() {
+	d.z.__restart()
+}
+
+// __outputBuffer is an empty list to decode into: room for expect bytes, which
+// came from the input or the caller's limit and are not to be trusted.
+func __outputBuffer(expect int, inputLen int, limit int) []byte {
+	// DEFLATE can't expand by more than 1032 to 1.
+	n := max(min(expect, limit, inputLen * 1032), 0)
+	return make([]byte, 0, n + 1 + __room)
+}
+
+// __checkLimit makes a limit one that adding to can't overflow.
+func __checkLimit(limit int) Result[int] {
+	if limit < 0 {
+		return Err(errorf("flate: the limit must not be negative"))
+	}
+	return Ok(min(limit, 1 << 46))
+}

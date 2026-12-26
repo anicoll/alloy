@@ -58,6 +58,16 @@ func (d mut Digest) WriteString(s string) Result[int] {
 	return Ok(len(s))
 }
 
+// Size is the number of bytes in the digest.
+func (d Digest) Size() int {
+	return Size
+}
+
+// BlockSize is the number of bytes hashed at a time.
+func (d Digest) BlockSize() int {
+	return BlockSize
+}
+
 func (d Digest) __final(out mut [20]byte) {
 	// Work on a copy, so more may be written afterwards.
 	c := Digest{h: d.h, block: d.block, n: d.n, total: d.total}

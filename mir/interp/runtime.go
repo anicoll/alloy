@@ -287,6 +287,8 @@ func (m *machine) extern(f *mir.Func, a []value) value {
 		return int64(0)
 	case "rt_cancelled":
 		return int64(0)
+	case "rt_crc32":
+		return int64(-1) // no instructions: the library's tables do it
 	case "rt_argc":
 		return int64(1)
 	case "memcmp":

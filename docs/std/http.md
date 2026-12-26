@@ -119,7 +119,8 @@ ClientRequest is a request to send. Make one with NewRequest.
 func (r mut ClientRequest) SetHeader(name string, value string)
 ```
 
-SetHeader adds a header line. Host and the framing headers are the
+SetHeader adds a header line. With no Accept-Encoding set, the client asks
+for gzip and decompresses what comes. Host and the framing headers are the
 client's to set, and a second Authorization replaces the first. A bad name or value makes Do fail. Authorization, Cookie and
 Proxy-Authorization are left out from the first redirect to another host or
 scheme on.
@@ -171,7 +172,9 @@ type Response struct {
 }
 ```
 
-Response is what a server answered. The body has been read already.
+Response is what a server answered. The body has been read already, and
+decompressed if the client asked for gzip and got it: the Content-Encoding and
+Content-Length headers are then gone.
 
 ```
 func (r Response) Header(name string) &string
@@ -193,7 +196,7 @@ type ResponseWriter struct { /* unexported fields */ }
 
 ResponseWriter collects a response. It is sent with a Content-Length when the
 handler returns, or in chunks once more than 64 KiB has been written or
-Flush is called.
+Flush is called. With Server.Compress it may be sent gzipped.
 
 ```
 func (w mut ResponseWriter) Error(code int, message string)
@@ -247,6 +250,7 @@ type Server struct {
 	WriteTimeout time.Duration
 	IdleTimeout time.Duration
 	ShutdownTimeout time.Duration
+	Compress bool
 	ContainPanics bool
 	// unexported fields
 }

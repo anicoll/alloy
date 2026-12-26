@@ -322,3 +322,21 @@ int64_t rt_mono_ns(void) { return os_mono_ns(); }
 // benchmark's work is not optimised away. After link time inlining only the
 // barrier is left.
 void rt_keep(const void *p) { __asm__ volatile("" : : "r"(p) : "memory"); }
+
+// rt_ct_equal is hmac.Equal. The empty asm makes the compiler take the
+// difference so far for unknown in every round, so it can't stop early.
+bool rt_ct_equal(const uint8_t *a, const uint8_t *b, int64_t n) {
+  uint64_t diff = 0, x, y;
+  int64_t i = 0;
+  for (; n - i >= 8; i += 8) {
+    memcpy(&x, a + i, 8);
+    memcpy(&y, b + i, 8);
+    diff |= x ^ y;
+    __asm__ volatile("" : "+r"(diff));
+  }
+  for (; i < n; i++) {
+    diff |= (uint64_t)(a[i] ^ b[i]);
+    __asm__ volatile("" : "+r"(diff));
+  }
+  return diff == 0;
+}

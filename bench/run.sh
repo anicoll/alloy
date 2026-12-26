@@ -41,13 +41,16 @@ for name in "$@"; do
     sortints) note="(C is qsort, which can't inline the comparison: see the C++ line)" ;;
     spawn | pingpong) note="(C uses OS threads, not tasks: not like for like, compare with Go)" ;;
     wordmap) note="(C: hand-written fixed-size table that borrows its keys)" ;;
+    deflate | deflate1 | inflate) note="(C is the system's zlib)" ;;
     esac
     if "$out/alloyc" build -O3 -o "$out/$name.a" "$here/alloy/$name.alloy"; then
         a=$(best "$out/$name.a" "$out/$name.a.out")
     fi
     cc="clang -O3 -march=native" src=$here/c/$name.c
     if [ ! -f "$src" ]; then cc="clang++ -std=c++20 -O3 -march=native" src=$here/c/$name.cc note="$note (C++)"; fi
-    if $cc -o "$out/$name.c" "$src" -lm -lpthread; then
+    libs="-lm -lpthread"
+    grep -q '<zlib.h>' "$src" && libs="$libs -lz"
+    if $cc -o "$out/$name.c" "$src" $libs; then
         c=$(best "$out/$name.c" "$out/$name.c.out")
     fi
     if [ ! -d "$here/go/$name" ]; then
