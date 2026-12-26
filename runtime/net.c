@@ -215,7 +215,7 @@ static char *put_ipv4(char *p, const uint8_t *a) {
 
 // Not with snprintf: it needs almost 2 KiB of stack, and what a task has touched
 // stays resident for as long as it lives. A server asks for the address of
-// every connection.
+// every connection. (inet_ntop is no better, but only IPv6 needs it here.)
 static int64_t format_addr(const struct sockaddr_storage *ss, socklen_t len, uint8_t *out, int64_t cap) {
   char text[sizeof(struct sockaddr_un) + 16], *p = text;
   if (ss->ss_family == AF_INET) {
@@ -238,6 +238,7 @@ static int64_t format_addr(const struct sockaddr_storage *ss, socklen_t len, uin
   } else if (ss->ss_family == AF_UNIX && len > offsetof(struct sockaddr_un, sun_path)) {
     const struct sockaddr_un *a = (const void *)ss;
     size_t l = strnlen(a->sun_path, len - offsetof(struct sockaddr_un, sun_path));
+    if (l > sizeof text) l = sizeof text;  // macOS: a path may be longer than sun_path
     memcpy(p, a->sun_path, l);
     p += l;
   }
