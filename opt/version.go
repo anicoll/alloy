@@ -81,6 +81,7 @@ type versioner struct {
 	fresh   map[mir.LocalID]mir.LocalID
 	out     *mir.Block
 	slow    *mir.Block
+	guards  []rangeGuard
 	rows    map[string]mir.LocalID // borrows made in the range test, by the place they are of
 	checked map[string]bool        // elements the range test has compared with their list
 }
@@ -789,6 +790,33 @@ func (v *versioner) sum(start mir.Operand, terms []linearTerm, neg bool) mir.Ope
 // need goes on only if a op b, else to the slow loop.
 func (v *versioner) need(op string, a, b mir.Operand) { v.branch(op, a, b, 1) }
 
+// guard computes a op b into the current block and keeps it for
+// flushGuards, instead of branching at once. The comparisons of the
+// range test are all computed in one block and branched on after, so
+// the lengths they read stay in registers instead of being spilled
+// across a chain of blocks, one load per iteration.
+type rangeGuard struct {
+	cond   mir.Operand
+	likely int
+}
+
+func (v *versioner) guard(op string, a, b mir.Operand, likely int) {
+	c := v.emit(&mir.Binary{Op: op, X: a, Y: b}, v.u.Basic(types.Bool))
+	v.guards = append(v.guards, rangeGuard{c, likely})
+}
+
+// flushGuards branches on every collected guard, in order, to the slow
+// loop on the first one that fails, and leaves v.out at the block that
+// goes on.
+func (v *versioner) flushGuards() {
+	for _, g := range v.guards {
+		next := v.f.NewBlock()
+		v.out.Term = &mir.If{Cond: g.cond, Then: next, Else: v.slow, Likely: g.likely}
+		v.out = next
+	}
+	v.guards = nil
+}
+
 func (v *versioner) branch(op string, a, b mir.Operand, likely int) {
 	if a.Kind == mir.OpConst && b.Kind == mir.OpConst {
 		x, ok1 := a.Const.(int64)
@@ -837,48 +865,56 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 	short := (op == "<" || op == "<=") && len(k) == 0 && slices.ContainsFunc(checks, func(c rangeCheck) bool {
 		return c.at.scale != nil && isOne(c.at.scale) && len(c.at.terms) == 0 && v.isLen(c.n)
 	})
-	switch {
-	case short:
-	case op == "<" || op == "<=":
-		v.need("<=", r, *v.k(bigCount))
-	default:
-		v.need(">=", r, *v.k(-bigCount))
-	}
-	v.need(">=", first, *v.k(0))
-	v.need("<=", first, last)
-	// For a few rounds the test costs more than it saves.
-	if least > 0 {
-		v.branch(">=", v.binary("-", last, first), *v.k(least * max(v.step, -v.step)), 0)
-	}
 	limit := bigCount
 	for _, c := range checks {
 		if c.at.scale != nil && !isOne(c.at.scale) {
 			limit = bigScaled
 		}
 	}
+	// The first batch bounds first and last, so that the products and sums
+	// below can't wrap. Flush it before any of those is computed.
+	switch {
+	case short:
+	case op == "<" || op == "<=":
+		v.guard("<=", r, *v.k(bigCount), 1)
+	default:
+		v.guard(">=", r, *v.k(-bigCount), 1)
+	}
+	// One unsigned test, not two signed ones: it says the same as
+	// 0 <= first <= last, because last is bounded below (by a length when
+	// short, by limit otherwise), so a first below zero has a huge unsigned
+	// value and fails it.
+	v.guard("<=", v.unsigned(first), v.unsigned(last), 1)
 	if !short || limit < bigCount {
-		v.need("<=", last, *v.k(limit))
+		v.guard("<=", last, *v.k(limit), 1)
+	}
+	v.flushGuards()
+	// For a few rounds the test costs more than it saves.
+	if least > 0 {
+		v.branch(">=", v.binary("-", last, first), *v.k(least * max(v.step, -v.step)), 0)
 	}
 	for _, c := range checks {
 		lo, hi := *v.k(0), *v.k(0)
 		if s := c.at.scale; s != nil {
 			lo, hi = first, last
 			if !isOne(s) {
+				// The factor is checked before the products it makes.
 				f := v.value(*s)
 				v.need(">=", f, *v.k(0))
 				v.need("<=", f, *v.k(bigScaled))
 				lo, hi = v.binary("*", first, f), v.binary("*", last, f)
 			}
 			if !isOne(s) || len(c.at.terms) > 0 {
-				v.need(">=", v.sum(lo, c.at.terms, false), *v.k(0))
+				v.guard(">=", v.sum(lo, c.at.terms, false), *v.k(0), 1)
 			}
 		}
 		less := "<"
 		if c.end {
 			less = "<="
 		}
-		v.need(less, v.unsigned(v.sum(hi, c.at.terms, false)), v.unsigned(v.value(c.n)))
+		v.guard(less, v.unsigned(v.sum(hi, c.at.terms, false)), v.unsigned(v.value(c.n)), 1)
 	}
+	v.flushGuards()
 }
 
 // ---- copies ----
