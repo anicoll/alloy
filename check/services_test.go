@@ -33,7 +33,7 @@ var externUses = map[string]string{
 		rt_tls_ctx_release rt_tls_new rt_tls_free rt_tls_handshake rt_tls_read rt_tls_write rt_tls_push rt_tls_close_write
 		rt_tls_spoil rt_tls_alive rt_tls_text rt_tls_version rt_aead_gcm rt_cleanse rt_ct_equal rt_crc32
 		rt_strerror rt_http_date rt_log_level rt_zone rt_sleep_ns rt_fmt_float rt_parse_float rt_cancelled rt_scope_cancel
-		rt_yield rt_num_cpus rt_task_wait rt_task_release rt_chan_new rt_chan_ticker_stop
+		rt_yield rt_num_cpus rt_task_wait rt_task_release rt_chan_new rt_chan_alarm rt_chan_ticker_stop
 		rt_chan_retain rt_chan_release rt_chan_send rt_chan_recv rt_chan_close rt_chan_len rt_mutex_lock rt_mutex_unlock
 		rt_rw_lock rt_rw_unlock rt_rw_poisoned rt_held_enter rt_held_leave rt_guard rt_net_reset_on_close rt_coro_new rt_coro_resume rt_coro_yield rt_coro_suspended rt_coro_free rt_keep rt_select
 		memcmp memchr sin cos tan asin acos atan atan2 pow exp log log2 log10 cbrt hypot round fmod`,

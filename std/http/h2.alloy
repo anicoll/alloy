@@ -156,7 +156,7 @@ func __await(ch chan bool, at int) bool {
 	if left <= 0 || cancelled() {
 		return false
 	}
-	timer := time.After(time.Duration(left))
+	timer := __chan_alarm[[4]int](left)
 	select {
 	case v := <-ch:
 		return v.is_some()
