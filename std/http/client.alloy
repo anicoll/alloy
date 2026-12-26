@@ -517,7 +517,7 @@ func (c Client) __once(u __URL, head []byte, body []byte, method string, asked b
 		gen := 0
 		var found Option[__Stream] = None
 		if h2 {
-			got := c.__h2_get(u, key, block, method, len(body) == 0, started, retried)?
+			got := c.__h2_get(u, key, block, method, len(body) == 0, c.__wire_limit(asked), started, retried)?
 			if Some(q) := got.request.take() {
 				match c.__h2_exchange(q, body, asked, started) {
 					Ok(res) => return Ok(res)
@@ -830,7 +830,7 @@ func [R io.Reader] (c Client) __open(u __URL, head []byte, body []byte, source m
 		gen := 0
 		var found Option[__Stream] = None
 		if h2 {
-			got := c.__h2_get(u, key, block, method, !upload && len(body) == 0, started, retried)?
+			got := c.__h2_get(u, key, block, method, !upload && len(body) == 0, -1, started, retried)?
 			if Some(q) := got.request.take() {
 				used := false
 				match c.__h2_open(q, body, source, length, upload, asked, expect, started, used) {

@@ -22,13 +22,16 @@ func __put(out mut []byte, s string) {
 }
 
 func __put_bytes(out mut []byte, b []byte) {
-	n := len(b)
+	__put_raw(out, list_ptr(b), len(b))
+}
+
+func __put_raw(out mut []byte, p rawptr[byte], n int) {
 	at := len(out)
 	if at + n > list_cap(out) {
 		out.__grow(at + n)
 	}
 	d := list_ptr(out)
-	mem_copy(ptr_add(d, at), list_ptr(b), n)
+	mem_copy(ptr_add(d, at), p, n)
 	list_set(out, d, at + n, list_cap(out))
 }
 

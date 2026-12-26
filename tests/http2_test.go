@@ -214,6 +214,16 @@ func main() Result[void] {
 		w.WriteString("slow")
 		return Ok()
 	})
+	s.Handle("GET /lump/{n}/{m}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		for _, part := range []string{"n", "m"} {
+			b := make([]byte, strconv.Atoi(r.Param(part))?)
+			for i := 0; i < len(b); i++ {
+				b[i] = byte(i % 10000 % 251)
+			}
+			w.Write(b)?
+		}
+		return Ok()
+	})
 	s.Handle("GET /late", func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		w.WriteString("early")
 		w.Flush()?
@@ -1221,6 +1231,40 @@ func TestHTTP2Windows(t *testing.T) {
 	w.send(h2Window, 0, 1, u32(1<<20))
 	if got := w.outcome(1); got != "0 99999" {
 		t.Errorf("the rest: %s", got)
+	}
+}
+
+// One large Write is sent from the handler's own buffer, which must be let go
+// of whatever becomes of the stream.
+func TestHTTP2LargeWrites(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "short")
+	c := f.client(t)
+	var wg sync.WaitGroup
+	for _, n := range [][2]int{{65536, 0}, {65537, 1}, {131072, 131073}, {3000000, 10}, {10, 3000000}, {200000, 200000}} {
+		wg.Go(func() {
+			want := string(pattern(n[0])) + string(pattern(n[1]))
+			if _, got := h2Do(t, c, "GET", fmt.Sprintf("https://%s/lump/%d/%d", addr, n[0], n[1]), nil); got != want {
+				t.Errorf("%d: %d bytes, or others", n, len(got))
+			}
+		})
+	}
+	wg.Wait()
+	w := dialH2(t, f, addr)
+	for id := uint32(1); id < 40; id += 2 {
+		w.get(id, "/lump/3000000/3000000")
+	}
+	time.Sleep(50 * time.Millisecond)
+	for id := uint32(1); id < 20; id += 2 {
+		w.send(h2Reset, 0, id, []byte{0, 0, 0, 8})
+	}
+	// The others run out of time, as the client gives no window.
+	if got := w.outcome(39); !strings.HasSuffix(got, " reset 8") {
+		t.Errorf("without a window: %s", got)
+	}
+	w.get(41, "/hello")
+	if got := w.outcome(41); !strings.HasPrefix(got, "200 ") {
+		t.Errorf("after that: %s", got)
 	}
 }
 
