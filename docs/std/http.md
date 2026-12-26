@@ -356,6 +356,9 @@ body that is cut short or badly chunked, is an Err from Read; a handler that
 returns that Err answers 413, 400 or 408. What a handler leaves unread is
 read and thrown away if it is at most 256 KB, else the connection is closed.
 
+A client that waits for "100 Continue" is asked by the first Read, so read
+before the response is flushed: after that such a Read is an Err.
+
 On such a route ReadTimeout and WriteTimeout limit each read and each write,
 not the whole request and response, so that long transfers aren't cut off.
 
