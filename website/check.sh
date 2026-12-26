@@ -6,7 +6,7 @@ set -euo pipefail
 dir=${1:-website/public}
 
 for page in index language/index language/tour/index language/spec/index \
-            language/stability/index language/concurrency/index language/std/index \
+            language/packages/index language/stability/index language/concurrency/index language/std/index \
             language/std/strings/index language/std/fmt/index \
             language/std/container/deque/index language/std/os/exec/index \
             language/performance/index language/contracts/index \

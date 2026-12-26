@@ -9,6 +9,12 @@ promises.
 
 ### Added
 
+- Packages from other git repositories, each at a fixed version: `alloy.mod`
+  and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
+  `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
+  `alloy.mod` build as before. A dependency can't declare `extern func`.
+- Error messages show control characters as `\x1b` instead of sending them to
+  the terminal.
 - `http.Server.Compress`, off by default, makes the server gzip text, JSON and
   similar responses for clients that accept it.
 - `crypto/aead`: authenticated encryption with AES-256-GCM, done by the
@@ -34,6 +40,9 @@ promises.
 
 ### Changed
 
+- Two `extern func` declarations of one name with different signatures are an
+  error. Before, one of them was silently used for both. Give both the signature
+  of the C function.
 - `hash/crc32` uses the processor's carry-less multiplication or CRC32
   instructions where there are any, which is about ten times as fast on x86-64.
 - `http.Client` sends `Accept-Encoding: gzip` and decompresses such responses,

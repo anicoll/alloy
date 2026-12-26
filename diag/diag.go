@@ -8,6 +8,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/anicoll/alloy/ast"
 )
@@ -66,10 +68,10 @@ func (l *List) print(w io.Writer, diags []Diag, kind string) {
 	var last string
 	c := colours(w)
 	for _, d := range ds {
-		s := fmt.Sprintf("%s%s:%s %s%s%s %s\n", c.bold, d.Pos, c.off, c.red, kind, c.off, d.Msg)
+		s := fmt.Sprintf("%s%s:%s %s%s%s %s\n", c.bold, Escape(d.Pos.String()), c.off, c.red, kind, c.off, Escape(d.Msg))
 		s += l.excerpt(d.Pos, c)
 		if d.Help != "" {
-			s += "    " + c.cyan + "help:" + c.off + " " + d.Help + "\n"
+			s += "    " + c.cyan + "help:" + c.off + " " + Escape(d.Help) + "\n"
 		}
 		if s != last {
 			io.WriteString(w, s)
@@ -113,6 +115,36 @@ func (l *List) excerpt(pos ast.Pos, c palette) string {
 			return r
 		}
 		return ' '
-	}, line[:at])
-	return fmt.Sprintf("    %s\n    %s%s^%s\n", line, pad, c.red, c.off)
+	}, Escape(line[:at]))
+	return fmt.Sprintf("    %s\n    %s%s^%s\n", Escape(line), pad, c.red, c.off)
+}
+
+// Escape writes control characters, and those that reorder a line on screen, as
+// \x1b or \u202e, so that a source file can't drive the terminal that shows it.
+// Tabs and line breaks stay.
+func Escape(s string) string {
+	hidden := func(r rune) bool {
+		return r != '\t' && r != '\n' && (unicode.IsControl(r) || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069)
+	}
+	if utf8.ValidString(s) && strings.IndexFunc(s, hidden) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		bad := r == utf8.RuneError && n == 1 // a stray byte
+		if bad {
+			r = rune(s[0])
+		}
+		s = s[n:]
+		switch {
+		case !bad && !hidden(r):
+			b.WriteRune(r)
+		case r < 0x100:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		}
+	}
+	return b.String()
 }

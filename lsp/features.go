@@ -103,6 +103,8 @@ func (s *server) renamable(path string, p position) (*index, occurrence, *symbol
 		return nil, o, nil, failed("there is nothing to rename here")
 	case strings.HasPrefix(sym.def.file, "std/"):
 		return nil, o, nil, failed(sym.name + " belongs to the standard library")
+	case x.a.Downloaded(sym.def.file):
+		return nil, o, nil, failed(sym.name + " belongs to a downloaded module")
 	}
 	return x, o, sym, nil
 }
@@ -382,6 +384,16 @@ func (x *index) imported(path string) map[string][]*ast.File {
 			if strings.HasPrefix(im.Path, ".") {
 				dir := filepath.Join(filepath.Dir(path), filepath.FromSlash(im.Path))
 				files = nil
+				for _, g := range x.a.Files {
+					if filepath.Dir(g.Path) == dir {
+						files = append(files, g)
+						if g.Package != "" {
+							base = g.Package
+						}
+					}
+				}
+			}
+			if dir := x.a.PackageDir(filepath.Dir(path), im.Path); dir != "" {
 				for _, g := range x.a.Files {
 					if filepath.Dir(g.Path) == dir {
 						files = append(files, g)

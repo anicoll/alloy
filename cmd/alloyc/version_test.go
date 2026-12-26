@@ -2,7 +2,10 @@ package main
 
 import (
 	"runtime/debug"
+	"strings"
 	"testing"
+
+	"github.com/anicoll/alloy/mod"
 )
 
 func TestFormatVersion(t *testing.T) {
@@ -48,5 +51,12 @@ func TestIsReleaseVersion(t *testing.T) {
 		if isReleaseVersion(v) {
 			t.Errorf("isReleaseVersion(%q) = true, want false", v)
 		}
+	}
+}
+
+// An alloy.mod's "alloy" line is compared with mod.Language.
+func TestLanguageVersion(t *testing.T) {
+	if !strings.HasPrefix(version, mod.Language+".") {
+		t.Errorf("version %s is not of language %s", version, mod.Language)
 	}
 }

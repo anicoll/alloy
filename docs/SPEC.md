@@ -54,6 +54,7 @@ package main
 
 import "strings"                    // std package
 import "./geometry"                 // directory next to this package
+import "github.com/bob/tables"      // package of another repository: see PACKAGES.md
 
 const limit = 100                   // typed or untyped constants, iota works
 
@@ -73,7 +74,7 @@ type Stack[T any] struct { items []T }
 func area(s Shape) float64 { ... }
 func (s mut Stack[T]) Push(v own T) { s.items.append(v) }   // T bound by receiver
 func Max[T ordered](a T, b T) T { ... }
-extern func getpid() int32          // C function, no body
+extern func getpid() int32          // C function, no body; not in dependencies
 ```
 
 - There are no mutable package variables. `const` only.
@@ -91,6 +92,9 @@ extern func getpid() int32          // C function, no body
 - Names starting with a capital are exported from a package, as in Go.
 - A program is `package main` with `func main()`, `func main() Result[void]`
   (an `Err` prints `error: msg` on stderr and exits 1).
+- An import path whose first part has a dot is a package of a module, found
+  through `alloy.mod` ([PACKAGES.md](PACKAGES.md)); std paths never have one.
+  A path starting with `.` is relative.
 - All `.alloy` files in a directory form one package. Files ending in
   `_test.alloy` are left out of builds.
 
