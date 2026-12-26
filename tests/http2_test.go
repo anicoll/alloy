@@ -41,9 +41,11 @@ import (
 
 func main() Result[void] {
 	s := http.NewServer()
-	s.HTTP2 = true
 	s.ContainPanics = true
 	mode := os.Getenv("MODE").or("")
+	if mode == "off" {
+		s.HTTP2 = false
+	}
 	if mode == "compress" {
 		s.Compress = true
 	}
@@ -212,6 +214,13 @@ func main() Result[void] {
 		w.WriteString("slow")
 		return Ok()
 	})
+	s.Handle("GET /late", func(r http.Request, w mut http.ResponseWriter) Result[void] {
+		w.WriteString("early")
+		w.Flush()?
+		time.Sleep(700 * time.Millisecond)
+		w.WriteString(strings.Repeat("x", 200000))
+		return Ok()
+	})
 	s.Handle("GET /panic", func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		xs := []int{}
 		fmt.Fprintf(w, "%d", xs[len(r.Path)])
@@ -319,6 +328,39 @@ func pattern(n int) []byte {
 		b[i] = byte(i % 10000 % 251)
 	}
 	return b
+}
+
+// HTTP/2 is on unless Server.HTTP2 is false, and a client that doesn't offer it
+// gets HTTP/1.1.
+func TestHTTP2Default(t *testing.T) {
+	f := h2Build(t)
+	for _, c := range []struct {
+		mode  string
+		offer []string
+		want  string
+	}{
+		{"", []string{"h2", "http/1.1"}, "h2"},
+		{"", []string{"http/1.1"}, "http/1.1"},
+		{"", nil, ""},
+		{"off", []string{"h2", "http/1.1"}, "http/1.1"},
+	} {
+		addr, _ := f.start(t, c.mode)
+		conn, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: f.ca.pool(), NextProtos: c.offer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if got := conn.ConnectionState().NegotiatedProtocol; got != c.want {
+			t.Errorf("%q, offered %q: %q, want %q", c.mode, c.offer, got, c.want)
+		}
+		if c.want == "h2" {
+			continue
+		}
+		io.WriteString(conn, "GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+		if b, _ := io.ReadAll(conn); !strings.HasPrefix(string(b), "HTTP/1.1 200 ") {
+			t.Errorf("%q, offered %q: %.100q", c.mode, c.offer, b)
+		}
+	}
 }
 
 func TestHTTP2(t *testing.T) {
@@ -1193,6 +1235,16 @@ func TestHTTP2Timeouts(t *testing.T) {
 		if got != want && !(strings.HasSuffix(want, " ") && strings.HasPrefix(got, want)) || time.Since(start) > 5*time.Second {
 			t.Errorf("%s: %s after %v, want %s", what, got, time.Since(start), want)
 		}
+	}
+	// WriteTimeout is for writes: a handler may take longer.
+	c := f.client(t)
+	for range 5 {
+		if _, b := h2Do(t, c, "GET", "https://"+addr+"/slow/700", nil); b != "slow" {
+			t.Errorf("a handler that takes longer than WriteTimeout: %q", b)
+		}
+	}
+	if _, b := h2Do(t, c, "GET", "https://"+addr+"/late", nil); len(b) != 200005 {
+		t.Errorf("a pause after Flush: %d bytes", len(b))
 	}
 	after("idle", dialH2(t, f, addr), 1, "goaway 0")
 	w := dialH2(t, f, addr)

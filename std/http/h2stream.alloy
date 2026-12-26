@@ -953,7 +953,9 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 		w.c.Abort(false)
 		return
 	}
-	w.c.SetWriteTimeout(s.WriteTimeout)
+	// For each write, not from here: a handler may take longer than that, and
+	// even a write that needn't wait for the client waits for the writer.
+	w.per = s.WriteTimeout
 	if status != 0 {
 		w.Error(status, StatusText(status))
 	} else if !s.ContainPanics {

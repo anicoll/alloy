@@ -605,7 +605,8 @@ type Server struct {
 	// all are taken, a new one gets the place of the HTTP/1.1 connection that has
 	// waited longest for its next request, or for more than a second for its
 	// first. If there is none, because the others have a request or a TLS handshake
-	// in progress or speak HTTP/2, new ones wait.
+	// in progress or speak HTTP/2, new ones wait. Over HTTP/2 each connection has
+	// up to 100 requests at once.
 	MaxConns int
 	// MaxConnsPerIP is how many of them may come from one address, so that no
 	// client can take them all; 0 is no limit. More are closed at once, without an
@@ -628,12 +629,14 @@ type Server struct {
 	// away. Request bodies are never decompressed.
 	Compress bool
 	// HTTP2 makes ServeTLS and ListenAndServeTLS offer HTTP/2 to clients, before
-	// HTTP/1.1. It is off unless set. Handlers don't change: Request.Proto is
+	// HTTP/1.1, which a client that doesn't know HTTP/2 gets. It is on unless
+	// set to false. Handlers don't change: Request.Proto is
 	// "HTTP/2.0" and :authority is the Host header. One connection carries many
 	// requests at once, each in a task of its own, and a request that the client
 	// resets is cancelled. ServeTLSUntil speaks it on the connections whose
 	// handshake agreed on "h2", so give the listener NextProtos "h2" before
-	// "http/1.1". There is no HTTP/2 without TLS.
+	// "http/1.1", and leave "h2" out if HTTP2 is false. There is no HTTP/2
+	// without TLS.
 	//
 	// A connection has at most 100 streams open, and a header table of 4 KB.
 	// A header list over MaxHeaderBytes is answered with 431; a header block
@@ -656,8 +659,9 @@ type Server struct {
 	// requests at once, and 100 a second after that. One that spends it all is
 	// cut off with ENHANCE_YOUR_CALM.
 	//
-	// WriteTimeout also limits each write to the connection, and
-	// ReadHeaderTimeout each header block.
+	// WriteTimeout limits each write of a response, for any route, and each to
+	// the connection. ReadHeaderTimeout limits each header block. MaxConns counts
+	// connections, not requests.
 	HTTP2 bool
 	// ContainPanics: a panic in a handler answers 500 and ends only that request.
 	// Otherwise it ends the program, as everywhere else. Nothing is unwound: what
@@ -681,7 +685,7 @@ func NewServer() Server {
 		IdleTimeout:       60 * time.Second,
 		ShutdownTimeout:   10 * time.Second,
 		Compress:          false,
-		HTTP2:             false,
+		HTTP2:             true,
 		ContainPanics:     false,
 	}
 }
