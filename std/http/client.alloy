@@ -281,7 +281,10 @@ func __read_response(conn __Stream, in mut __Input, got_any mut bool, stop_at_10
 	status := 0
 	proto := "HTTP/1.1"
 	res_head := __empty_head()
-	for {
+	for interim := 0; ; interim++ {
+		if interim > 32 {
+			return Err(errorf("http: too many interim responses"))
+		}
 		seen := 0
 		n := in.head_end(seen)
 		for n < 0 {
@@ -328,8 +331,8 @@ type __Framed struct {
 
 // __response_framing reads how a response's body is framed.
 func __response_framing(res Response) Result[__Framed] {
-	connection := res.head.get("Connection").clone()
-	reuse := res.Proto == "HTTP/1.1" && !__has_token(connection, "close")
+	// After a 101 the connection speaks another protocol.
+	reuse := res.Proto == "HTTP/1.1" && res.Status != 101
 	chunked := false
 	length := -1
 	for i := 0; i < len(res.head.marks); i += 4 {
@@ -346,6 +349,8 @@ func __response_framing(res Response) Result[__Framed] {
 				return Err(errorf("http: unsupported Transfer-Encoding"))
 			}
 			chunked = true
+		} else if __same(name, "Connection") && __has_token(value, "close") {
+			reuse = false
 		}
 	}
 	return Ok(__Framed{chunked: chunked, length: length, reuse: reuse && !(chunked && length >= 0)})

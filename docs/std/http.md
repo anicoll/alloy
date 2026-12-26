@@ -275,6 +275,8 @@ func (w mut ResponseWriter) Error(code int, message string)
 
 Error replaces the response with a plain message.
 
+Uses: nothing
+
 ```
 func (w mut ResponseWriter) Flush() Result[void]
 ```
@@ -302,7 +304,11 @@ a target for fmt.Fprintf.
 func (w mut ResponseWriter) WriteHeader(code int)
 ```
 
-WriteHeader sets the status code, 200 if never called.
+WriteHeader sets the status code, 200 if never called. A code below 200 is that
+of an interim response, which ends no request: it is refused, and the status is
+500.
+
+Uses: nothing
 
 ```
 func (w mut ResponseWriter) WriteString(s string)
@@ -318,6 +324,7 @@ type Server struct {
 	MaxHeaderBytes int
 	MaxBodyBytes int
 	MaxConns int
+	MaxConnsPerIP int
 	ReadHeaderTimeout time.Duration
 	ReadTimeout time.Duration
 	WriteTimeout time.Duration
