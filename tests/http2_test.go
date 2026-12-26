@@ -56,7 +56,7 @@ func main() Result[void] {
 		s.ShutdownTimeout = 1500 * time.Millisecond
 	}
 	if mode == "cap" {
-		s.MaxBodyBytes = 16000
+		s.MaxBodyBytes = 1000000
 	}
 	if mode == "max" || mode == "2^62" {
 		most := 9223372036854775807
@@ -1592,41 +1592,93 @@ func TestHTTP2HugeLimits(t *testing.T) {
 func TestHTTP2HeldBodies(t *testing.T) {
 	f := h2Build(t)
 	addr, _ := f.start(t, "cap")
-	body := make([]byte, 16000)
-	post := func(w *h2Wire, id uint32, path string) {
+	const size = 1_000_000
+	// post sends a body of size bytes as the windows allow.
+	post := func(w *h2Wire, conn *int, id uint32, path string) {
+		t.Helper()
 		w.send(h2Headers, 4, id, w.head("POST", path))
-		w.send(h2Data, 1, id, body)
+		window := 65535
+		for left := size; left > 0; {
+			k := min(left, window, *conn, 16384)
+			if k > 0 {
+				left -= k
+				window -= k
+				*conn -= k
+				flags := byte(0)
+				if left == 0 {
+					flags = 1
+				}
+				w.send(h2Data, flags, id, make([]byte, k))
+				continue
+			}
+			fr, err := w.read()
+			switch {
+			case err != nil:
+				t.Fatal(err)
+			case fr.kind == h2Reset || fr.kind == h2GoAway:
+				t.Fatalf("stream %d refused", id)
+			case fr.kind == h2Window && fr.id == 0:
+				*conn += int(binary.BigEndian.Uint32(fr.data))
+			case fr.kind == h2Window && fr.id == id:
+				window += int(binary.BigEndian.Uint32(fr.data))
+			}
+		}
 	}
 
-	w := dialH2(t, f, addr)
-	for id := uint32(1); id < 9; id += 2 {
-		post(w, id, "/sleepbody/2000")
+	w, conn := dialH2(t, f, addr), 65535
+	for id := uint32(1); id < 23; id += 2 {
+		post(w, &conn, id, "/sleepbody/5000")
 	}
 	time.Sleep(300 * time.Millisecond)
-	w.send(h2Headers, 4, 9, w.head("POST", "/sleepbody/0"))
-	if got := w.outcome(9); got != "reset 7" {
+	w.send(h2Headers, 4, 23, w.head("POST", "/sleepbody/0"))
+	if got := w.outcome(23); got != "reset 7" {
 		t.Errorf("a body past the limit: %s", got)
 	}
-	w.get(11, "/hello")
-	if got := w.outcome(11); !strings.HasPrefix(got, "200 ") {
+	w.get(25, "/hello")
+	if got := w.outcome(25); !strings.HasPrefix(got, "200 ") {
 		t.Errorf("no body, past the limit: %s", got)
 	}
-	time.Sleep(2500 * time.Millisecond)
-	post(w, 13, "/sleepbody/0")
-	if got := w.outcome(13); got != "200 5" {
+	w.outcome(21)
+	time.Sleep(300 * time.Millisecond)
+	post(w, &conn, 27, "/sleepbody/0")
+	if got := w.outcome(27); got != "200 7" {
 		t.Errorf("after the handlers: %s", got)
 	}
 
 	// A handler that has returned holds no body, though its response waits.
-	w = dialH2(t, f, addr, 4, 0)
-	for id := uint32(1); id < 9; id += 2 {
-		post(w, id, "/echo")
+	w, conn = dialH2(t, f, addr, 4, 0), 65535
+	for id := uint32(1); id < 23; id += 2 {
+		post(w, &conn, id, "/sleepbody/0")
 	}
 	time.Sleep(300 * time.Millisecond)
-	post(w, 9, "/echo")
-	w.send(h2Window, 0, 9, binary.BigEndian.AppendUint32(nil, 65535))
-	if got := w.outcome(9); got != "200 16000" {
+	post(w, &conn, 23, "/sleepbody/0")
+	w.send(h2Window, 0, 23, binary.BigEndian.AppendUint32(nil, 65535))
+	if got := w.outcome(23); got != "200 7" {
 		t.Errorf("after handlers whose responses wait: %s", got)
+	}
+}
+
+// Many uploads at once are no reason to refuse any, however small the
+// limit is: the windows of 100 streams alone are 6.5 MB.
+func TestHTTP2SmallBodyLimit(t *testing.T) {
+	f := h2Build(t)
+	addr, _ := f.start(t, "cap")
+	c := f.client(t)
+	h2Do(t, c, "GET", "https://"+addr+"/hello", nil)
+	var wg sync.WaitGroup
+	start := time.Now()
+	for range 90 {
+		wg.Go(func() {
+			for range 2 {
+				if _, got := h2Do(t, c, "POST", "https://"+addr+"/sleepbody/0", bytes.NewReader(make([]byte, 900000))); got != "900000" {
+					t.Errorf("%q", got)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("180 uploads took %v", d)
 	}
 }
 

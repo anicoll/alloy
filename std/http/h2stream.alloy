@@ -971,7 +971,7 @@ func (s Server) __h2_buffered(parsed mut __Parsed, mux shared[Mutex[__Mux]], id 
 
 // __full says that requests hold all that they may.
 func (m __Mux) __full() bool {
-	return m.held > 0 && m.held / 4 >= m.most
+	return (m.held - __maxStreams * __streamWindow) / 4 >= m.most && m.held > __maxStreams * __streamWindow
 }
 
 // __cull refuses, once that is so, the requests whose bodies are still being
