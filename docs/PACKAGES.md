@@ -32,15 +32,14 @@ One directive a line; `//` starts a comment.
   once. The module still needs its `require` line, with any version, and it has
   no line in `alloy.sum`. `replace` only counts in the main module: the replace
   lines of dependencies are ignored.
+- `allow` says what a dependency may use of the system: see
+  [Permissions](#permissions). It too counts only in the main module.
 
 The module of a program is the one of the nearest `alloy.mod` at or above the
 directory of its `main` package. So an `alloy.mod` applies to everything below
 its directory, also to a program that was meant to stand alone: a stray one in a
 parent directory changes how its imports are read. A directory with its own
 `alloy.mod` is not part of the module around it.
-
-- `allow` says what a dependency may use of the system: see
-  [Permissions](#permissions). It too counts only in the main module.
 
 ## Imports
 
