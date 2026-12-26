@@ -247,6 +247,8 @@ type Block struct {
 	Loop bool
 	// Slow marks the header of a loop that opt made a faster copy of.
 	Slow bool
+	// Fast marks the header of the faster copy itself.
+	Fast bool
 }
 
 // ---- helpers ----
