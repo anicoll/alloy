@@ -1067,6 +1067,42 @@ func TestHTTP2Floods(t *testing.T) {
 	h2Do(t, c, "GET", "https://"+addr+"/hello", nil)
 }
 
+// A client that sends requests and reads no answers is not read from: what it
+// is owed stays small.
+func TestHTTP2Unread(t *testing.T) {
+	f := h2Build(t)
+	addr, pid := f.start(t, "")
+	w := dialH2(t, f, addr)
+	w.c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	id := uint32(1)
+	b := []byte{}
+	for i := 0; i < 200000; i++ {
+		b = append(b, h2Bytes(h2Headers, 5, id, w.head("HEAD", "/long"))...)
+		id += 2
+		if len(b) > 1<<16 {
+			if _, err := w.c.Write(b); err != nil {
+				break
+			}
+			b = b[:0]
+		}
+	}
+	if peak := peakKB(pid); os.Getenv("ALLOY_SANITIZE") == "" && peak > 100000 {
+		t.Errorf("%d KB for a client that reads nothing", peak)
+	}
+	h2Do(t, f.client(t), "GET", "https://"+addr+"/hello", nil)
+}
+
+func peakKB(pid int) int {
+	b, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/status")
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "VmHWM:"); ok {
+			n, _ := strconv.Atoi(strings.Fields(rest)[0])
+			return n
+		}
+	}
+	return 0
+}
+
 // Windows of the client's choosing hold up only what they are for.
 func TestHTTP2Windows(t *testing.T) {
 	f := h2Build(t)

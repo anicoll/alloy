@@ -13,7 +13,8 @@ import (
 func __h2_serve(c rawptr[__Stream], s Server, idle __Idle, remote string, pool Shared[Mutex[[]*gzip.__Packer]]) {
 	wake := make(chan bool, 1)
 	gone := make(chan bool, 1)
-	mux := shared(mutex(__new_mux(wake.clone(), s.MaxBodyBytes)))
+	room_for := make(chan bool, 1)
+	mux := shared(mutex(__new_mux(wake.clone(), room_for.clone(), s.MaxBodyBytes)))
 	mux.get().with(func(m mut __Mux) {
 		__put_frame(m.ctl, 12, __fSettings, 0, 0)
 		m.ctl.append(0)
@@ -26,7 +27,7 @@ func __h2_serve(c rawptr[__Stream], s Server, idle __Idle, remote string, pool S
 	})
 	scope {
 		go __h2_write(c, mux.clone(), wake.clone(), idle.quit.clone(), gone.clone(), s)
-		__h2_read(c, s, mux, idle, remote, pool, gone)
+		__h2_read(c, s, mux, idle, remote, pool, room_for, gone)
 	}
 }
 
@@ -50,11 +51,12 @@ type __Step struct {
 	code  int               // an error that ends the connection
 	start int               // a stream that wants a task
 	req   Option[*__Parsed] // and its request
+	full  bool              // too much is queued to go on
 }
 
 // __h2_read takes the client's frames. It starts the request tasks, so it
 // returns only once they all have.
-func __h2_read(c rawptr[__Stream], s Server, mux shared[Mutex[__Mux]], idle __Idle, remote string, pool Shared[Mutex[[]*gzip.__Packer]], gone chan bool) {
+func __h2_read(c rawptr[__Stream], s Server, mux shared[Mutex[__Mux]], idle __Idle, remote string, pool Shared[Mutex[[]*gzip.__Packer]], room_for chan bool, gone chan bool) {
 	in := __new_input()
 	ptr_mut(c).SetReadTimeout(s.ReadHeaderTimeout)
 	preface := "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
@@ -88,7 +90,9 @@ func __h2_read(c rawptr[__Stream], s Server, mux shared[Mutex[__Mux]], idle __Id
 		}
 		p = in.pos
 		step := mux.get().with(func(m mut __Mux) __Step {
-			return m.__frame(kind, flags, id, in.buf[p + 9:p + 9 + length], s.MaxHeaderBytes)
+			done := m.__frame(kind, flags, id, in.buf[p + 9:p + 9 + length], s.MaxHeaderBytes)
+			done.full = len(m.ctl) >= __queuedMost
+			return done
 		})
 		in.pos += 9 + length
 		if step.code != 0 {
@@ -97,6 +101,11 @@ func __h2_read(c rawptr[__Stream], s Server, mux shared[Mutex[__Mux]], idle __Id
 		}
 		if Some(req) := step.req.take() {
 			go __h2_stream(s, mux.clone(), step.start, req, idle, remote.clone(), pool.clone())
+		}
+		// A client that doesn't read is not read from either: what answers its
+		// frames would pile up.
+		if step.full && !__await(room_for, 0) {
+			break
 		}
 		if first {
 			first = false
@@ -138,7 +147,7 @@ func __h2_read(c rawptr[__Stream], s Server, mux shared[Mutex[__Mux]], idle __Id
 }
 
 func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) __Step {
-	none := __Step{code: 0, start: 0, req: None}
+	none := __Step{code: 0, start: 0, req: None, full: false}
 	if m.on != 0 && (kind != __fContinuation || id != m.on) {
 		none.code = __eProtocol
 		return none
@@ -201,7 +210,7 @@ func (m mut __Mux) __frame(kind int, flags int, id int, data []byte, most int) _
 
 // __headers takes a whole header block: a request's head or its trailers.
 func (m mut __Mux) __headers(id int, most int) __Step {
-	none := __Step{code: 0, start: 0, req: None}
+	none := __Step{code: 0, start: 0, req: None, full: false}
 	fields := __Fields{text: []byte{}, marks: []int{}, size: 0, limit: most, over: false}
 	ok := m.hpack.__decode(m.block, fields)
 	if list_cap(m.block) > __maxFrame {
@@ -223,7 +232,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 		}
 		return none
 	}
-	if len(m.streams) >= __maxStreams {
+	if m.__open() >= __maxStreams {
 		m.__abandon(id, __eRefused)
 		if !m.__cost(10) {
 			none.code = __eCalm
@@ -260,6 +269,18 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 	none.start = id
 	none.req = Some(box(parsed))
 	return none
+}
+
+// __open counts the streams that the client holds open, too. One that both ends
+// have finished may still be waiting for its task to remove it.
+func (m __Mux) __open() int {
+	n := 0
+	for i := 0; i < len(m.streams); i++ {
+		if !(m.streams[i].done && m.streams[i].ended) {
+			n++
+		}
+	}
+	return n
 }
 
 // __answer refuses a request without a task for it.

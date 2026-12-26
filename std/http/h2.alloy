@@ -61,6 +61,7 @@ const __sendMost = 65536 // of a response, waiting in its stream
 const __allowance = 2000 // for what costs the server and gives nothing
 const __refill = 100     // of it, each second
 const __resetsKept = 128
+const __queuedMost = 262144 // of frames waiting, before no more are read
 
 type __H2Stream struct {
 	id      int
@@ -113,11 +114,12 @@ type __Mux struct {
 	over     bool      // the reader has ended
 	resets   []int     // streams the server has reset, whose frames are late ones
 	wake     chan bool // the writer
+	room_for chan bool // the reader: the writer has taken what was queued
 }
 
-func __new_mux(wake own chan bool, most int) __Mux {
+func __new_mux(wake own chan bool, room_for own chan bool, most int) __Mux {
 	now := __now()
-	return __Mux{ctl: []byte{}, streams: []*__H2Stream{}, hpack: __new_hpack(), last: 0, window: 65535, initial: 65535, room: __connWindow, unacked: 0, held: 0, most: most, budget: __allowance, refilled: now, turn: 0, since: now, block: []byte{}, on: 0, ends: false, self: false, begun: 0, leaving: false, told: false, dead: false, over: false, resets: []int{}, wake: wake}
+	return __Mux{ctl: []byte{}, streams: []*__H2Stream{}, hpack: __new_hpack(), last: 0, window: 65535, initial: 65535, room: __connWindow, unacked: 0, held: 0, most: most, budget: __allowance, refilled: now, turn: 0, since: now, block: []byte{}, on: 0, ends: false, self: false, begun: 0, leaving: false, told: false, dead: false, over: false, resets: []int{}, wake: wake, room_for: room_for}
 }
 
 // __now is a time in nanoseconds that only goes forward.
@@ -522,8 +524,14 @@ func (m mut __Mux) __control(kind int, flags int, id int, data []byte) int {
 // __gather moves to out what may be sent now: the queued frames, then a frame
 // from each stream in turn while the windows and the batch have room.
 func (m mut __Mux) __gather(out mut []byte) {
+	if len(m.ctl) >= __queuedMost {
+		__nudge(m.room_for)
+	}
 	__put_bytes(out, m.ctl)
 	m.ctl.clear()
+	if list_cap(m.ctl) > __queuedMost {
+		m.ctl = []byte{}
+	}
 	if m.dead {
 		return
 	}
@@ -632,6 +640,8 @@ func __h2_write(c rawptr[__Stream], mux shared[Mutex[__Mux]], wake chan bool, qu
 				mux.get().with(func(m mut __Mux) {
 					m.dead = true
 					m.leaving = true
+					m.ctl.clear()
+					__nudge(m.room_for)
 					for i := 0; i < len(m.streams); i++ {
 						m.__kill(i)
 					}
