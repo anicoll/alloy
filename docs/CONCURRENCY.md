@@ -173,9 +173,9 @@ reset its stream only. A response that nobody reads holds up its own stream,
 with up to 256 KB buffered. A connection carries as many requests as the server
 allows, at most 100; more make another connection, so none waits for a stream
 that its own task would have to free. A connection that said nothing while a
-request on it timed out has to answer a PING before it is used again. A program
-that uses `http.Client` carries the code, about 110 KB of it, whether it sets
-the field or not.
+request on it timed out takes no new ones until it is heard from, and is closed
+once its requests are gone. A program that uses `http.Client` carries the code,
+about 110 KB of it, whether it sets the field or not.
 
 On loopback, against Go's server and then Alloy's, 64 tasks with a 13-byte
 response made about 30 k and 75 k requests a second over one HTTP/2

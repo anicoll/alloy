@@ -178,6 +178,10 @@ type Client struct {
 	// header lists are limited to 64 KB. A connection has no task of its own:
 	// one of the requests that wait on it reads for all, so while none runs
 	// nothing is read, and PINGs are answered by the next one.
+	//
+	// After a whole successful response, a server that takes none of the rest
+	// of the request's body for about a second gets the body cut off, and the
+	// call still reports the response.
 	HTTP2  bool
 	dialer Mutex[Option[__Dialing]]
 	pool   shared[Mutex[__Pool]]
