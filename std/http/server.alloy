@@ -1305,11 +1305,10 @@ func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in
 		return true
 	}
 	__recall(w.c, body, busy)
-	// Closing on a client that is still sending would lose it the answer.
+	// Closing with bytes unread, of the body or of a next request, would lose the
+	// client the end of the answer.
 	_ = w.c.CloseWrite()
-	if !read {
-		__linger(w)
-	}
+	__linger(w)
 	return false
 }
 

@@ -639,6 +639,15 @@ func TestHTTPStreamAnswerFirst(t *testing.T) {
 			t.Fatal(s, len(b))
 		}
 		other.answer("GET")
+		// Nor may the next request, sent before the answer said "close".
+		for range 10 {
+			w := dialWire(t, addr)
+			go io.WriteString(w.c, sized("/duplex", strings.Repeat("x", 300000))+"GET /pull HTTP/1.1\r\nHost: x\r\n\r\n")
+			time.Sleep(30 * time.Millisecond)
+			if s, b, closes := w.answer("POST"); s != 200 || !strings.HasSuffix(b, "tick\n300000") || !closes {
+				t.Fatal(s, len(b), closes)
+			}
+		}
 		// A response that fails must not read as whole on HTTP/1.0.
 		for _, request := range []string{
 			"POST /halfway HTTP/1.0\r\nContent-Length: 0\r\n\r\n",
