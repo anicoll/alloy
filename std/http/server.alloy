@@ -78,6 +78,10 @@ type ResponseWriter struct {
 	head   bool // answering HEAD: no body
 	http10 bool
 	close  bool
+	// For a HandleStream route: the limit on each write, and the gate that the
+	// request body's "100 Continue" goes through.
+	per  time.Duration
+	gate Option[shared[__Flags]]
 	// 0 without Server.Compress, 1 if the client doesn't take gzip, 2 if it does.
 	encoding int
 	// The compressor of a response that is sent in chunks, from the server's
@@ -88,10 +92,6 @@ type ResponseWriter struct {
 	// For HEAD, set once GET would have started sending: whether that varies.
 	flushed Option[bool]
 	begun   rawptr[int] // set with sent, but where a panic can't lose it
-	// For a HandleStream route: the limit on each write, and the gate that the
-	// request body's "100 Continue" goes through.
-	per  time.Duration
-	gate Option[shared[__Flags]]
 }
 
 func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]], begun rawptr[int]) ResponseWriter {
