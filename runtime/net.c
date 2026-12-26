@@ -11,7 +11,6 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <pthread.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -197,28 +196,53 @@ static bool unix_addr(const uint8_t *p, int64_t n, struct sockaddr_un *a, sockle
   return true;
 }
 
+static char *put_uint(char *p, unsigned n) {
+  char b[10];
+  int i = 0;
+  do b[i++] = (char)('0' + n % 10);
+  while (n /= 10);
+  while (i) *p++ = b[--i];
+  return p;
+}
+
+static char *put_ipv4(char *p, const uint8_t *a) {
+  for (int i = 0; i < 4; i++) {
+    if (i) *p++ = '.';
+    p = put_uint(p, a[i]);
+  }
+  return p;
+}
+
+// Not with snprintf: it needs almost 2 KiB of stack, and what a task has touched
+// stays resident for as long as it lives. A server asks for the address of
+// every connection.
 static int64_t format_addr(const struct sockaddr_storage *ss, socklen_t len, uint8_t *out, int64_t cap) {
-  char host[INET6_ADDRSTRLEN], text[sizeof(struct sockaddr_un) + 16];
-  int n = 0;
+  char text[sizeof(struct sockaddr_un) + 16], *p = text;
   if (ss->ss_family == AF_INET) {
     const struct sockaddr_in *a = (const void *)ss;
-    inet_ntop(AF_INET, &a->sin_addr, host, sizeof host);
-    n = snprintf(text, sizeof text, "%s:%u", host, ntohs(a->sin_port));
+    p = put_ipv4(p, (const uint8_t *)&a->sin_addr);
+    *p++ = ':';
+    p = put_uint(p, ntohs(a->sin_port));
   } else if (ss->ss_family == AF_INET6) {
     const struct sockaddr_in6 *a = (const void *)ss;
     if (IN6_IS_ADDR_V4MAPPED(&a->sin6_addr)) {
-      inet_ntop(AF_INET, a->sin6_addr.s6_addr + 12, host, sizeof host);
-      n = snprintf(text, sizeof text, "%s:%u", host, ntohs(a->sin6_port));
+      p = put_ipv4(p, a->sin6_addr.s6_addr + 12);
     } else {
-      inet_ntop(AF_INET6, &a->sin6_addr, host, sizeof host);
-      n = snprintf(text, sizeof text, "[%s]:%u", host, ntohs(a->sin6_port));
+      *p++ = '[';
+      inet_ntop(AF_INET6, &a->sin6_addr, p, INET6_ADDRSTRLEN);
+      p += strlen(p);
+      *p++ = ']';
     }
+    *p++ = ':';
+    p = put_uint(p, ntohs(a->sin6_port));
   } else if (ss->ss_family == AF_UNIX && len > offsetof(struct sockaddr_un, sun_path)) {
     const struct sockaddr_un *a = (const void *)ss;
     size_t l = strnlen(a->sun_path, len - offsetof(struct sockaddr_un, sun_path));
-    n = snprintf(text, sizeof text, "%.*s", (int)l, a->sun_path);
+    memcpy(p, a->sun_path, l);
+    p += l;
   }
-  if (n > cap) n = (int)cap;
+  int64_t n = p - text;
+  if (n > cap) n = cap;
   memcpy(out, text, (size_t)n);
   return n;
 }
@@ -487,6 +511,11 @@ RT_NOINLINE int64_t rt_net_strerror(int32_t err, uint8_t *buf, int64_t cap) {
   return n;
 }
 
+static void put2(char *p, int n) {
+  p[0] = (char)('0' + n / 10);
+  p[1] = (char)('0' + n % 10);
+}
+
 // "Mon, 02 Jan 2006 15:04:05 GMT", remade at most once a second per thread.
 // Writes 29 bytes.
 static void date_fill(uint8_t *out) {
@@ -498,9 +527,17 @@ static void date_fill(uint8_t *out) {
     static const char days[] = "SunMonTueWedThuFriSat", months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
     struct tm tm;
     gmtime_r(&ts.tv_sec, &tm);
-    snprintf(text, sizeof text, "%.3s, %02d %.3s %04d %02d:%02d:%02d GMT", days + 3 * tm.tm_wday,
-             tm.tm_mday, months + 3 * tm.tm_mon, (tm.tm_year + 1900) % 10000, tm.tm_hour, tm.tm_min,
-             tm.tm_sec);
+    // Not with snprintf, as in format_addr.
+    int year = (tm.tm_year + 1900) % 10000;
+    memcpy(text, "Day, 00 Mon 0000 00:00:00 GMT", 29);
+    memcpy(text, days + 3 * tm.tm_wday, 3);
+    put2(text + 5, tm.tm_mday);
+    memcpy(text + 8, months + 3 * tm.tm_mon, 3);
+    put2(text + 12, year / 100);
+    put2(text + 14, year % 100);
+    put2(text + 17, tm.tm_hour);
+    put2(text + 20, tm.tm_min);
+    put2(text + 23, tm.tm_sec);
     at = ts.tv_sec;
   }
   memcpy(out, text, 29);
