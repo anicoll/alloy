@@ -23,17 +23,23 @@ func NewSeeded() Rand
 
 NewSeeded takes its seed from the operating system.
 
+Uses: random
+
 ```
 func Secure(buf mut []byte)
 ```
 
 Secure fills buf with random bytes from the operating system.
 
+Uses: random
+
 ```
 func SecureIntn(n int) int
 ```
 
 SecureIntn is Intn with operating system randomness. n must be positive.
+
+Uses: random
 
 ```
 func Shuffle[T any](r mut Rand, xs mut []T)

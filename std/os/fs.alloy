@@ -106,17 +106,20 @@ func __stat(op string, path string, follow bool) Result[FileInfo] {
 }
 
 // Stat describes a file, following symbolic links.
+// Uses: files
 func Stat(path string) Result[FileInfo] {
 	return __stat("stat", path, true)
 }
 
 // Lstat describes a symbolic link itself.
+// Uses: files
 func Lstat(path string) Result[FileInfo] {
 	return __stat("lstat", path, false)
 }
 
 // Exists reports whether Stat succeeds: false also when the file cannot be
 // looked at.
+// Uses: files
 func Exists(path string) bool {
 	return Stat(path).is_ok()
 }
@@ -129,6 +132,7 @@ func __done(op string, path string, r int) Result[void] {
 }
 
 // Chmod sets the permission, setuid, setgid and sticky bits of a file.
+// Uses: files
 func Chmod(path string, mode FileMode) Result[void] {
 	bits := int(uint32(mode) & 511)
 	if mode & ModeSetuid != 0 {
@@ -144,16 +148,19 @@ func Chmod(path string, mode FileMode) Result[void] {
 }
 
 // Chdir changes the working directory of the whole process.
+// Uses: process
 func Chdir(path string) Result[void] {
 	return __done("chdir", path, rt_chdir(str_ptr(path), len(path)))
 }
 
 // Symlink makes path a symbolic link to target.
+// Uses: files
 func Symlink(target string, path string) Result[void] {
 	return __done("symlink", path, rt_symlink(str_ptr(target), len(target), str_ptr(path), len(path)))
 }
 
 // Rename moves a file, replacing newPath if it exists.
+// Uses: files
 func Rename(oldPath string, newPath string) Result[void] {
 	return __done("rename", oldPath, rt_rename(str_ptr(oldPath), len(oldPath), str_ptr(newPath), len(newPath)))
 }
@@ -166,6 +173,7 @@ func __filled(op string, what string, buf rawptr[byte], n int) Result[string] {
 }
 
 // Readlink is what a symbolic link points to; Err if path is not one.
+// Uses: files
 func Readlink(path string) Result[string] {
 	var buf [512]uint64
 	p := ptr_cast[byte](ptr_of(buf))
@@ -174,6 +182,7 @@ func Readlink(path string) Result[string] {
 }
 
 // Getwd is the working directory.
+// Uses: process
 func Getwd() Result[string] {
 	var buf [512]uint64
 	p := ptr_cast[byte](ptr_of(buf))
@@ -182,6 +191,7 @@ func Getwd() Result[string] {
 }
 
 // Hostname is the name of the machine.
+// Uses: env
 func Hostname() Result[string] {
 	var buf [512]uint64
 	p := ptr_cast[byte](ptr_of(buf))
@@ -190,11 +200,13 @@ func Hostname() Result[string] {
 }
 
 // Getpid is the id of this process.
+// Uses: process
 func Getpid() int {
 	return rt_getpid()
 }
 
 // UserHomeDir is $HOME, or Err if that is not set.
+// Uses: env
 func UserHomeDir() Result[string] {
 	home := Getenv("HOME").or("")
 	if len(home) == 0 {
@@ -204,6 +216,7 @@ func UserHomeDir() Result[string] {
 }
 
 // TempDir is $TMPDIR, or /tmp.
+// Uses: env
 func TempDir() string {
 	dir := Getenv("TMPDIR").or("")
 	if len(dir) == 0 {
@@ -247,18 +260,21 @@ func __temp(dir string, pattern string, is_dir bool) Result[(int, string)] {
 
 // CreateTemp makes and opens a new file in dir ("" is TempDir) and returns it
 // with its path. The random part replaces the last "*" of pattern.
+// Uses: files, env
 func CreateTemp(dir string, pattern string) Result[(File, string)] {
 	fd, name := __temp(dir, pattern, false)?
 	return Ok((NewFile(fd), name))
 }
 
 // MkdirTemp makes a new directory and returns its path.
+// Uses: files, env
 func MkdirTemp(dir string, pattern string) Result[string] {
 	_, name := __temp(dir, pattern, true)?
 	return Ok(name)
 }
 
 // CopyFile copies src over dst, keeping the permissions of a new dst.
+// Uses: files
 func CopyFile(src string, dst string) Result[void] {
 	info := Stat(src)?
 	from := Open(src)?
@@ -276,6 +292,7 @@ func CopyFile(src string, dst string) Result[void] {
 }
 
 // RemoveAll removes a path and everything under it. A missing path is fine.
+// Uses: files
 func RemoveAll(path string) Result[void] {
 	info := match Lstat(path) {
 		Ok(i) => i
@@ -336,6 +353,7 @@ func __walk(path string, info FileInfo, visit func(string, FileInfo) WalkAction)
 
 // Walk calls visit for root and everything under it, names in order, without
 // following symbolic links. The first error reading a directory ends the walk.
+// Uses: files
 func Walk(root string, visit func(string, FileInfo) WalkAction) Result[void] {
 	info := Lstat(root)?
 	_ = __walk(root, info, visit)?

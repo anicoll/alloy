@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/anicoll/alloy/service"
 )
 
 // Language is the version of the compiler that an alloy.mod's "alloy" line is
@@ -31,6 +33,13 @@ type Replace struct {
 	Path, Dir string
 }
 
+// Allow is one "allow" line: what the module at Path may use of the system.
+type Allow struct {
+	Path     string
+	Services []string
+	line     int
+}
+
 // File is a parsed alloy.mod. The lines are kept, so that a change leaves the
 // comments and the order as they were.
 type File struct {
@@ -38,6 +47,7 @@ type File struct {
 	Alloy   string
 	Require []Require
 	Replace []Replace
+	Allow   []Allow
 	lines   []string
 }
 
@@ -92,8 +102,21 @@ func ParseFile(name string, data []byte) (*File, error) {
 			} else {
 				f.Replace = append(f.Replace, Replace{words[1], words[3]})
 			}
+		case words[0] == "allow" && len(words) >= 3:
+			path, services := words[1], words[2:]
+			unknown := slices.IndexFunc(services, func(s string) bool { return !slices.Contains(service.All, s) })
+			switch err := CheckPath(path); {
+			case err != nil:
+				bad(n, "%v", err)
+			case unknown >= 0:
+				bad(n, "%q can't be allowed: there are %s", services[unknown], strings.Join(service.All, ", "))
+			case slices.ContainsFunc(f.Allow, func(a Allow) bool { return a.Path == path }):
+				bad(n, "%s has two allow lines: write all it may use on one", path)
+			default:
+				f.Allow = append(f.Allow, Allow{path, services, n})
+			}
 		default:
-			bad(n, "expected \"module PATH\", \"alloy VERSION\", \"require PATH VERSION\" or \"replace PATH => DIR\", once each where it says so")
+			bad(n, "expected \"module PATH\", \"alloy VERSION\", \"require PATH VERSION\", \"replace PATH => DIR\" or \"allow PATH SERVICES\", once each where it says so")
 		}
 	}
 	if want, ok := language(f.Alloy); ok {
@@ -169,6 +192,7 @@ func (f *File) setRequire(path, v string) {
 		at++
 	}
 	f.lines = slices.Insert(f.lines, at, text)
+	f.moved(at, 1)
 	f.Require = append(f.Require, Require{path, v, at})
 }
 
@@ -181,9 +205,27 @@ func (f *File) dropRequire(path string) {
 	at := f.Require[i].line
 	f.lines = slices.Delete(f.lines, at, at+1)
 	f.Require = slices.Delete(f.Require, i, i+1)
-	for j := range f.Require {
-		if f.Require[j].line > at {
-			f.Require[j].line--
+	f.moved(at, -1)
+}
+
+// dropAllow removes the i-th allow line.
+func (f *File) dropAllow(i int) {
+	at := f.Allow[i].line
+	f.lines = slices.Delete(f.lines, at, at+1)
+	f.Allow = slices.Delete(f.Allow, i, i+1)
+	f.moved(at, -1)
+}
+
+// moved notes that the lines from at on are by lines further down.
+func (f *File) moved(at, by int) {
+	for i := range f.Require {
+		if f.Require[i].line >= at {
+			f.Require[i].line += by
+		}
+	}
+	for i := range f.Allow {
+		if f.Allow[i].line >= at {
+			f.Allow[i].line += by
 		}
 	}
 }

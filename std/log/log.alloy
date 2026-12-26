@@ -18,6 +18,7 @@ const LevelWarn Level = 4   // what log.Warn writes at
 const LevelError Level = 8  // what log.Error writes at
 
 // SetLevel drops the levelled messages below l. It starts at LevelInfo.
+// Uses: stdio
 func SetLevel(l Level) {
 	rt_log_set_level(int(l))
 }
@@ -30,10 +31,12 @@ func Enabled(l Level) bool {
 extern func rt_log_level() int
 extern func rt_log_set_level(l int)
 
+// Uses: nothing
 func __stamp(f mut __Fmt) {
 	f.raw(time.Now().Format("2006/01/02 15:04:05 "))
 }
 
+// Uses: nothing
 func __begin(level int) __Fmt {
 	f := __fmt_new()
 	__stamp(f)
@@ -91,6 +94,7 @@ func __value(f mut __Fmt, s string) {
 }
 
 // __emit writes the line in one call, so lines of different tasks don't mix.
+// Uses: stdio
 func __emit(f mut __Fmt) {
 	n := len(f.buf)
 	if n == 0 || f.buf[n - 1] != '\n' {
@@ -100,6 +104,7 @@ func __emit(f mut __Fmt) {
 	_ = rt_write(2, list_ptr(f.buf), len(f.buf))
 }
 
+// Uses: stdio
 func __print(s string) {
 	f := __fmt_new()
 	__stamp(f)
@@ -107,11 +112,13 @@ func __print(s string) {
 	__emit(f)
 }
 
+// Uses: stdio, process
 func __fatal(s string) {
 	__print(s)
 	rt_exit(1)
 }
 
+// Uses: stdio
 func __panic(s string) {
 	__print(s)
 	panic(s.clone())
