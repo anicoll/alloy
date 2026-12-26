@@ -254,6 +254,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 		if len(main.files) > 0 {
 			pos.File = main.files[0].ast.Path
 		}
+		before++ // an editor shows a library without this error
 		c.errf(pos, "function main is not declared in the main package")
 	}
 	c.drain()

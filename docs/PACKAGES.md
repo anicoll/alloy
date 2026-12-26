@@ -17,6 +17,8 @@ require github.com/bob/tables v1.4.0
 require github.com/eve/colour v0.3.1
 
 replace github.com/bob/tables => ../tables
+
+allow github.com/bob/tables files
 ```
 
 One directive a line; `//` starts a comment.
@@ -36,6 +38,9 @@ directory of its `main` package. So an `alloy.mod` applies to everything below
 its directory, also to a program that was meant to stand alone: a stray one in a
 parent directory changes how its imports are read. A directory with its own
 `alloy.mod` is not part of the module around it.
+
+- `allow` says what a dependency may use of the system: see
+  [Permissions](#permissions). It too counts only in the main module.
 
 ## Imports
 
@@ -85,6 +90,67 @@ file besides the hashes.
 From version 2 on, the major version is part of the module path
 (`github.com/bob/tables/v2`), so that incompatible versions can be in one build.
 
+## Permissions
+
+A dependency can compute whatever it likes. To use the system it needs an
+`allow` line in the main module's `alloy.mod`, one line for each module:
+
+```
+allow github.com/bob/tables files
+allow github.com/eve/client net env   // reads HTTPS_PROXY
+```
+
+| Service | Lets a module |
+|---|---|
+| `files` | read, write, list and remove files; use any open descriptor by its number |
+| `net` | connect, listen and look up names |
+| `exec` | run other programs, and signal and wait for processes |
+| `env` | read environment variables, the host name, and the home and temporary directories |
+| `clock` | read the time. Sleeping and timeouts need no permission |
+| `random` | get random numbers from the system. A generator with a given seed needs no permission |
+| `stdio` | print, log, and use standard input, output and error |
+| `process` | end the program, read its arguments and process ID, change its directory, catch signals |
+
+A build that needs more is refused, and so are `run`, `check` and `test`:
+
+```
+csv.alloy:12:1: error: the module github.com/bob/csv uses files and net, which alloy.mod doesn't allow it
+    help: if you trust it with that, add to alloy.mod:  allow github.com/bob/csv files net
+    files: csv.Load -> os.ReadFile
+    net: csv.Load -> remote.Fetch -> http.Get
+```
+
+So when a new version starts to go online, the build says so. `alloyc get` shows
+the same for the module it adds and for those that come with it, with the lines
+to add. It never adds them itself.
+
+- **All functions count,** called or not, of the packages that the program
+  imports, directly or through others. A generic function counts once something
+  uses it.
+- **A module answers for the modules it calls.** If `csv` calls a function of
+  `remote` that uses `net`, both need `net`. Otherwise `csv` could go online
+  through a module that may.
+- **What it is handed is not counted.** A module can read an `os.File`, write to
+  a `net.Conn`, or call a function or a method of an interface value that the
+  program gave it. Whoever passes one on gives that access away.
+- **`net` includes a look at the clock,** as timeouts need one, and `stdio` the
+  time in a log line.
+- The documentation of each std function says what it needs: `Uses: files`.
+
+### What permissions don't do
+
+They are checked when the program is compiled, and nothing holds the program back
+when it runs. They are no sandbox:
+
+- **`exec` is as good as everything,** as another program can do anything that you
+  can.
+- **`files` nearly is.** A module could change your shell's start-up files or the
+  source of your program. On Linux it could write to `/proc/self/mem`, which is
+  the memory of the program itself, past all the rules of the language.
+- A module without permissions can still return wrong results, use up memory or
+  never return, or panic, which ends the program.
+- A bug in the compiler or in std can be a way around them.
+
 ## Hashes
 
 `alloy.sum` records the SHA-256 of the contents of each module version used, and
@@ -101,9 +167,9 @@ SHA-256 of the contents, two spaces and the name. Only names and contents count.
 | | |
 |---|---|
 | `alloyc mod init PATH` | write an `alloy.mod` here |
-| `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit. PATH can also be that of a package in the module |
+| `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit. PATH can also be that of a package in the module. Says what it uses and `alloy.mod` doesn't allow yet |
 | `alloyc mod download` | fetch everything the build needs |
-| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module. One that nothing imports and can't be fetched any more is dropped too, but where that could lower a version, tidy stops with an error and changes nothing |
+| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module. One that nothing imports and can't be fetched any more is dropped too, but where that could lower a version, tidy stops with an error and changes nothing. `allow` lines of modules that aren't in the build are dropped |
 | `alloyc mod verify` | check the downloaded modules against `alloy.sum` |
 
 `alloyc doc PATH` documents a package of the module or of one it requires, by its

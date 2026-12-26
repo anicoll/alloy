@@ -158,7 +158,9 @@ alloyc get github.com/bob/tables        # its latest release
 
 Then `import "github.com/bob/tables"`. Commit `alloy.mod` and `alloy.sum`. On
 another machine, `alloyc mod download` fetches them. Building never uses the
-network. [docs/PACKAGES.md](docs/PACKAGES.md) has the rules.
+network. A dependency can use files, the network and so on only if a line in
+`alloy.mod` allows it, such as `allow github.com/bob/tables files`; `get` shows
+what it needs. [docs/PACKAGES.md](docs/PACKAGES.md) has the rules.
 
 `fmt` fixes indentation, spacing, alignment and blank lines. It does not move
 line breaks.

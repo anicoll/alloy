@@ -89,7 +89,7 @@ func TestServices(t *testing.T) {
 	}
 
 	callable := func(fo *funcObj) bool {
-		if fo.d.Extern || strings.HasPrefix(fo.d.Name, "__") && !strings.HasPrefix(fo.d.Name, "__fmt_std") && fo.pkg.path != "log" {
+		if fo.d.Extern || strings.HasPrefix(fo.d.Name, "__") && fo.pkg.kind != pkgPrelude && fo.pkg.path != "log" {
 			return false
 		}
 		if fo.d.Recv != nil && strings.HasPrefix(typeString(fo.d.Recv.Type), "__") {

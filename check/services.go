@@ -128,11 +128,12 @@ func (c *checker) uses() []Use {
 }
 
 // name is how a function is called in messages, "os.Open" or "csv.Reader.Read".
+// The compiler calls rt_out_write itself where the whole text is known.
 func (o owner) name() string {
 	switch {
 	case o.decl == nil:
 		return "" // the function around it is not known
-	case o.pkg.kind == pkgPrelude && strings.HasPrefix(o.decl.Name, "__fmt_std"):
+	case o.pkg.kind == pkgPrelude && (strings.HasPrefix(o.decl.Name, "__fmt_std") || o.decl.Name == "rt_out_write"):
 		return "fmt.Println or the like"
 	case strings.HasPrefix(o.decl.Name, "__"):
 		return o.pkg.name + ", internally"

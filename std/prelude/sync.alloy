@@ -36,6 +36,7 @@ func __chan_ticker[T any](ns int) Chan[T] {
 }
 
 // __chan_signal receives the signals of the mask; T is os.Signal.
+// Uses: process
 func __chan_signal[T any](mask uint64) Chan[T] {
 	return Chan[T]{h: rt_chan_signal(mask)}
 }

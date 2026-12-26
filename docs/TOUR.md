@@ -661,6 +661,18 @@ once, add a line to the program's `alloy.mod`:
 replace github.com/bob/tables => ../tables
 ```
 
+A dependency can't use the system unless you allow it. If `tables` reads files, the
+build is refused until `alloy.mod` says that it may:
+
+```text
+allow github.com/bob/tables files
+```
+
+The error and `alloyc get` show which function needs it, and the line to add. The
+services are `files`, `net`, `exec`, `env`, `clock`, `random`, `stdio` and
+`process`. This is checked by the compiler and is no sandbox: a module that may
+use `files` or `exec` can do nearly everything.
+
 The differences from Go: there is no proxy or checksum database, so `alloy.sum`
 records what you first downloaded; only `get`, `mod download` and `mod tidy` use
 the network; and there is no `vendor` directory or workspace file.
