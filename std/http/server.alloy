@@ -603,8 +603,9 @@ type Server struct {
 	MaxBodyBytes   int
 	// MaxConns is how many connections there may be at once; 0 is no limit. When
 	// all are taken, a new one gets the place of the HTTP/1.1 connection that has
-	// waited longest for its next request. If every one has a request in progress
-	// or speaks HTTP/2, new ones wait.
+	// waited longest for its next request, or for more than a second for its
+	// first. If there is none, because the others have a request or a TLS handshake
+	// in progress or speak HTTP/2, new ones wait.
 	MaxConns int
 	// MaxConnsPerIP is how many of them may come from one address, so that no
 	// client can take them all; 0 is no limit. More are closed at once, without an
@@ -937,7 +938,7 @@ func __run_answer(arg rawptr[byte]) {
 
 // __Idle is where connections waiting for a request are listed, so that a
 // shutdown can end their reads. Sharded to keep its locks cheap. Each is listed
-// with the time since when it waits, or 0 if its place can't be given away.
+// with the time from which on its place can be given away, 0 for never.
 type __Idle struct {
 	stopping Atomic
 	quit     chan bool // closed by the shutdown, for the HTTP/2 connections
@@ -953,11 +954,11 @@ func __new_idle() __Idle {
 }
 
 // enter lists fd as idle; false once the server is stopping.
-func (t __Idle) enter(fd int, since int) bool {
+func (t __Idle) enter(fd int, from int) bool {
 	ok := false
 	t.shards[fd & 31].with(func(m mut map[int]int) {
 		if t.stopping.load() == 0 {
-			m[fd] = since
+			m[fd] = from
 			ok = true
 		}
 	})
@@ -974,13 +975,13 @@ func (t __Idle) leave(fd int) {
 // waits.
 func (t __Idle) evict() bool {
 	fd := -1
-	oldest := 0
+	oldest := rt_net_deadline(0) + 1
 	for i := 0; i < len(t.shards); i++ {
 		t.shards[i].with(func(m mut map[int]int) {
-			for k, since := range m {
-				if since != 0 && (fd < 0 || since < oldest) {
+			for k, from := range m {
+				if from != 0 && from < oldest {
 					fd = k
-					oldest = since
+					oldest = from
 				}
 			}
 		})
@@ -993,7 +994,8 @@ func (t __Idle) evict() bool {
 		// By now it may have a request, or be another connection.
 		if m.get(fd).or(0) == oldest {
 			m[fd] = 0
-			_ = rt_net_shutdown(int32(fd), 0)
+			// Not a shutdown: a request that is arriving now has to be read whole.
+			rt_net_interrupt(int32(fd), 1)
 			found = true
 		}
 	})
@@ -1100,7 +1102,7 @@ func __parse_request(buf []byte, from int, n int) __Parsed {
 			}
 			authority = __window(line, lo, end)
 			absolute = true
-			if end == lo || !__host_ok(authority) {
+			if end == lo || line[lo] == ':' || !__host_ok(authority) {
 				return __bad(400)
 			}
 			lo = end
@@ -1294,6 +1296,7 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 	}
 	in := __new_input()
 	served := 0
+	fresh := true    // no request yet
 	skipped := false // an empty line before the next request
 	for {
 		// A client that always has the next request ready must not keep the
@@ -1304,16 +1307,23 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 		}
 		if in.pos == in.end {
 			// Between requests: a shutdown may end this wait.
-			since := 0
+			from := 0
 			if s.MaxConns > 0 {
-				since = max(rt_net_deadline(0), 1) // the clock, never 0
+				from = max(rt_net_deadline(0), 1) // the clock, never 0
+				if fresh {
+					// Its first request may be on the way.
+					from += int(time.Second)
+				}
 			}
-			if !idle.enter(fd, since) {
+			if !idle.enter(fd, from) {
 				return
 			}
 			w.c.SetReadTimeout(s.IdleTimeout)
 			got := in.fill(w.c)
 			idle.leave(fd)
+			if from != 0 {
+				rt_net_interrupt(int32(fd), 0) // evict may have set it
+			}
 			match got {
 				Ok(more) => {
 					if !more {
@@ -1355,8 +1365,14 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 			if !skipped && in.skip_blank() {
 				skipped = true
 				seen = 0
+				if in.pos == in.end {
+					break
+				}
 			}
 			n = in.head_end(seen)
+		}
+		if n < 0 {
+			continue // only an empty line: there is no request to wait for yet
 		}
 		if n > s.MaxHeaderBytes {
 			__refuse(w, 431)
@@ -1365,6 +1381,7 @@ func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own S
 		parsed := __parse_request(in.buf, in.pos, n)
 		in.pos += n
 		skipped = false
+		fresh = false
 		if parsed.status != 0 {
 			__refuse(w, parsed.status)
 			return

@@ -30,9 +30,9 @@ promises.
   A 205 is sent without its body.
 - `http.Client` doesn't use a connection again after a 101, nor if any
   `Connection` header of the response says `close`, and gives up after 32 interim
-  responses.
-- A response that a handler sends in pieces takes half as many system calls: the
-  head goes with the first piece, and each piece in one write.
+  responses. It checks chunked bodies as the server now does.
+- A response that a handler flushes in pieces of up to 64 KB takes half as many
+  system calls: the head goes with the first piece, and each piece in one write.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`

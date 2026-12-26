@@ -23,10 +23,12 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func main() Result[void] {
 	s := http.NewServer()
+	s.ReadHeaderTimeout = 2 * time.Second
 	s.Handle("GET /{p...}", func(r http.Request, w mut http.ResponseWriter) Result[void] {
 		fmt.Fprintf(w, "%s %s?%s host=%s x=%s %s", r.Method, r.Path, r.Query, r.Header("Host"), r.Header("X-A"), r.Header("X-B"))
 		return Ok()
@@ -171,7 +173,7 @@ func TestHTTPEdges(t *testing.T) {
 		}
 		served(t, "OPTIONS http://b HTTP/1.1\r\n"+h+"\r\n", 200, "options *")
 		served(t, "OPTIONS http://b/ HTTP/1.1\r\n"+h+"\r\n", 200, "options /")
-		for _, target := range []string{"http:///c", "http://", "http://?q", "http://u@b/", "http://b:x/", "http://b\\c/", "ftp://b/", "http:/b", "b/c"} {
+		for _, target := range []string{"http:///c", "http://", "http://?q", "http://:80/", "http://:/", "http://u@b/", "http://b:x/", "http://b\\c/", "ftp://b/", "http:/b", "b/c"} {
 			refused(t, get(target, h), 400)
 		}
 		// The Host header has to be there and right all the same.
@@ -194,6 +196,22 @@ func TestHTTPEdges(t *testing.T) {
 			}
 			w.expect(200, nextIs)
 		}
+		// On its own it starts no request, whose time limit would then run.
+		w = dialWire(t, addr)
+		w.send(next + "\r")
+		w.expect(200, nextIs)
+		time.Sleep(20 * time.Millisecond)
+		w.send("\n")
+		w.c.SetReadDeadline(time.Now().Add(2500 * time.Millisecond))
+		if b, err := w.r.ReadByte(); err == nil {
+			t.Fatalf("an answer to an empty line: %q", b)
+		} else if e, ok := err.(net.Error); !ok || !e.Timeout() {
+			t.Fatal(err)
+		}
+		w.c.SetReadDeadline(time.Now().Add(10 * time.Second))
+		w.r.Reset(w.c)
+		w.send(next)
+		w.expect(200, nextIs)
 		w = dialWire(t, addr)
 		w.send(next + "\r\n" + next + "\r\n" + next)
 		for i := 0; i < 3; i++ {
@@ -295,6 +313,69 @@ func TestHTTPConnLimits(t *testing.T) {
 		busy.send(request[20:])
 		if s, _, _ := busy.answer("GET"); s != 200 {
 			t.Fatal(s)
+		}
+	})
+	t.Run("new ones get time for their first request", func(t *testing.T) {
+		addr, _ := startServer(t, bin, "127.0.0.1:0", "4", "0")
+		done := make(chan error, 60)
+		for i := 0; i < cap(done); i++ {
+			go func() {
+				done <- func() error {
+					c, err := net.Dial("tcp", addr)
+					if err != nil {
+						return err
+					}
+					defer c.Close()
+					c.SetDeadline(time.Now().Add(20 * time.Second))
+					time.Sleep(20 * time.Millisecond)
+					io.WriteString(c, "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n")
+					b, err := io.ReadAll(c)
+					if err != nil || !strings.HasPrefix(string(b), "HTTP/1.1 200 ") {
+						return fmt.Errorf("%q %v", b, err)
+					}
+					return nil
+				}()
+			}()
+		}
+		for i := 0; i < cap(done); i++ {
+			if err := <-done; err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	t.Run("silent ones don't keep a place", func(t *testing.T) {
+		addr, _ := startServer(t, bin, "127.0.0.1:0", "2", "0")
+		a := dialWire(t, addr)
+		time.Sleep(50 * time.Millisecond)
+		dialWire(t, addr)
+		time.Sleep(50 * time.Millisecond)
+		started := time.Now()
+		ask(dialWire(t, addr))
+		if d := time.Since(started); d > 5*time.Second {
+			t.Fatal(d)
+		}
+		a.closed()
+	})
+	t.Run("a request that arrives meanwhile is whole", func(t *testing.T) {
+		addr, _ := startServer(t, bin, "127.0.0.1:0", "1", "0")
+		for i := 0; i < 200; i++ {
+			w := dialWire(t, addr)
+			ask(w)
+			go func() {
+				if c, err := net.Dial("tcp", addr); err == nil {
+					time.Sleep(5 * time.Millisecond)
+					c.Close()
+				}
+			}()
+			time.Sleep(time.Duration(i%20) * 50 * time.Microsecond)
+			io.WriteString(w.c, "POST /count HTTP/1.1\r\nHost: a\r\nContent-Length: 2\r\n\r\n")
+			time.Sleep(2 * time.Millisecond)
+			io.WriteString(w.c, "ab")
+			// Served or closed, but not told that it was cut short.
+			if line, err := w.r.ReadString('\n'); err == nil && line != "HTTP/1.1 200 OK\r\n" {
+				t.Fatal(line)
+			}
+			w.c.Close()
 		}
 	})
 	t.Run("busy ones don't", func(t *testing.T) {

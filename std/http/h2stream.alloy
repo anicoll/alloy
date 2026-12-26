@@ -459,7 +459,7 @@ func __h2_request(f __Fields, ended bool) __Parsed {
 	if seen & 8 != 0 {
 		// One name for the server, or a request could be routed by one and
 		// checked by the other.
-		if len(authority) == 0 || (len(host) > 0 && !__same(host, authority)) {
+		if len(authority) == 0 || authority[0] == ':' || (len(host) > 0 && !__same(host, authority)) {
 			return bad
 		}
 		host = authority.clone()
