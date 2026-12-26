@@ -328,10 +328,27 @@ func (f mut __Fmt) float(v float64, verb byte, bits int, width int, prec int, fl
 	if pr < 0 && (verb == 'f' || verb == 'e') {
 		pr = 6
 	}
-	if pr > 100 {
-		pr = 100
+	if unlikely(pr > 100) { // may not fit
+		q := __Fmt{buf: []byte{}}
+		q.__digits(v, verb, pr, bits)
+		f.__float(list_ptr(q.buf), len(q.buf), width, flags)
+		return
 	}
 	n := rt_fmt_float(v, verb, int32(pr), int32(bits), p)
+	f.__float(p, n, width, flags)
+}
+
+// __digits appends v with a precision of any size.
+func (f mut __Fmt) __digits(v float64, verb byte, prec int, bits int) {
+	at := len(f.buf)
+	f.buf.__grow(at + prec + 320) // what rt_fmt_float asks for
+	p := list_ptr(f.buf)
+	n := rt_fmt_float(v, verb, int32(prec), int32(bits), ptr_add(p, at))
+	list_set(f.buf, p, at + n, list_cap(f.buf))
+}
+
+// __float pads the n bytes that rt_fmt_float made of a number.
+func (f mut __Fmt) __float(p rawptr[byte], n int, width int, flags int) {
 	pre := ""
 	at := 0
 	c := ptr_load(p)
@@ -339,8 +356,11 @@ func (f mut __Fmt) float(v float64, verb byte, bits int, width int, prec int, fl
 		pre = "-"
 		at = 1
 	} else if c == '+' {
-		// +Inf carries its own sign.
+		// +Inf carries its own sign, which the space flag alone blanks.
 		pre = "+"
+		if flags & 68 == 64 {
+			pre = " "
+		}
 		at = 1
 	} else if flags & 4 != 0 {
 		pre = "+"

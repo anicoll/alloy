@@ -471,7 +471,9 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 expanded at compile time from the static argument types. The format string
 must be a constant. Verbs: `%v %d %s %q %x %X %o %b %c %t %f %e %g %p %%` with width,
 precision, `-`, `0`, `+`. A `*` width or precision beyond a million is written as
-`%!(BADWIDTH)` or `%!(BADPREC)`. Structs, lists, maps, enums, Options print
+`%!(BADWIDTH)` or `%!(BADPREC)`. A float is written with as many decimals or
+digits as are asked for, as in Go; `strconv.FormatFloat` panics past a million.
+Structs, lists, maps, enums, Options print
 automatically with `%v`, in Go's style. Stdout is buffered and is flushed at
 exit, on panic, and before reading stdin when it is a terminal.
 

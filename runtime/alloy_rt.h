@@ -69,7 +69,7 @@ int64_t rt_mono_ns(void);
 void rt_sleep_ns(int64_t ns);                    // parks the task, not the thread
 
 // ---- numbers. Return the length written; buf has at least 400 bytes ----
-int64_t rt_fmt_float(double v, uint8_t verb, int32_t prec, int32_t bits, uint8_t *buf); // verb 'g','f','e'; prec -1 = shortest that round-trips, Go's format
+int64_t rt_fmt_float(double v, uint8_t verb, int32_t prec, int32_t bits, uint8_t *buf); // verb 'g','f','e'; prec -1 = shortest that round-trips, Go's format; buf holds prec + 320 bytes, 512 if prec <= 100
 bool rt_parse_float(const uint8_t *p, int64_t n, double *out);
 
 // ---- tasks: stackful coroutines on a work-stealing pool ----

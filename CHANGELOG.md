@@ -11,6 +11,9 @@ promises.
 
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
+- A float precision above 100 gives all the digits, in `fmt` and
+  `strconv.FormatFloat`, which used to stop at 100 without saying so.
+  `strconv.FormatFloat` panics on a precision over a million.
 
 ### Added
 
