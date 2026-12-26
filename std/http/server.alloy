@@ -95,7 +95,7 @@ type ResponseWriter struct {
 }
 
 func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]], begun rawptr[int]) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun, per: time.Duration(0), gate: None}
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
 }
 
 func (w mut ResponseWriter) __reset() {
