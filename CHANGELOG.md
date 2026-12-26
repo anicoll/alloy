@@ -9,6 +9,16 @@ promises.
 
 ### Added
 
+- `http.Server.Compress`, off by default, makes the server gzip text, JSON and
+  similar responses for clients that accept it.
+- `crypto/aead`: authenticated encryption with AES-256-GCM, done by the
+  system's OpenSSL 3 as for `crypto/tls`.
+- `compress/flate`, `compress/gzip` and `compress/zlib`: streaming readers and
+  writers, and `Compress` and `Decompress` for data in memory. `Decompress`
+  takes the largest size that the result may have.
+- `crypto/hmac`, with a comparison whose time doesn't depend on the contents,
+  and `crypto/sha512` (SHA-512 and SHA-384). The digests of `crypto/sha256`,
+  `crypto/sha1` and `crypto/md5` got `Size` and `BlockSize` methods.
 - `crypto/tls`, and https in `http` for clients and servers. Both load the
   system's OpenSSL 3 at their first use.
 - `clone` methods that a type declares itself can be called from other packages.
@@ -21,6 +31,14 @@ promises.
 
 ### Changed
 
+- `hash/crc32` uses the processor's carry-less multiplication or CRC32
+  instructions where there are any, which is about ten times as fast on x86-64.
+- `http.Client` sends `Accept-Encoding: gzip` and decompresses such responses,
+  within `MaxBodyBytes` of decompressed body. To get the body as the server
+  sends it, and to have no gzip asked for, set the request's `Accept-Encoding`
+  yourself, to `identity` for example. A response that says it is gzip and
+  isn't, or is damaged, is now an Err; the body of a redirect that is followed
+  is not looked at.
 - On Linux, task and generator stacks ask for small pages
   (`MADV_NOHUGEPAGE`), so a blocked task on a kernel with multi-size THP
   enabled holds 4 KiB instead of 16 KiB. No change on macOS, and no
@@ -30,6 +48,14 @@ promises.
   one, use `go install github.com/anicoll/alloy/cmd/alloyc@latest`.
 - `http.Client` leaves out `Cookie` and `Proxy-Authorization`, as it did
   `Authorization`, once a redirect leaves the first host.
+
+### Fixed
+
+- `http.Server` sends nothing after the head of a 204 or 304 response whose
+  handler calls `Flush`. It used to send an empty chunk, which a client could
+  take for the start of the next response.
+- Programs built with `--sanitize` start on macOS. Leaks aren't looked for
+  there.
 
 ### Deprecated
 

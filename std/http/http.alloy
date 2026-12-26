@@ -244,6 +244,17 @@ func __parse_fields(h mut __Head, from int) bool {
 	return true
 }
 
+// drop_field removes all lines of a name.
+func (h mut __Head) drop_field(name string) {
+	i := h.find(name, 0)
+	for i >= 0 {
+		for _ := range 4 {
+			_ = h.marks.remove(i)
+		}
+		i = h.find(name, i)
+	}
+}
+
 // ---- reading ----
 
 // __Input buffers what has arrived on a connection and isn't consumed yet.

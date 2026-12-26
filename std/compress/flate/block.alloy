@@ -1,0 +1,378 @@
+package flate
+
+// Writing blocks: the codes that fit a block's counts, and the cheapest of the
+// three kinds of block.
+
+func __flag(b bool) uint32 {
+	return match b {
+		true => uint32(1)
+		false => uint32(0)
+	}
+}
+
+// __put adds the n low bits of v, n <= 32, and keeps less than a byte back.
+func (z mut __Deflater) __put(v uint32, n int) {
+	z.bits |= uint64(v) << uint64(z.nbits)
+	z.nbits += n
+	for z.nbits >= 8 {
+		z.out.append(byte(z.bits))
+		z.bits >>= 8
+		z.nbits -= 8
+	}
+}
+
+// __align pads with zero bits to a byte.
+func (z mut __Deflater) __align() {
+	if z.nbits > 0 {
+		z.__put(uint32(0), 8 - z.nbits)
+	}
+}
+
+func (z mut __Deflater) __storedBlocks(p rawptr[byte], n int, final bool) {
+	at := 0
+	for {
+		k := min(n - at, 65535)
+		z.__put(__flag(final && at + k == n), 3)
+		z.__align()
+		z.__put(uint32(k), 16)
+		z.__put(uint32(k ^ 0xffff), 16)
+		if k > 0 {
+			have := len(z.out)
+			z.out.reserve(k)
+			mem_copy(ptr_add(list_ptr(z.out), have), ptr_add(p, at), k)
+			list_set(z.out, list_ptr(z.out), have + k, list_cap(z.out))
+		}
+		at += k
+		if at >= n {
+			return
+		}
+	}
+}
+
+// __sync ends on a byte boundary with an empty stored block.
+func (z mut __Deflater) __sync() {
+	z.__storedBlocks(ptr_null[byte](), 0, false)
+}
+
+// __codes gives the canonical code of these lengths: the bits in the order they
+// are sent, and the length from bit 16.
+func __codes(lens []byte, codes mut []uint32) {
+	var count [16]int
+	for _, l := range lens {
+		count[int(l)]++
+	}
+	count[0] = 0
+	var next [16]int
+	code := 0
+	for l := 1; l < 16; l++ {
+		code = (code + count[l - 1]) << 1
+		next[l] = code
+	}
+	for s, b := range lens {
+		l := int(b)
+		if l == 0 {
+			codes[s] = 0
+			continue
+		}
+		codes[s] = uint32(__reverse16(next[l]) >> (16 - l)) | uint32(l) << 16
+		next[l]++
+	}
+}
+
+// __lengths gives the code lengths, at most longest, that code symbols with
+// these counts in the fewest bits, or very nearly.
+func (z mut __Deflater) __lengths(freq []uint32, longest int, lens mut []byte) {
+	z.keys.clear()
+	for s, f := range freq {
+		lens[s] = 0
+		if f != 0 {
+			z.keys.append(uint64(f) << 16 | uint64(s))
+		}
+	}
+	// A code of fewer than two symbols is one that some decoders refuse.
+	for i := 0; len(z.keys) < 2; i++ {
+		if freq[i] == 0 {
+			z.keys.append(uint64(1) << 16 | uint64(i))
+		}
+	}
+	z.keys.sort()
+	n := len(z.keys)
+	// Huffman's tree: the leaves are in order, and so the nodes made of the two
+	// lightest come in order too.
+	for i := 0; i < n; i++ {
+		z.weight[i] = uint32(z.keys[i] >> 16)
+	}
+	leaf := 0
+	node := n
+	for made := n; made < 2 * n - 1; made++ {
+		sum := uint32(0)
+		for k := 0; k < 2; k++ {
+			pick := 0
+			if leaf < n && (node >= made || z.weight[leaf] <= z.weight[node]) {
+				pick = leaf
+				leaf++
+			} else {
+				pick = node
+				node++
+			}
+			sum += z.weight[pick]
+			z.parent[pick] = uint16(made)
+		}
+		z.weight[made] = sum
+	}
+	// Depths, from the root down; weight holds them now.
+	var count [16]int
+	z.weight[2 * n - 2] = 0
+	for i := 2 * n - 3; i >= 0; i-- {
+		depth := z.weight[int(z.parent[i])] + 1
+		z.weight[i] = depth
+		if i < n {
+			count[min(int(depth), longest)]++
+		}
+	}
+	// Cutting long words to longest used too much of the code space: move
+	// others down to make room.
+	total := 0
+	for l := 1; l <= longest; l++ {
+		total += count[l] << (longest - l)
+	}
+	for total > 1 << longest {
+		count[longest]--
+		for l := longest - 1; l > 0; l-- {
+			if count[l] > 0 {
+				count[l]--
+				count[l + 1] += 2
+				break
+			}
+		}
+		total--
+	}
+	// The rarest get the longest words.
+	i := 0
+	for l := longest; l > 0; l-- {
+		for k := 0; k < count[l]; k++ {
+			lens[int(z.keys[i] & 0xffff)] = byte(l)
+			i++
+		}
+	}
+}
+
+// __cost is the bits that the block's symbols take with these code lengths.
+func (z __Deflater) __cost(llen []byte, dlen []byte) int {
+	bits := 0
+	for s := 0; s < 286; s++ {
+		extra := 0
+		if s > 256 {
+			extra = int(__lengthExtra[s - 257])
+		}
+		bits += int(z.lfreq[s]) * (int(llen[s]) + extra)
+	}
+	for s := 0; s < 30; s++ {
+		bits += int(z.dfreq[s]) * (int(dlen[s]) + int(__distExtra[s]))
+	}
+	return bits
+}
+
+// __block writes the collected tokens, which stand for src[z.start:to], as the
+// smallest kind of block.
+func (z mut __Deflater) __block(src rawptr[byte], to int, final bool) {
+	for i := 0; i < 288; i++ {
+		z.lfreq[i] = 0
+	}
+	for i := 0; i < 30; i++ {
+		z.dfreq[i] = 0
+	}
+	for i := 0; i < z.ntokens; i++ {
+		t := z.tokens[i]
+		if t & __isMatch == 0 {
+			z.lfreq[int(t)]++
+		} else {
+			z.lfreq[257 + int(z.lenSym[int((t >> 16) & 255)])]++
+			d := int(t & 0xffff)
+			z.dfreq[int(z.distSym[__distIndex(d)])]++
+		}
+	}
+	z.lfreq[256] = 1
+
+	// The dynamic codes, and their lengths as the block header sends them: a
+	// symbol from 0 to 18 and the value of its extra bits from bit 8.
+	freq := replace(z.lfreq, []uint32{})
+	lens := replace(z.llen, []byte{})
+	z.__lengths(freq[:286], 15, lens)
+	z.lfreq = freq
+	z.llen = lens
+	freq = replace(z.dfreq, []uint32{})
+	lens = replace(z.dlen, []byte{})
+	z.__lengths(freq, 15, lens)
+	z.dfreq = freq
+	z.dlen = lens
+	nlit := 286
+	for nlit > 257 && z.llen[nlit - 1] == 0 {
+		nlit--
+	}
+	ndist := 30
+	for ndist > 1 && z.dlen[ndist - 1] == 0 {
+		ndist--
+	}
+	var all [316]byte
+	for i := 0; i < nlit; i++ {
+		all[i] = z.llen[i]
+	}
+	for i := 0; i < ndist; i++ {
+		all[nlit + i] = z.dlen[i]
+	}
+	total := nlit + ndist
+	var sent [316]uint16
+	count := 0
+	for i := 0; i < 19; i++ {
+		z.cfreq[i] = 0
+	}
+	i := 0
+	extraBits := 0
+	for i < total {
+		l := all[i]
+		run := 1
+		for i + run < total && all[i + run] == l {
+			run++
+		}
+		i += run
+		if l != 0 {
+			sent[count] = uint16(l)
+			count++
+			z.cfreq[int(l)]++
+			run--
+			for run >= 3 {
+				k := min(run, 6)
+				sent[count] = uint16(16 | (k - 3) << 8)
+				count++
+				z.cfreq[16]++
+				extraBits += 2
+				run -= k
+			}
+		} else {
+			for run >= 11 {
+				k := min(run, 138)
+				sent[count] = uint16(18 | (k - 11) << 8)
+				count++
+				z.cfreq[18]++
+				extraBits += 7
+				run -= k
+			}
+			if run >= 3 {
+				sent[count] = uint16(17 | (run - 3) << 8)
+				count++
+				z.cfreq[17]++
+				extraBits += 3
+				run = 0
+			}
+		}
+		for run > 0 {
+			sent[count] = uint16(l)
+			count++
+			z.cfreq[int(l)]++
+			run--
+		}
+	}
+	freq = replace(z.cfreq, []uint32{})
+	lens = replace(z.clen, []byte{})
+	z.__lengths(freq, 7, lens)
+	z.cfreq = freq
+	z.clen = lens
+	nclen := 19
+	for nclen > 4 && z.clen[__clenOrder[nclen - 1]] == 0 {
+		nclen--
+	}
+
+	dynamic := 3 + 14 + 3 * nclen + extraBits + z.__cost(z.llen, z.dlen)
+	for s := 0; s < 19; s++ {
+		dynamic += int(z.cfreq[s]) * int(z.clen[s])
+	}
+	var fixedLit [288]byte
+	for s := 0; s < 288; s++ {
+		fixedLit[s] = byte(z.fixedL[s] >> 16)
+	}
+	var fixedDist [30]byte
+	for s := 0; s < 30; s++ {
+		fixedDist[s] = 5
+	}
+	fixed := 3 + z.__cost(fixedLit[:], fixedDist[:])
+	n := to - z.start
+	stored := 8 * n + 40 * (n / 65535 + 1) + 8
+
+	last := __flag(final)
+	if stored <= fixed && stored <= dynamic {
+		z.__storedBlocks(ptr_add(src, z.start), n, final)
+	} else if fixed <= dynamic {
+		z.__put(last | uint32(2), 3)
+		z.__symbols(list_ptr(z.fixedL), list_ptr(z.fixedD), fixed)
+	} else {
+		z.__put(last | uint32(4), 3)
+		z.__put(uint32(nlit - 257), 5)
+		z.__put(uint32(ndist - 1), 5)
+		z.__put(uint32(nclen - 4), 4)
+		for k := 0; k < nclen; k++ {
+			z.__put(uint32(z.clen[__clenOrder[k]]), 3)
+		}
+		__codes(z.clen, z.ccode)
+		for k := 0; k < count; k++ {
+			s := int(sent[k] & 255)
+			e := z.ccode[s]
+			z.__put(e & 0xffff, int(e >> 16))
+			if s >= 16 {
+				z.__put(uint32(sent[k] >> 8), match s { 16 => 2, 17 => 3, _ => 7 })
+			}
+		}
+		__codes(z.llen, z.lcode)
+		__codes(z.dlen, z.dcode)
+		z.__symbols(list_ptr(z.lcode), list_ptr(z.dcode), dynamic)
+	}
+	z.ntokens = 0
+	z.start = to
+}
+
+// __symbols writes the tokens and the end of the block with these codes, which
+// take no more than size bits.
+func (z mut __Deflater) __symbols(lit rawptr[uint32], dist rawptr[uint32], size int) {
+	have := len(z.out)
+	z.out.reserve(size / 8 + 16)
+	out := list_ptr(z.out)
+	tokens := list_ptr(z.tokens)
+	lenSym := list_ptr(z.lenSym)
+	distSym := list_ptr(z.distSym)
+	bits := z.bits
+	nbits := z.nbits
+	at := have
+	for i := 0; i < z.ntokens; i++ {
+		t := ptr_load(ptr_add(tokens, i))
+		if t & __isMatch == 0 {
+			e := ptr_load(ptr_add(lit, int(t)))
+			bits |= uint64(e & 0xffff) << uint64(nbits)
+			nbits += int(e >> 16)
+		} else {
+			// At most 48 bits, with at most 7 from before.
+			n := int((t >> 16) & 255)
+			s := int(ptr_load(ptr_add(lenSym, n)))
+			e := ptr_load(ptr_add(lit, 257 + s))
+			bits |= uint64(e & 0xffff) << uint64(nbits)
+			nbits += int(e >> 16)
+			bits |= uint64(n + 3 - int(__lengthBase[s])) << uint64(nbits)
+			nbits += int(__lengthExtra[s])
+			d := int(t & 0xffff)
+			s = int(ptr_load(ptr_add(distSym, __distIndex(d))))
+			e = ptr_load(ptr_add(dist, s))
+			bits |= uint64(e & 0xffff) << uint64(nbits)
+			nbits += int(e >> 16)
+			bits |= uint64(d + 1 - int(__distBase[s])) << uint64(nbits)
+			nbits += int(__distExtra[s])
+		}
+		mem_copy(ptr_add(out, at), ptr_cast[byte](ptr_of(bits)), 8)
+		at += nbits >> 3
+		bits >>= uint64(nbits & 56)
+		nbits &= 7
+	}
+	list_set(z.out, out, at, list_cap(z.out))
+	z.bits = bits
+	z.nbits = nbits
+	e := ptr_load(ptr_add(lit, 256))
+	z.__put(e & 0xffff, int(e >> 16))
+}

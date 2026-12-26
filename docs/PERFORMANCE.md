@@ -247,6 +247,47 @@ and lru the last column is C++. The other 37 benchmarks compile to the same byte
   integers cluster), and hashing integers without the first XOR (some strides then need
   hundreds of probes).
 
+### Compression
+
+`compress/flate` against zlib and Go 1.27. Best of 7 runs in seconds, 2026-12-25, on a
+shared machine. The data is 4 MB of made-up log text. zlib is the distribution's build,
+not one compiled for this CPU as the Alloy programs are.
+
+| Benchmark | Alloy | zlib | Go |
+|---|---|---|---|
+| deflate (level 6, 20 times) | 1.23 | 4.33 | 1.10 |
+| deflate1 (level 1, 60 times) | 1.12 | 2.82 | 1.76 |
+| inflate (100 times) | 0.76 | 1.39 | 2.74 |
+
+Times on this machine vary by up to one and a half times from run to run and from core to
+core, so only larger differences say anything. Single calls, the lowest and highest of the
+best rates of 6 runs, in MB of input a second (compression) and of output a second
+(decompression), with the size of the output, on 4 MB of Go source code:
+
+| Level | Alloy | Go | zlib (best of 3) |
+|---|---|---|---|
+| 1 | 136 to 217, 1264 kB | 121 to 139, 1249 kB | 106, 1246 kB |
+| 4 | 76 to 123, 1072 kB | 88 to 139, 1121 kB | 70, 1077 kB |
+| 6 | 67 to 116, 1043 kB | 69 to 114, 1056 kB | 33, 1024 kB |
+| 9 | 29 to 47, 1027 kB | 21 to 29, 1019 kB | 20, 1019 kB |
+| decompress (level 6) | 665 to 870 | 189 to 213 | 361 |
+
+- At level 6 Alloy and Go are about equal on the source code, at levels 1 and 4 too.
+  Decompression is clearly faster than Go's and zlib's.
+- On the log text Go is ahead at most levels. At level 6, on the same core, Go's best
+  call reached 64 to 105 MB/s and Alloy's 54 to 62; the means of 20 calls were 51 to 85
+  and 47 to 51.
+- The table of whole programs above shows a smaller lead for Go than single calls do. Each
+  of its figures is the quickest of 7 runs, and a run adds up 20 calls, so a quick call
+  counts for little; it also includes making the text and one decompression.
+- Levels 4 to 9 leave out matches of 4 bytes from more than 4 KB back. That makes the
+  output smaller on text, which lets level 6 try 16 earlier positions, not 64.
+- `gzip` adds `hash/crc32`, which uses carry-less multiplication: about 25 GB/s from 4 KB
+  on, and 4 GB/s on 64 bytes. Go does 36 to 40 GB/s on large inputs.
+- One `gzip.Compress` call at level 4 on a small piece of the source code takes about 9 us
+  for 1 KB, 24 us for 4 KB and 116 us for 16 KB. Go, reusing one Writer, takes 10, 24 and
+  104 us.
+
 ### How to measure
 
 `bench/run.sh [-n runs] [name...]` builds everything, checks that all versions

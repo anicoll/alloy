@@ -1,0 +1,409 @@
+// Package gzip reads and writes gzip files and streams (RFC 1952).
+//
+//	small := gzip.Compress(data, flate.DefaultCompression)?
+//	back := gzip.Decompress(small, 1 << 20)? // at most 1 MB
+//
+// Writer and Reader work in pieces over any io.Writer and io.Reader.
+//
+// A gzip stream is one or more members, each with its own header and
+// checksum; reading gives what they hold one after another. Anything else after
+// a member, zero bytes too, is an Err.
+package gzip
+
+import (
+	"compress/flate"
+	"hash/crc32"
+	"io"
+	"time"
+)
+
+// Header is what a member says about its data. All of it is optional. Name and
+// Comment are stored as Latin-1, so they can't hold other characters or a zero
+// byte.
+type Header struct {
+	Comment string
+	Extra   []byte    // the extra field, at most 65535 bytes
+	ModTime time.Time // the zero Time if not set
+	Name    string    // the file name
+	OS      byte      // the kind of system it was made on; 255 is unknown
+}
+
+// The longest name or comment that is read or written, in bytes.
+const __maxText = 511
+
+// ---- reading ----
+
+func __short() error {
+	return errorf("gzip: unexpected end of input")
+}
+
+func __byte(d mut flate.__Decoder, seen mut []byte) Result[byte] {
+	if Some(b) := d.__byte()? {
+		seen.append(b)
+		return Ok(b)
+	}
+	return Err(__short())
+}
+
+func __le(d mut flate.__Decoder, seen mut []byte, n int) Result[uint32] {
+	v := uint32(0)
+	for i := 0; i < n; i++ {
+		v |= uint32(__byte(d, seen)?) << uint32(8 * i)
+	}
+	return Ok(v)
+}
+
+// __text reads a Latin-1 string up to its zero byte.
+func __text(d mut flate.__Decoder, seen mut []byte) Result[string] {
+	utf := []byte{}
+	for n := 0; n <= __maxText; n++ {
+		b := __byte(d, seen)?
+		if b == 0 {
+			return Ok(string(utf))
+		}
+		if b < 128 {
+			utf.append(b)
+		} else {
+			utf.append(byte(0xc0 | b >> 6))
+			utf.append(byte(0x80 | b & 0x3f))
+		}
+	}
+	return Err(errorf("gzip: a header string is longer than %d bytes", __maxText))
+}
+
+// __readHeader reads the header of a member, or None at the end of the input.
+func __readHeader(d mut flate.__Decoder) Result[Option[Header]] {
+	first := match d.__byte()? {
+		Some(b) => b
+		None => return Ok(None)
+	}
+	seen := []byte{}
+	seen.append(first)
+	if first != 0x1f || __byte(d, seen)? != 0x8b || __byte(d, seen)? != 8 {
+		return Err(errorf("gzip: not a gzip header"))
+	}
+	flags := __byte(d, seen)?
+	if flags & 0xe0 != 0 {
+		return Err(errorf("gzip: the header uses reserved flags"))
+	}
+	h := Header{OS: 255}
+	mtime := __le(d, seen, 4)?
+	if mtime > 0 {
+		h.ModTime = time.Unix(int(mtime), 0)
+	}
+	_ = __byte(d, seen)? // XFL: how hard the writer tried
+	h.OS = __byte(d, seen)?
+	if flags & 4 != 0 {
+		n := int(__le(d, seen, 2)?)
+		for i := 0; i < n; i++ {
+			h.Extra.append(__byte(d, seen)?)
+		}
+	}
+	if flags & 8 != 0 {
+		h.Name = __text(d, seen)?
+	}
+	if flags & 16 != 0 {
+		h.Comment = __text(d, seen)?
+	}
+	if flags & 2 != 0 {
+		want := crc32.ChecksumIEEE(seen) & 0xffff
+		if __le(d, seen, 2)? != want {
+			return Err(errorf("gzip: the header checksum is wrong"))
+		}
+	}
+	return Ok(Some(h))
+}
+
+// __trailer checks the checksum and length that follow a member's data.
+func __trailer(d mut flate.__Decoder, crc uint32, size uint32) Result[void] {
+	seen := []byte{}
+	if __le(d, seen, 4)? != crc {
+		return Err(errorf("gzip: the checksum is wrong: the data is damaged"))
+	}
+	if __le(d, seen, 4)? != size {
+		return Err(errorf("gzip: the length is wrong: the data is damaged"))
+	}
+	return Ok()
+}
+
+// Decompress gives what gzip data holds, all members of it. It is an Err if
+// that is more than limit bytes, or if anything is damaged or cut short. Give
+// the largest size that you expect: a few bytes of input can stand for
+// gigabytes.
+func Decompress(data []byte, limit int) Result[[]byte] {
+	most := flate.__checkLimit(limit)?
+	d := flate.__memoryDecoder(data)
+	// The last four bytes are the length of the last member: a good guess.
+	expect := len(data) * 4
+	if len(data) >= 4 {
+		expect = 0
+		for i := 0; i < 4; i++ {
+			expect |= int(data[len(data) - 4 + i]) << (8 * i)
+		}
+	}
+	out := flate.__outputBuffer(expect, len(data), most)
+	if __readHeader(d)?.is_none() {
+		return Err(__short())
+	}
+	for {
+		start := len(out)
+		d.__all(out, most)?
+		__trailer(d, crc32.ChecksumIEEE(out[start:]), uint32(len(out) - start))?
+		d.__restart()
+		if __readHeader(d)?.is_none() {
+			return Ok(out)
+		}
+	}
+}
+
+// Reader decompresses a gzip stream as it is read. It is an io.Reader. Its
+// Header is that of the member being read.
+type Reader struct {
+	Header
+	d    flate.__Decoder
+	crc  uint32
+	size uint32
+	done bool
+	err  string // why it failed
+}
+
+// NewReader decompresses what comes from r, which it keeps. It reads the first
+// header: Err if that isn't there.
+func NewReader(r own io.Reader) Result[Reader] {
+	d := flate.__newDecoder(r)
+	h := match __readHeader(d)? {
+		Some(h) => h
+		None => return Err(__short())
+	}
+	return Ok(Reader{Header: h, d: d, crc: 0, size: 0, done: false, err: ""})
+}
+
+func (z mut Reader) __read(buf mut []byte) Result[int] {
+	for !z.done {
+		n := z.d.__read(buf)?
+		if n > 0 {
+			z.crc = crc32.Update(z.crc, buf[:n])
+			z.size += uint32(n)
+			return Ok(n)
+		}
+		__trailer(z.d, z.crc, z.size)?
+		z.d.__restart()
+		z.crc = 0
+		z.size = 0
+		match __readHeader(z.d)? {
+			Some(h) => z.Header = h
+			None => z.done = true
+		}
+	}
+	return Ok(0)
+}
+
+// Read gives up to len(buf) decompressed bytes; 0 at the end of the input. A
+// member's checksum is checked when its end is reached, so data that was given
+// before an Err may be wrong. After an Err every Read gives the same one.
+// Nothing limits the total: count it, if the source isn't trusted.
+func (z mut Reader) Read(buf mut []byte) Result[int] {
+	if len(z.err) > 0 {
+		return Err(errorf("%s", z.err))
+	}
+	if len(buf) == 0 {
+		return Ok(0)
+	}
+	match z.__read(buf) {
+		Ok(n) => return Ok(n)
+		Err(e) => {
+			z.err = e.message().clone()
+			return Err(e)
+		}
+	}
+}
+
+// ---- writing ----
+
+func __putLE(out mut []byte, v uint32, n int) {
+	for i := 0; i < n; i++ {
+		out.append(byte(v >> uint32(8 * i)))
+	}
+}
+
+func __putText(out mut []byte, s string) Result[void] {
+	n := 0
+	for _, r := range s {
+		if r == 0 || r > 255 {
+			return Err(errorf("gzip: a header string must be Latin-1 without zero bytes"))
+		}
+		out.append(byte(r))
+		n++
+	}
+	if n > __maxText {
+		return Err(errorf("gzip: a header string is longer than %d bytes", __maxText))
+	}
+	out.append(0)
+	return Ok()
+}
+
+func __encodeHeader(h Header, level int) Result[[]byte] {
+	flags := byte(0)
+	if len(h.Extra) > 0 {
+		flags |= 4
+	}
+	if len(h.Name) > 0 {
+		flags |= 8
+	}
+	if len(h.Comment) > 0 {
+		flags |= 16
+	}
+	out := []byte{0x1f, 0x8b, 8, flags}
+	mtime := uint32(0)
+	if !h.ModTime.IsZero() {
+		sec := h.ModTime.Unix()
+		// Times the field can't hold are left out.
+		if sec > 0 && sec <= 0xffffffff {
+			mtime = uint32(sec)
+		}
+	}
+	__putLE(out, mtime, 4)
+	xfl := byte(0)
+	if level == flate.BestCompression {
+		xfl = 2
+	} else if level == flate.BestSpeed {
+		xfl = 4
+	}
+	out.append(xfl)
+	out.append(h.OS)
+	if len(h.Extra) > 0 {
+		if len(h.Extra) > 65535 {
+			return Err(errorf("gzip: Header.Extra is longer than 65535 bytes"))
+		}
+		__putLE(out, uint32(len(h.Extra)), 2)
+		out.extend(h.Extra)
+	}
+	if len(h.Name) > 0 {
+		__putText(out, h.Name)?
+	}
+	if len(h.Comment) > 0 {
+		__putText(out, h.Comment)?
+	}
+	return Ok(out)
+}
+
+// Compress gives data as a gzip stream of one member, without a name or time.
+// level is as for flate.NewWriter. Err only if it isn't a level.
+func Compress(data []byte, level int) Result[[]byte] {
+	start := []byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255}
+	if level == flate.BestCompression {
+		start[8] = 2
+	} else if level == flate.BestSpeed {
+		start[8] = 4
+	}
+	out := flate.__compressTo(start, data, level)?
+	__putLE(out, crc32.ChecksumIEEE(data), 4)
+	__putLE(out, uint32(len(data)), 4)
+	return Ok(out)
+}
+
+// Writer compresses what is written to it into one gzip member. Set the Header
+// fields before the first Write, Flush or Close. Call Close when done: without
+// it the stream has no end, and a reader says it was cut short.
+type Writer struct {
+	Header
+	e       flate.__Encoder
+	level   int
+	crc     uint32
+	size    uint32
+	started bool // the header is out
+}
+
+// NewWriter writes a gzip stream to w, which it keeps. level is as for
+// flate.NewWriter.
+func NewWriter(w own io.Writer, level int) Result[Writer] {
+	return Ok(Writer{Header: Header{OS: 255}, e: flate.__newEncoder(w, level)?, level: level, crc: 0, size: 0, started: false})
+}
+
+func (z mut Writer) __start() Result[void] {
+	if !z.started {
+		z.e.__append(__encodeHeader(z.Header, z.level)?)
+		z.started = true
+	}
+	return Ok()
+}
+
+// Write compresses data. Output is written in large pieces, not at once. After
+// a failed write to the destination every call gives that Err.
+func (z mut Writer) Write(data []byte) Result[int] {
+	z.__start()?
+	z.e.__write(data)?
+	z.crc = crc32.Update(z.crc, data)
+	z.size += uint32(len(data))
+	return Ok(len(data))
+}
+
+// Flush writes out everything given so far, so that a reader of the other end
+// can decompress it. Doing that often makes the output larger.
+func (z mut Writer) Flush() Result[void] {
+	z.__start()?
+	return z.e.__flush()
+}
+
+// Close ends the stream. It doesn't close the destination. Closing again does
+// nothing.
+func (z mut Writer) Close() Result[void] {
+	if z.e.__closed() {
+		return Ok()
+	}
+	z.__start()?
+	z.e.__finish()?
+	trailer := []byte{}
+	__putLE(trailer, z.crc, 4)
+	__putLE(trailer, z.size, 4)
+	z.e.__append(trailer)
+	return z.e.__emit()
+}
+
+// __Packer compresses one member into memory, for http.
+type __Packer struct {
+	c    flate.__Chunker
+	crc  uint32
+	size uint32
+}
+
+func __newPacker(level int) __Packer {
+	p := __Packer{c: flate.__newChunker(level).unwrap(), crc: 0, size: 0}
+	p.c.__append(__encodeHeader(Header{OS: 255}, level).unwrap())
+	return p
+}
+
+// __reset starts a new member, as __newPacker does, in the same memory. level
+// is the one it was made with.
+func (p mut __Packer) __reset(level int) {
+	p.c.__reset()
+	p.crc = 0
+	p.size = 0
+	p.c.__append(__encodeHeader(Header{OS: 255}, level).unwrap())
+}
+
+func (p mut __Packer) __add(data []byte) {
+	at := 0
+	for at < len(data) {
+		at += p.c.__add(data[at:])
+	}
+	p.crc = crc32.Update(p.crc, data)
+	p.size += uint32(len(data))
+}
+
+func (p mut __Packer) __flush() {
+	p.c.__flush()
+}
+
+func (p mut __Packer) __finish() {
+	p.c.__finish()
+	trailer := []byte{}
+	__putLE(trailer, p.crc, 4)
+	__putLE(trailer, p.size, 4)
+	p.c.__append(trailer)
+}
+
+// __drain moves the output so far to the end of out.
+func (p mut __Packer) __drain(out mut []byte) {
+	p.c.__drain(out)
+}

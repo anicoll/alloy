@@ -944,3 +944,50 @@ int64_t rt_tls_version(void *conn) {
   rt_mutex_unlock(&t->lock);
   return v;
 }
+
+// ---- AES-256-GCM, for std crypto/aead ----
+
+// Feeds n bytes through, in pieces that fit OpenSSL's int. out is NULL for the
+// additional data.
+static bool gcm_update(EVP_CIPHER_CTX *c, const uint8_t *in, int64_t n, uint8_t *out) {
+  while (n > 0) {
+    int k = n > 1 << 30 ? 1 << 30 : (int)n, made = 0;
+    if (!o.EVP_CipherUpdate(c, out, &made, in, k) || made != k) return false;
+    in += k;
+    n -= k;
+    if (out) out += k;
+  }
+  return true;
+}
+
+// Encrypts or decrypts in[0..n] into out with a 32 byte key and a 12 byte
+// nonce. tag, of 16 bytes, is written when sealing and checked when opening.
+// 1 on success, 0 if the tag is wrong, -1 with the reason in err otherwise. out
+// is cleared unless the result is 1.
+RT_NOINLINE int64_t rt_aead_gcm(bool seal, const uint8_t *key, const uint8_t *nonce, const uint8_t *ad,
+                                int64_t ad_len, const uint8_t *in, int64_t n, uint8_t *out, uint8_t *tag,
+                                char *err) {
+  if (!tls_load(err)) return -1;
+  o.ERR_clear_error();
+  EVP_CIPHER_CTX *c = o.EVP_CIPHER_CTX_new();
+  if (!c) rt_panic_msg("out of memory");
+  int64_t result = -1;
+  uint8_t none[16];  // the last step writes nothing with GCM, but takes a buffer
+  int made = 0;
+  if (o.EVP_CipherInit_ex(c, o.EVP_aes_256_gcm(), NULL, key, nonce, seal) && gcm_update(c, ad, ad_len, NULL) &&
+      gcm_update(c, in, n, out) && (seal || o.EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_AEAD_SET_TAG, 16, tag))) {
+    if (o.EVP_CipherFinal_ex(c, none, &made) != 1) result = seal ? -1 : 0;
+    else if (!seal || o.EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_AEAD_GET_TAG, 16, tag)) result = 1;
+  }
+  if (result < 0) ossl_error(err, "OpenSSL could not do AES-256-GCM");
+  o.ERR_clear_error();
+  o.EVP_CIPHER_CTX_free(c);  // clears the key schedule
+  if (result != 1 && n > 0) o.OPENSSL_cleanse(out, (size_t)n);
+  return result;
+}
+
+// Clears memory in a way that is not optimised away.
+RT_NOINLINE void rt_cleanse(uint8_t *p, int64_t n) {
+  memset(p, 0, (size_t)n);
+  __asm__ volatile("" : : "r"(p) : "memory");
+}
