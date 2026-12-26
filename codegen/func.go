@@ -367,7 +367,7 @@ func hasExit(head, latch *mir.Block, preds map[*mir.Block][]*mir.Block) bool {
 	return false
 }
 
-func (e *fn) loopMD(slow, fast bool) string {
+func (e *fn) loopMD(slow bool) string {
 	g := e.g
 	mp := g.cached("mustprogress", `!{!"llvm.loop.mustprogress"}`)
 	if slow {
@@ -375,12 +375,6 @@ func (e *fn) loopMD(slow, fast bool) string {
 		// to a panic. Keep it small.
 		mp += ", " + g.cached("novector", `!{!"llvm.loop.vectorize.enable", i1 false}`) +
 			", " + g.cached("nounroll", `!{!"llvm.loop.unroll.disable"}`)
-	} else if fast {
-		// The range test in front of it has answered the checks, so the
-		// loop's body is short enough to run four rounds at a time. Ask
-		// for that many explicitly: the cost model leaves some of these
-		// loops scalar, where a round's load and use stall each other.
-		mp += ", " + g.cached("unroll4", `!{!"llvm.loop.unroll.count", i32 4}`)
 	}
 	n := fmt.Sprintf("!%d", len(g.meta))
 	g.meta = append(g.meta, fmt.Sprintf("distinct !{%s, %s}", n, mp))
@@ -390,7 +384,7 @@ func (e *fn) loopMD(slow, fast bool) string {
 func (e *fn) terminator(b *mir.Block, latches map[*mir.Block]*mir.Block) {
 	loop := ""
 	if latches[b] != nil {
-		loop = e.loopMD(latches[b].Slow, latches[b].Fast)
+		loop = e.loopMD(latches[b].Slow)
 	}
 	switch t := b.Term.(type) {
 	case *mir.Goto:
