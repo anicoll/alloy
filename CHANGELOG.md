@@ -11,6 +11,12 @@ promises.
 
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
+- `%5v`, `%5d`, `%5s` and `%q`, `%x` on a list or array apply to each element,
+  as in Go: a width used to pad the list as a whole, and `%d` used to call the
+  `String` method of numbers that have one. `%x`, `%X` and `%q` of `[]byte` and
+  byte arrays give one string. Most of these were compile errors.
+- `%.2q` cuts the string before quoting it, a precision counts bytes that aren't
+  UTF-8 as one each, and `% f` of +Inf is ` Inf`, all as in Go.
 - A float precision above 100 gives all the digits, in `fmt` and
   `strconv.FormatFloat`, which used to stop at 100 without saying so.
   `strconv.FormatFloat` panics on a precision over a million.

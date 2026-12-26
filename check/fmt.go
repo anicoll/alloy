@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"go/constant"
 	"strings"
 	"unicode/utf8"
@@ -39,12 +40,14 @@ const (
 	flagSpace = 64
 )
 
-// spec is one % verb. widthOp and precOp are set for *.
+// spec is one % verb. widthOp and precOp are set for *; with starred they are
+// the width and precision themselves, checked already.
 type spec struct {
 	verb            byte
 	width, prec     int
 	flags           int
 	widthOp, precOp *opd
+	starred         bool
 }
 
 func plainSpec() *spec { return &spec{verb: 'v', prec: -1} }
@@ -329,6 +332,9 @@ func (f *fn) parseFormat(name, s string, args []arg, pos ast.Pos) ([]piece, bool
 func (f *fn) smallInt(n int, pos ast.Pos) *opd { return f.intOpd(int64(n), pos) }
 
 func (f *fn) widthOf(sink *opd, sp *spec, pos ast.Pos) (w, p *opd) {
+	if sp.starred {
+		return sp.widthOp, sp.precOp
+	}
 	w, p = f.smallInt(sp.width, pos), f.smallInt(sp.prec, pos)
 	star := func(o *opd, prec bool) *opd {
 		o = f.noRef(o)
@@ -392,6 +398,24 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 			extra = flagQuote
 		}
 		f.sinkCall(sink, "str", pos, s, w, p, flags(extra))
+	}
+	if t.Kind == types.List || t.Kind == types.Array {
+		if t.Elem == c.tByte && strings.IndexByte("xXq", sp.verb) >= 0 && !c.hasStringer(t) {
+			extra := 0
+			switch sp.verb {
+			case 'X':
+				extra = flagUpper
+			case 'q':
+				extra = flagQuote
+			}
+			f.sinkCall(sink, "hex", pos, f.listWindow(o, pos), w, p, flags(extra))
+			return
+		}
+		if f.verbPerElement(t, sp) {
+			h := f.elemsFn(t, sp, pos)
+			f.emit(&hir.ExprStmt{Pos: pos, X: f.callHIR(pos, h, f.use(sink, h.Params[0].Type, "the sink"), f.use(o, h.Params[1].Type, ""), f.toValue(w), f.toValue(p))})
+			return
+		}
 	}
 	// As in Go, %d of a type with a String method prints its fields; not where
 	// one of them would give away an address, as in a key of crypto/aead.
@@ -504,6 +528,78 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 	}
 }
 
+func (c *checker) hasStringer(t *types.Type) bool {
+	return c.isPrelude(t, "error") || c.method(t, "String").obj != nil || c.method(t, "Error").obj != nil
+}
+
+// verbPerElement reports whether, as in Go, the verb of a list or array is for
+// each of its elements. A plain %v or %s is left to fmtFn.
+func (f *fn) verbPerElement(t *types.Type, sp *spec) bool {
+	c := f.c
+	if sp.plain() && (sp.verb == 'v' || sp.verb == 's') || c.hasStringer(t) {
+		return false
+	}
+	for t.Kind == types.List || t.Kind == types.Array || t.Kind == types.Ref || t.Kind == types.Box {
+		t = t.Elem
+	}
+	verbs := ""
+	switch {
+	case c.hasStringer(t):
+		verbs = "vsq"
+	case t.Kind == types.String:
+		verbs = "vsq"
+	case t.Kind == types.Bool:
+		verbs = "vt"
+	case t.IsInt():
+		verbs = "vdxXobcUq"
+	case t.IsFloat():
+		verbs = "vfeg"
+	}
+	return strings.IndexByte(verbs, sp.verb) >= 0
+}
+
+// listWindow is a list or array as a &[]T.
+func (f *fn) listWindow(o *opd, pos ast.Pos) *opd {
+	if o.window {
+		return o
+	}
+	p := f.asPlace(o)
+	w := &hir.Window{Place: p.x}
+	w.T = ht(f.c.U.Ref(f.c.U.List(o.t.Elem)), pos)
+	r := val(w, w.Ty, pos)
+	r.window, r.src = true, p
+	return r
+}
+
+// elemsFn is the generated printer of a list whose elements each get the verb:
+// fmtx$T(f mut __Fmt, v T, width int, prec int).
+func (f *fn) elemsFn(t *types.Type, sp *spec, pos ast.Pos) *hir.Func {
+	c := f.c
+	sinkT := c.preludeType(pos, "__Fmt")
+	name := fmt.Sprintf("fmt%c%d", sp.verb, sp.flags)
+	return c.generated(name, t, []*types.Type{c.U.RefMut(sinkT), c.readParam(t), c.tInt, c.tInt}, c.tVoid, pos, func(g *fn, ps []*opd) hir.Expr {
+		sink, v := ps[0], ps[1]
+		each := &spec{verb: sp.verb, flags: sp.flags, widthOp: ps[2], precOp: ps[3], starred: true}
+		g.fmtRaw(sink, "[", pos)
+		n := g.lenOf(v, pos)
+		if n.cv == nil {
+			n = g.hidden("n", n)
+		}
+		g.count_(n, pos, func(i *opd) {
+			g.spaceAfterFirst(sink, i, pos)
+			g.fmtValue(sink, g.elem(v, g.take(i, ""), true, pos), each, pos)
+		})
+		g.fmtRaw(sink, "]", pos)
+		return nil
+	})
+}
+
+// spaceAfterFirst writes a space unless i is 0.
+func (f *fn) spaceAfterFirst(sink, i *opd, pos ast.Pos) {
+	b := f.block(func() { f.fmtRaw(sink, " ", pos) })
+	f.emit(&hir.IfStmt{Cond: &hir.Binary{T: ht(f.c.tBool, pos), Op: ">", X: f.take(i, ""), Y: f.intConst(0, pos)}, Then: b})
+}
+
 // holdsAddress reports whether t is a struct with a rawptr field, which only
 // the standard library declares.
 func holdsAddress(t *types.Type) bool {
@@ -579,10 +675,7 @@ func (f *fn) fmtFn(t *types.Type, pos ast.Pos) *hir.Func {
 			g.fmtValue(sink, o, inner, pos)
 		}
 		raw := func(s string) { g.fmtRaw(sink, s, pos) }
-		sepIf := func(i *opd) {
-			b := g.block(func() { raw(" ") })
-			g.emit(&hir.IfStmt{Cond: &hir.Binary{T: ht(c.tBool, pos), Op: ">", X: g.take(i, ""), Y: g.intConst(0, pos)}, Then: b})
-		}
+		sepIf := func(i *opd) { g.spaceAfterFirst(sink, i, pos) }
 		switch {
 		case t.Kind == types.List || t.Kind == types.Array:
 			raw("[")

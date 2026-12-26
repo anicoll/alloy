@@ -473,6 +473,9 @@ must be a constant. Verbs: `%v %d %s %q %x %X %o %b %c %t %f %e %g %p %%` with w
 precision, `-`, `0`, `+`. A `*` width or precision beyond a million is written as
 `%!(BADWIDTH)` or `%!(BADPREC)`. A float is written with as many decimals or
 digits as are asked for, as in Go; `strconv.FormatFloat` panics past a million.
+As in Go, a verb other than a plain `%v` or `%s` applies to each element of a
+list or array (`%q` of `[]string` is `["a b"]`, `%3d` pads every number), except
+that `%x`, `%X` and `%q` take a `[]byte` or `[N]byte` as one string.
 Structs, lists, maps, enums, Options print
 automatically with `%v`, in Go's style. Stdout is buffered and is flushed at
 exit, on panic, and before reading stdin when it is a terminal.

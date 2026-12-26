@@ -93,9 +93,18 @@ func __rune_count(p rawptr[byte], n int) int {
 }
 
 func (f mut __Fmt) str(s string, width int, prec int, flags int) {
+	p := str_ptr(s)
+	n := len(s)
+	if prec >= 0 { // in runes
+		n = 0
+		for i := 0; i < prec && n < len(s); i++ {
+			_, w := __rune_at(s, n)
+			n += w
+		}
+	}
 	if flags & 32 != 0 {
-		q := __Fmt{buf: make([]byte, 0, len(s) + 2)}
-		q.__quote(s, '"')
+		q := __Fmt{buf: make([]byte, 0, n + 2)}
+		q.__quote(str_window(p, n), '"')
 		if width == 0 {
 			f.__bytes(list_ptr(q.buf), len(q.buf))
 		} else {
@@ -103,25 +112,69 @@ func (f mut __Fmt) str(s string, width int, prec int, flags int) {
 		}
 		return
 	}
-	if width == 0 && prec < 0 {
-		f.raw(s)
+	if width == 0 {
+		f.__bytes(p, n)
 		return
 	}
-	p := str_ptr(s)
-	n := len(s)
-	if prec >= 0 {
-		seen := 0
-		for i := 0; i < n; i++ {
-			if ptr_load(ptr_add(p, i)) & 192 != 128 {
-				if seen == prec {
-					n = i
-					break
-				}
-				seen++
-			}
+	f.__pad("", p, n, __rune_count(p, n), width, flags)
+}
+
+// hex is %x of bytes, the whole list as one string, and with the quote flag
+// their %q.
+func (f mut __Fmt) hex(v []byte, width int, prec int, flags int) {
+	if flags & 32 != 0 {
+		f.str(str_window(list_ptr(v), len(v)), width, prec, flags)
+		return
+	}
+	n := len(v)
+	if prec >= 0 && prec < n {
+		n = prec
+	}
+	prefix := ""
+	if flags & 8 != 0 {
+		prefix = "0x"
+		if flags & 16 != 0 {
+			prefix = "0X"
 		}
 	}
-	f.__pad("", p, n, __rune_count(p, n), width, flags)
+	digits := __hex_lower
+	if flags & 16 != 0 {
+		digits = __hex_upper
+	}
+	space := flags & 64 != 0
+	size := 2 * n
+	if n > 0 && space {
+		size += n - 1 + n * len(prefix)
+	} else if n > 0 {
+		size += len(prefix)
+	}
+	left := flags & 1 != 0
+	pad := width
+	if pad < 0 { // from a *
+		left = true
+		pad = -pad
+	}
+	pad -= size
+	if !left {
+		fill := byte(' ')
+		if flags & 2 != 0 {
+			fill = '0'
+		}
+		f.__fill(fill, pad)
+	}
+	for i := 0; i < n; i++ {
+		if i > 0 && space {
+			f.buf.append(' ')
+		}
+		if i == 0 || space {
+			f.raw(prefix)
+		}
+		f.buf.append(digits[v[i] >> 4])
+		f.buf.append(digits[v[i] & 15])
+	}
+	if left {
+		f.__fill(' ', pad)
+	}
 }
 
 func (f mut __Fmt) __escape(r rune, quote rune) {
