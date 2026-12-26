@@ -36,6 +36,7 @@ const (
 	__wData     = 3 // of the body, or its end
 	__wRoom     = 4 // to queue more of the request's body
 	__wSent     = 5 // for that body to be on its way
+	__wTail     = 8 // added to those two once the response is whole
 )
 
 // __H2Conn is a connection that requests share.
@@ -519,10 +520,10 @@ func (s mut __H2State) __response(id int) int {
 
 // ---- waiting ----
 
-// __answered: the server wants no more of the request's body. It has said no, or
-// all it had to say.
+// __answered: the server wants no more of the request's body. It has reset the
+// stream, or said no.
 func (s __H2State) __answered(i int) bool {
-	return s.mux.streams[i].done || s.mux.streams[i].ended || s.mux.streams[i].status >= 300
+	return s.mux.streams[i].done || s.mux.streams[i].status >= 300
 }
 
 func (s __H2State) __ready(i int, want int) bool {
@@ -536,10 +537,11 @@ func (s __H2State) __ready(i int, want int) bool {
 	case __wData:
 		return s.mux.streams[i].pos < len(s.mux.streams[i].recv) || s.mux.streams[i].ended
 	}
-	if s.__answered(i) {
+	// Who doesn't know yet that the response is whole has to hear of it.
+	if s.__answered(i) || (want < __wTail && s.mux.streams[i].ended) {
 		return true
 	}
-	return want == __wRoom && len(s.mux.streams[i].send) - s.mux.streams[i].sent < __sendMost
+	return want % __wTail == __wRoom && len(s.mux.streams[i].send) - s.mux.streams[i].sent < __sendMost
 }
 
 type __H2Step struct {
@@ -622,6 +624,14 @@ type __Took struct {
 	why  string
 }
 
+// __Tail is what is left of a request's body after a whole response. A server
+// that still takes it gets it; one that has taken none for a second won't.
+type __Tail struct {
+	until int // when to look again, 0 before the response is whole
+	moved int // of the body, by then
+	sent  int // of the writer's piece
+}
+
 // __drain moves what has arrived of the response's body into out. over says
 // that it is all there.
 func (r __H2Request) __drain(out mut []byte, limit int) Result[bool] {
@@ -656,9 +666,15 @@ func (r __H2Request) __drain(out mut []byte, limit int) Result[bool] {
 // up. False once the server wants no more.
 func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bool, out mut []byte, limit int) Result[bool] {
 	off := 0
+	tail := __Tail{until: 0, moved: 0, sent: 0}
 	for {
-		// A server that always has room must not get past the time limit.
-		__in_time(at)?
+		// A server that always has room must not get past the time limit. With
+		// the response whole, that is no failure.
+		if tail.until == 0 {
+			__in_time(at)?
+		} else if __in_time(at).is_err() {
+			return Ok(false)
+		}
 		if collect {
 			_ = r.__drain(out, limit)?
 		}
@@ -672,6 +688,7 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bo
 			}
 			off += s.mux.__queue(i, data[off:])
 			want := __wRoom
+			late := false
 			if off == len(data) {
 				if !end {
 					return __Took{n: 1, over: true, want: 0, why: ""}
@@ -679,16 +696,32 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bo
 				s.mux.streams[i].fin = true
 				want = __wSent
 			}
-			return __Took{n: 1, over: false, want: want, why: ""}
+			if s.mux.streams[i].ended {
+				moved := off - (len(s.mux.streams[i].send) - s.mux.streams[i].sent)
+				if tail.until == 0 || __now() >= tail.until {
+					late = tail.until != 0 && moved == tail.moved && s.sent == tail.sent
+					tail = __Tail{until: rt_net_deadline(1000000000), moved: moved, sent: s.sent}
+				}
+				want += __wTail
+			}
+			return __Took{n: 1, over: late, want: want, why: ""}
 		})
 		if len(t.why) > 0 {
 			return Err(errorf("%s", t.why))
 		}
 		if t.over {
 			r.h.__flush(at)
-			return Ok(t.n > 0)
+			return Ok(t.n > 0 && t.want == 0)
 		}
-		r.__until(t.want, collect, at, begun)?
+		until := at
+		if tail.until != 0 && (at == 0 || tail.until < at) {
+			until = tail.until
+		}
+		if Err(e) := r.__until(t.want, collect, until, begun) {
+			if tail.until == 0 || !net.IsTimeout(e) {
+				return Err(errorf("%s", e.message()))
+			}
+		}
 	}
 }
 

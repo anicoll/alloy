@@ -463,7 +463,8 @@ func TestHTTP2Client(t *testing.T) {
 	}
 }
 
-// Deadlines and cancellation reset one stream and leave the connection usable.
+// Deadlines and cancellation reset one stream. A cancellation leaves the
+// connection in use; a time limit that passed in silence gives it up.
 func TestHTTP2ClientCancel(t *testing.T) {
 	c := h2DriverBuild(t)
 	s := c.serve(false, 0)
@@ -479,7 +480,7 @@ func TestHTTP2ClientCancel(t *testing.T) {
 		want = append(want, "cancelled")
 	}
 	c.want(got, append(want, ok)...)
-	if h2Conns([]string{got[0], got[4], got[6], got[8], got[len(got)-1]}) != 1 {
+	if h2Conns([]string{got[4], got[6], got[8], got[len(got)-1]}) != 1 {
 		t.Errorf("the connection changed: %q", got)
 	}
 	for start := time.Now(); s.cancelled.Load() < 54 && time.Since(start) < 5*time.Second; time.Sleep(10 * time.Millisecond) {
@@ -1082,10 +1083,53 @@ func TestHTTP2ClientStuck(t *testing.T) {
 	}))
 	each(func() {
 		ok := h2Line(200, "HTTP/2.0", []byte("ok"))
-		c.want(c.run("timeout=3000", "post,300000,"+early+"/", "upload,300000,"+early+"/", "chunked,300000,"+early+"/", "get,0,"+early+"/", "sleep=200"),
+		c.want(c.run("timeout=4000", "post,300000,"+early+"/", "timeout=600", "upload,300000,"+early+"/", "chunked,300000,"+early+"/", "get,0,"+early+"/", "sleep=200"),
 			ok, ok, ok, ok)
 		if n := resets.Load(); n != 3 {
 			t.Errorf("%d streams reset, want 3", n)
 		}
+	})
+	// A whole response from a server that still takes the body: all of it goes.
+	var took atomic.Int32
+	taking := c.frames(server(func(w *h2Conn, id uint32) {
+		w.reply(id, 0, ":status", "200")
+		w.send(h2Data, 1, id, []byte("ok"))
+	}, func(w *h2Conn, f h2Frame) {
+		if f.kind == h2Data && len(f.data) > 0 {
+			took.Add(int32(len(f.data)))
+			more := binary.BigEndian.AppendUint32(nil, uint32(len(f.data)))
+			w.send(h2Window, 0, f.id, more)
+			w.send(h2Window, 0, 0, more)
+		}
+	}))
+	each(func() {
+		ok := h2Line(200, "HTTP/2.0", []byte("ok"))
+		c.want(c.run("post,500000,"+taking+"/", "upload,500000,"+taking+"/", "chunked,500000,"+taking+"/", "sleep=300"), ok, ok, ok)
+		if n := took.Load(); n != 1500000 {
+			t.Errorf("the server got %d bytes of 1500000", n)
+		}
+	})
+
+	// Connections that die together cost no later request anything, even ones
+	// that were heard from after the request began.
+	gone := c.frames(func(w *h2Conn) {
+		w.send(h2Settings, 0, 0, []byte{0, 3, 0, 0, 0, 1})
+		for {
+			r, ok := w.request()
+			if !ok {
+				return
+			}
+			if w.n < 3 {
+				w.send(h2Settings, 1, 0, nil)
+				io.Copy(io.Discard, w.r)
+				return
+			}
+			w.reply(r.id, 1, ":status", "200")
+		}
+	})
+	each(func() {
+		timeout, ok := "error: http: i/o timeout", h2Line(200, "HTTP/2.0", nil)
+		c.want(c.run("timeout=1000", "par=3", "get,0,"+gone+"/", "get,0,"+gone+"/", "get,0,"+gone+"/"),
+			timeout, timeout, timeout, ok, ok)
 	})
 }
