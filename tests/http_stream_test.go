@@ -690,6 +690,7 @@ func main() Result[void] {
 	report("short", upload(c, base + "/echo", 100, 10, 100, false, false))
 	report("broken", upload(c, base + "/echo", -1, 100, 100, false, true))
 	report("expect", upload(c, base + "/echo", 5, 5, 10, true, false))
+	report("late", upload(c, base + "/late", 5, 5, 10, true, false))
 	report("refused", upload(c, base + "/refuse", 1 << 30, 1 << 30, 65536, true, false))
 	report("307", upload(c, base + "/again", 5, 5, 10, false, false))
 	report("303", upload(c, base + "/see", 5, 5, 10, false, false))
@@ -729,6 +730,7 @@ part 200 ? "10 length=10"
 short error: http: the request body ended 90 bytes early
 broken error: source broke
 expect 200 ? "5 length=5"
+late 200 ? "5 length=5"
 refused 403 ? "no"
 307 error: http: 307 redirect to "/echo": a streamed body can't be sent again
 303 200 ? "0 length=0"
@@ -748,12 +750,18 @@ func streamPeer(t *testing.T, secure bool, ca *authority) (string, *lockedBuffer
 	var ids sync.Map
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		id, fresh := ids.Load(r.RemoteAddr)
-		if !fresh {
-			id = conns.Add(1)
-			ids.Store(r.RemoteAddr, id)
+		note := func() {
+			id, fresh := ids.Load(r.RemoteAddr)
+			if !fresh {
+				id = conns.Add(1)
+				ids.Store(r.RemoteAddr, id)
+			}
+			fmt.Fprintf(log, "%s %d\n", r.URL.Path, id)
 		}
-		fmt.Fprintf(log, "%s %d\n", r.URL.Path, id)
+		// An upload is noted once it is whole: a cut one can arrive late.
+		if r.URL.Path != "/echo" {
+			note()
+		}
 		raw := func(s string) {
 			c, _, err := w.(http.Hijacker).Hijack()
 			if err != nil {
@@ -809,11 +817,17 @@ func streamPeer(t *testing.T, secure bool, ca *authority) (string, *lockedBuffer
 			}
 		case "/redirect":
 			http.Redirect(w, r, "/sized", 302)
-		case "/echo":
+		case "/echo", "/late":
+			if r.URL.Path == "/late" {
+				// Longer than the client waits for "100 Continue".
+				time.Sleep(1500 * time.Millisecond)
+			}
 			got, err := io.ReadAll(r.Body)
 			if err != nil {
-				fmt.Fprintf(log, "echo cut after %d\n", len(got))
 				return
+			}
+			if r.URL.Path == "/echo" {
+				note()
 			}
 			fmt.Fprintf(w, "%d length=%d", len(got), r.ContentLength)
 		case "/refuse":
@@ -853,7 +867,7 @@ func lengths(s string) string {
 	for i, l := range lines {
 		f := strings.SplitN(l, " ", 4)
 		if len(f) == 4 {
-			if n, err := strconv.Atoi(f[2]); err == nil && (n < 40 && strings.Contains("upload chunks none nochunks part expect refused 303", f[0]) || f[0] == "/cutgzip" && n > 0) {
+			if n, err := strconv.Atoi(f[2]); err == nil && (n < 40 && strings.Contains("upload chunks none nochunks part expect late refused 303", f[0]) || f[0] == "/cutgzip" && n > 0) {
 				f[2] = "?"
 				lines[i] = strings.Join(f, " ")
 			}
@@ -887,7 +901,7 @@ func TestHTTPStreamClient(t *testing.T) {
 					ids = append(ids, f[1])
 				}
 			}
-			want := "1 1 1 1 1 1 1 1 1 1 1 1 2 3 3 3 3 4 5 6 6 7 7 7 7 7 7 7 7 7 8 9 9 10 10 10 10"
+			want := "1 1 1 1 1 1 1 1 1 1 1 1 2 3 3 3 3 4 5 6 6 7 7 7 7 7 7 7 7 8 8 8 9 9 9 9"
 			if got := strings.Join(ids, " "); got != want {
 				t.Errorf("connections %s\n%s", got, log.String())
 			}
