@@ -189,10 +189,11 @@ func Get(dir, arg string, log io.Writer) error {
 		return err
 	}
 	defer g.close()
-	var m *found
+	m := p.inCache(path, query)
+	fetched := m == nil
 	var first error
 	// The path may be of a package: the module is then a beginning of it.
-	for c := path; strings.Contains(c, "/"); c = c[:strings.LastIndexByte(c, '/')] {
+	for c := path; m == nil && strings.Contains(c, "/"); c = c[:strings.LastIndexByte(c, '/')] {
 		if CheckPath(c) != nil {
 			continue
 		}
@@ -204,10 +205,16 @@ func Get(dir, arg string, log io.Writer) error {
 		}
 	}
 	if m == nil {
-		return fmt.Errorf("%s: %w", arg, first)
-	}
-	if err := p.store(m, sums); err != nil {
+		err := fmt.Errorf("%s: %w", arg, first)
+		if v := cachedVersions(p.Cache, path); len(v) > 0 {
+			err = fmt.Errorf("%w\nThis machine has %s of it: name the version to use that, as in %s@%s", err, strings.Join(v, ", "), path, v[len(v)-1])
+		}
 		return err
+	}
+	if fetched {
+		if err := p.store(m, sums); err != nil {
+			return err
+		}
 	}
 	p.Main.File.setRequire(m.path, m.version)
 	if _, err := p.download(g, sums, log); err != nil {
@@ -224,6 +231,39 @@ func Get(dir, arg string, log io.Writer) error {
 		fmt.Fprintf(log, "alloyc: the build uses %s, which another module requires\n", s.Version)
 	}
 	return nil
+}
+
+// inCache finds the module of a path in the cache, if it is there in the very
+// version asked for. A version never changes, so its repository isn't needed.
+// download checks the copy.
+func (p *Project) inCache(path, version string) *found {
+	if !ValidVersion(version) {
+		return nil
+	}
+	for c := path; strings.Contains(c, "/"); c = c[:strings.LastIndexByte(c, '/')] {
+		if CheckPath(c) != nil || !matches(c, version) {
+			continue
+		}
+		// A directory of the copy is no other module's: those are left out of it.
+		if dir := moduleDir(p.Cache, c, version); present(dir) && present(filepath.Join(dir, filepath.FromSlash(path[len(c):]))) {
+			return &found{path: c, version: version}
+		}
+	}
+	return nil
+}
+
+// cachedVersions lists the versions of a module in the cache, the oldest first.
+func cachedVersions(cache, path string) []string {
+	dir, prefix := filepath.Split(moduleDir(cache, path, ""))
+	entries, _ := os.ReadDir(dir)
+	var out []string
+	for _, e := range entries {
+		if v, ok := strings.CutPrefix(e.Name(), prefix); ok && e.IsDir() && ValidVersion(v) {
+			out = append(out, v)
+		}
+	}
+	slices.SortFunc(out, Compare)
+	return out
 }
 
 func ownPackage(root, sub string) bool {

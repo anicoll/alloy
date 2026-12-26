@@ -13,6 +13,7 @@ promises.
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
   `alloy.mod` build as before. A dependency can't declare `extern func`.
+  Projects share the downloaded versions, also when a repository is gone.
 - Error messages show control characters as `\x1b` instead of sending them to
   the terminal.
 - `http.Server.Compress`, off by default, makes the server gzip text, JSON and

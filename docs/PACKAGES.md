@@ -109,13 +109,26 @@ SHA-256 of the contents, two spaces and the name. Only names and contents count.
 `alloyc doc PATH` documents a package of the module or of one it requires, by its
 import path.
 
+## The shared cache
+
+Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the user's cache
+directory, read-only. All projects share it: a version is there once, however
+many of them use it, and it is only fetched if it isn't there. So a version
+that one project has fetched can be used by the others when its repository can't
+be reached or was deleted, with `alloyc get PATH@v1.2.3` as with
+`alloyc mod download`. Name the version in full: which one is the latest, and
+what a branch stands for, only the repository can tell.
+
+A machine whose cache doesn't have the version can't build without the
+repository. Keep a copy of the cache directory if you depend on one that may go
+away; `alloy.sum` says whether a copy is what you used before.
+
 `build`, `run`, `check`, `test`, `doc` and `lsp` never use the network. If a module isn't
 there yet they say which command fetches it.
 
 Downloads use the `git` command, so private repositories work with its usual
 credentials. Without a terminal, as on a build machine, `git` never asks on one,
-and still runs the `GIT_ASKPASS` or `core.askPass` program that you set. Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the
-user's cache directory, read-only. Nothing from a dependency is ever run while
+and still runs the `GIT_ASKPASS` or `core.askPass` program that you set. Nothing from a dependency is ever run while
 downloading or building: git hooks are off, submodules aren't fetched, and there
 are no build scripts.
 

@@ -728,3 +728,46 @@ func TestModulesTidyOutage(t *testing.T) {
 		}
 	}
 }
+
+// TestModulesShared: projects share the cache, so a version that one of them has
+// fetched is there for the others when its repository is gone.
+func TestModulesShared(t *testing.T) {
+	f, r := newForge(t), newRunner(t)
+	publish(f)
+	cache := moduleCache(t)
+	const path = "example.com/bob/tables"
+	one, two, three := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, dir := range []string{one, two, three} {
+		r.run(dir, 0, args("mod init example.com/ann/app"))
+	}
+	r.run(one, 0, args("get "+path+"@v1.0.0"))
+	if err := os.RemoveAll(f.root); err != nil {
+		t.Fatal(err)
+	}
+	r.run(two, 0, args("get "+path+"@v1.0.0"), "alloyc: require "+path+" v1.0.0")
+	r.run(two, 0, args("mod verify"))
+	a, _ := os.ReadFile(filepath.Join(one, "alloy.sum"))
+	b, _ := os.ReadFile(filepath.Join(two, "alloy.sum"))
+	if len(a) == 0 || string(a) != string(b) {
+		t.Errorf("alloy.sum differs:\n%s\n%s", a, b)
+	}
+	// A clone of the first project, with only its alloy.mod.
+	mod, _ := os.ReadFile(filepath.Join(one, "alloy.mod"))
+	writeTree(t, three, map[string]string{"alloy.mod": string(mod)})
+	r.run(three, 0, args("mod download"))
+	// By the path of a package.
+	writeTree(t, three, map[string]string{"alloy.mod": "module example.com/ann/app\n"})
+	r.run(three, 0, args("get "+path+"/csv@v1.0.0"), "alloyc: require "+path+" v1.0.0")
+
+	// The latest version can't be known, nor one that was never fetched.
+	r.run(three, 1, args("get "+path), "This machine has v1.0.0 of it", path+"@v1.0.0")
+	r.run(three, 1, args("get "+path+"@v1.0.1"), path+"@v1.0.1: ")
+	r.run(three, 1, args("get "+path+"/none@v1.0.0"))
+
+	// A copy that was changed is refused.
+	writable(cache)
+	writeTree(t, filepath.Join(cache, filepath.FromSlash(path)+"@v1.0.0"), map[string]string{"alloy.mod": "module " + path + "\n\n"})
+	writeTree(t, three, map[string]string{"alloy.mod": "module example.com/ann/app\n"})
+	os.Remove(filepath.Join(three, "alloy.sum"))
+	r.run(three, 1, args("get "+path+"@v1.0.0"), "checksum mismatch")
+}
