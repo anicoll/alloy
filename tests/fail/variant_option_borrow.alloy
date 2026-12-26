@@ -1,0 +1,14 @@
+// error: H can't contain a borrow
+// The payload of an enum.
+package main
+
+import "fmt"
+
+type H enum{ A(Option[&string]); B }
+
+func mk() H {
+	s := "abc" + fmt.Sprint(12345678)
+	return H.A(Some(s))
+}
+
+func main() { match mk() { A(v) => fmt.Println(v), B => {} } }

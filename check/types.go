@@ -410,6 +410,11 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 	default:
 		return c.otherType(o, s, name, args, pos)
 	}
+	// Written type arguments were looked at in resolve; these were inferred.
+	if o.pkg.kind == pkgUser && slices.ContainsFunc(args, holdsRef) {
+		c.errf(pos, "%s can't hold a borrow", o.d.Name).Help = "hold the value itself and store a .clone()"
+		return c.bad
+	}
 	t, fresh := c.U.NamedType(kind, name)
 	if !fresh {
 		return t
@@ -445,7 +450,7 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 		for _, f := range d.Fields {
 			dup(f.Name, f.Pos)
 			ft := c.resolve(s, f.Type)
-			c.noBorrowField(o, f.Type, ft)
+			c.borrowField(o.pkg, o.d.Name, f.Type, ft)
 			t.Named.Fields = append(t.Named.Fields, types.Field{Name: f.Name, Type: ft, Embedded: f.Embedded})
 			c.checkEmbedded(f, ft)
 		}
@@ -455,7 +460,7 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 			tv := types.Variant{Name: v.Name}
 			for _, te := range v.Types {
 				vt := c.resolve(s, te)
-				c.noBorrowField(o, te, vt)
+				c.borrowField(o.pkg, o.d.Name, te, vt)
 				if vt.Kind != types.Void {
 					tv.Types = append(tv.Types, vt)
 				}
@@ -466,10 +471,20 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 	return t
 }
 
-func (c *checker) noBorrowField(o *typeObj, te ast.TypeExpr, t *types.Type) {
-	if r, ok := te.(*ast.RefType); ok && o.pkg.kind == pkgUser && t != c.bad {
-		c.errf(r.Pos, "%s can't contain a borrow", o.d.Name).Help = "make it " + c.ts(t.Elem) + " and store a .clone()"
+// borrowField refuses a field or variant payload of a user type that borrows,
+// also inside an Option, tuple, list or the like: the borrow checker doesn't
+// look into the fields of a struct or enum (SPEC 5.6). In a type declared inside
+// a generic function the borrow can come from the function's type argument.
+func (c *checker) borrowField(p *pkg, what string, te ast.TypeExpr, t *types.Type) bool {
+	if p.kind != pkgUser || !holdsRef(t) {
+		return false
 	}
+	help := "hold the value itself and store a .clone()"
+	if _, ok := te.(*ast.RefType); ok {
+		help = "make it " + c.ts(t.Elem) + " and store a .clone()"
+	}
+	c.errf(te.Position(), "%s can't contain a borrow", what).Help = help
+	return true
 }
 
 func (c *checker) begin(t *types.Type) {
@@ -590,8 +605,8 @@ func (c *checker) anonStruct(s *tscope, te *ast.StructType) *types.Type {
 	var parts []string
 	for _, f := range te.Fields {
 		t := c.resolve(s, f.Type)
-		if t == c.bad {
-			return t
+		if t == c.bad || c.borrowField(s.pkg, "a struct", f.Type, t) {
+			return c.bad
 		}
 		fs = append(fs, types.Field{Name: f.Name, Type: t, Embedded: f.Embedded})
 		if part := f.Name + " " + t.String(); f.Embedded {

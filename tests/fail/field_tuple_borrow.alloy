@@ -1,0 +1,14 @@
+// error: H can't contain a borrow
+// A borrow in a tuple, through an alias, in a local type.
+package main
+
+import "fmt"
+
+type Pair = (int, (int, &string))
+
+func main() {
+	type H struct{ x Pair }
+	s := "a"
+	h := H{x: (1, (2, s[0:]))}
+	fmt.Println(h.x)
+}
