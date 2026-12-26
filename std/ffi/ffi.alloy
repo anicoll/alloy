@@ -1,0 +1,87 @@
+// Package ffi passes text and memory between Alloy and C functions.
+//
+// A program declares a C function with extern func, and names the library it is
+// in with a "link" line in alloy.mod. An address is a Ptr. Give each kind of
+// thing that C hands out a type of its own, so that they can't be mixed up.
+// Don't export that type: anyone could make one of any number. Export a struct
+// that has it in a field that isn't exported, and closes it in its drop method:
+//
+//	type db ffi.Ptr
+//
+//	type DB struct {
+//		d db // 0 in a DB{} that anyone can write
+//	}
+//
+//	extern func sqlite3_open(name ffi.Ptr, d mut db) int32
+//	extern func sqlite3_close(d db) int32
+//
+//	name := ffi.NewCString("my.db")?
+//	d := db(0)
+//	if sqlite3_open(name.Ptr(), d) != 0 { .. }
+//
+// Nothing checks an address, or what C does with one. A wrong one reads or
+// overwrites any memory of the program, so a dependency can import this package
+// only where the main module's alloy.mod has an "allow-c" line for it.
+package ffi
+
+import "errors"
+
+// Ptr is an address in C's memory, or 0 for none.
+type Ptr int
+
+// CString is a text as C wants it, with a zero byte at its end. C may use it for
+// as long as the CString lives: keep it in a variable until C is done with it.
+type CString struct {
+	text []byte
+}
+
+// NewCString copies s. A text with a zero byte in it is an error, as C would
+// take it to end there.
+func NewCString(s string) Result[CString] {
+	text := make([]byte, 0, len(s)+1)
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0 {
+			return Err(errors.New("ffi: a zero byte in a text for C"))
+		}
+		text.append(s[i])
+	}
+	text.append(0)
+	return Ok(CString{text: text})
+}
+
+// Ptr is where the text is, for a const char * parameter.
+func (c CString) Ptr() Ptr {
+	p := list_ptr(c.text)
+	return Ptr(ptr_load(ptr_cast[int](ptr_of(p))))
+}
+
+func __at(p Ptr) rawptr[byte] {
+	n := int(p)
+	return ptr_load(ptr_cast[rawptr[byte]](ptr_of(n)))
+}
+
+// Text copies the text at p up to its zero byte. It is "" for the address 0.
+// C text need not be UTF-8.
+func Text(p Ptr) string {
+	if p == Ptr(0) {
+		return ""
+	}
+	at := __at(p)
+	n := 0
+	for ptr_load(ptr_add(at, n)) != 0 {
+		n++
+	}
+	return str_window(at, n).clone()
+}
+
+// Bytes copies n bytes from p. It panics if n is negative, and if p is 0 and n
+// is not.
+func Bytes(p Ptr, n int) []byte {
+	if n < 0 || n > 0 && p == Ptr(0) {
+		panic("ffi.Bytes: no such memory")
+	}
+	if n == 0 {
+		return []byte{}
+	}
+	return window_from_raw(__at(p), n).clone()
+}

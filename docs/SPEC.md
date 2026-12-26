@@ -74,7 +74,7 @@ type Stack[T any] struct { items []T }
 func area(s Shape) float64 { ... }
 func (s mut Stack[T]) Push(v own T) { s.items.append(v) }   // T bound by receiver
 func Max[T ordered](a T, b T) T { ... }
-extern func getpid() int32          // C function, no body; not in dependencies
+extern func getpid() int32          // C function, no body
 ```
 
 - There are no mutable package variables. `const` only.
@@ -401,7 +401,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   and_then(f) recover(f) context(msg) ok()`. `getOrElse` is an alias of `or`.
 - Packages: `fmt strings strconv os io bufio net http math time sort errors sync args path
   rand unicode testing json log regexp os/exec os/signal crypto/tls
-  crypto/hmac crypto/sha256 crypto/sha512
+  ffi crypto/hmac crypto/sha256 crypto/sha512
   crypto/sha1 crypto/md5 crypto/aead compress/flate compress/gzip
   compress/zlib hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
@@ -531,7 +531,13 @@ between the packages of std.
 - `unchecked_get(xs, i) &T`, `likely(b)`, `unlikely(b)`.
 - `extern func rt_...` calls the C runtime. A program can't declare an `rt_`
   name. It can declare other C functions; the compiler trusts their signatures,
-  so this is the one place where a program can break memory safety. Don't
+  so this is the one place where a program can break memory safety. A module that
+  a program depends on can only do so if the program's `alloy.mod` has an
+  `allow-c` line for it (docs/PACKAGES.md). Numbers, `bool` and distinct types of
+  those such as `ffi.Ptr` are passed and returned as they are; `string` and
+  `[]T` of those become a pointer and a length, and so does `mut []T`, whose
+  elements C may write; `mut T` of those, or of a struct
+  or array of them, a pointer. Nothing else can cross. Don't
   declare one that takes `...` in C, such as `printf`: on some systems
   (macOS on arm64) it finds its arguments elsewhere. Close a
   descriptor that `os` or `net` gave out with its `Close`, not with C's `close`:

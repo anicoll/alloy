@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -230,6 +232,13 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 		return nil, ErrDiagnostics
 	}
 	t.phase("check")
+	for _, m := range slices.Sorted(maps.Keys(l.in.Link)) {
+		for _, name := range l.in.Link[m] {
+			if !slices.Contains(o.link, name) {
+				o.link = append(o.link, name)
+			}
+		}
+	}
 	if o.Emit == "hir" {
 		var b bytes.Buffer
 		dumpHIR(&b, hp)

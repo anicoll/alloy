@@ -2,6 +2,7 @@ package mod
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -40,6 +41,12 @@ type Allow struct {
 	line     int
 }
 
+// AllowC is one "allow-c" line: the module at Path may call C.
+type AllowC struct {
+	Path string
+	line int
+}
+
 // File is a parsed alloy.mod. The lines are kept, so that a change leaves the
 // comments and the order as they were.
 type File struct {
@@ -48,6 +55,8 @@ type File struct {
 	Require []Require
 	Replace []Replace
 	Allow   []Allow
+	AllowC  []AllowC
+	Link    []string // names of C libraries
 	lines   []string
 }
 
@@ -109,14 +118,31 @@ func ParseFile(name string, data []byte) (*File, error) {
 			case err != nil:
 				bad(n, "%v", err)
 			case unknown >= 0:
-				bad(n, "%q can't be allowed: there are %s", services[unknown], strings.Join(service.All, ", "))
+				bad(n, "%q can't be allowed: there are %s; calling C has a line of its own, allow-c", services[unknown], strings.Join(service.All, ", "))
 			case slices.ContainsFunc(f.Allow, func(a Allow) bool { return a.Path == path }):
 				bad(n, "%s has two allow lines: write all it may use on one", path)
 			default:
 				f.Allow = append(f.Allow, Allow{path, services, n})
 			}
+		case words[0] == "allow-c" && len(words) == 2:
+			if err := CheckPath(words[1]); err != nil {
+				bad(n, "%v", err)
+			} else if slices.ContainsFunc(f.AllowC, func(a AllowC) bool { return a.Path == words[1] }) {
+				bad(n, "%s has two allow-c lines", words[1])
+			} else {
+				f.AllowC = append(f.AllowC, AllowC{words[1], n})
+			}
+		case words[0] == "link" && len(words) == 2:
+			// A name and nothing else: a flag could have the linker run code.
+			if !librarySyntax.MatchString(words[1]) {
+				bad(n, "%q is not the name of a library, such as sqlite3", words[1])
+			} else if slices.Contains(f.Link, words[1]) {
+				bad(n, "%s is linked twice", words[1])
+			} else {
+				f.Link = append(f.Link, words[1])
+			}
 		default:
-			bad(n, "expected \"module PATH\", \"alloy VERSION\", \"require PATH VERSION\", \"replace PATH => DIR\" or \"allow PATH SERVICES\", once each where it says so")
+			bad(n, "expected \"module PATH\", \"alloy VERSION\", \"require PATH VERSION\", \"replace PATH => DIR\", \"allow PATH SERVICES\", \"allow-c PATH\" or \"link LIBRARY\", once each where it says so")
 		}
 	}
 	if want, ok := language(f.Alloy); ok {
@@ -132,6 +158,8 @@ func ParseFile(name string, data []byte) (*File, error) {
 	}
 	return f, nil
 }
+
+var librarySyntax = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+-]*$`)
 
 func withoutComment(line string) string {
 	// "//" starts a comment where it starts a word: a directory may hold one.
@@ -216,6 +244,14 @@ func (f *File) dropAllow(i int) {
 	f.moved(at, -1)
 }
 
+// dropAllowC removes the i-th allow-c line.
+func (f *File) dropAllowC(i int) {
+	at := f.AllowC[i].line
+	f.lines = slices.Delete(f.lines, at, at+1)
+	f.AllowC = slices.Delete(f.AllowC, i, i+1)
+	f.moved(at, -1)
+}
+
 // moved notes that the lines from at on are by lines further down.
 func (f *File) moved(at, by int) {
 	for i := range f.Require {
@@ -226,6 +262,11 @@ func (f *File) moved(at, by int) {
 	for i := range f.Allow {
 		if f.Allow[i].line >= at {
 			f.Allow[i].line += by
+		}
+	}
+	for i := range f.AllowC {
+		if f.AllowC[i].line >= at {
+			f.AllowC[i].line += by
 		}
 	}
 }

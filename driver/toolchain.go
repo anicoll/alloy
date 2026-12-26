@@ -18,6 +18,7 @@ import (
 
 	"github.com/anicoll/alloy"
 	"github.com/anicoll/alloy/codegen"
+	"github.com/anicoll/alloy/mod"
 )
 
 // toolchain is clang plus the flags every object is built with.
@@ -30,6 +31,7 @@ type toolchain struct {
 	lld         bool
 	sanitize    string
 	noLTO       bool
+	cLibs       []string // C libraries to link, by name
 }
 
 const minClangMajor = 18
@@ -283,7 +285,7 @@ func (t *toolchain) link(ll string, objs []string, out string, extra []string) e
 	args = append(args, objs...)
 	args = append(append(args, t.libs()...), "-o", out)
 	if err := t.run(args...); err != nil {
-		return err
+		return t.missing(err)
 	}
 	if t.os == "linux" {
 		return addTrace(out, !t.debug)
@@ -291,13 +293,29 @@ func (t *toolchain) link(ll string, objs []string, out string, extra []string) e
 	return nil
 }
 
+// missing puts what to do about a C library that wasn't found before the
+// linker's error, which holds the whole command.
+func (t *toolchain) missing(err error) error {
+	for _, name := range t.cLibs {
+		q := regexp.QuoteMeta(name)
+		if regexp.MustCompile(`(find library|cannot find|not found for) -l` + q + `(\s|:|$)|library '` + q + `' not found`).MatchString(err.Error()) {
+			return fmt.Errorf("the C library %s, which a link line of %s names, was not found. Install its development files, or name its directory in LIBRARY_PATH\n%w", name, mod.FileName, err)
+		}
+	}
+	return err
+}
+
 // libs are the libraries a program needs. Before glibc 2.34 dlopen, for TLS, was
 // in one of its own.
 func (t *toolchain) libs() []string {
-	if t.os == "linux" {
-		return []string{"-lm", "-Wl,--as-needed", "-ldl"}
+	var args []string
+	for _, name := range t.cLibs {
+		args = append(args, "-l"+name)
 	}
-	return []string{"-lm"}
+	if t.os == "linux" {
+		return append(args, "-lm", "-Wl,--as-needed", "-ldl")
+	}
+	return append(args, "-lm")
 }
 
 func (t *toolchain) linkArgs() []string {
@@ -342,10 +360,10 @@ func (t *toolchain) linkSanitized(ll string, objs []string, out string) error {
 	}
 	gcc, e := exec.LookPath("gcc")
 	if e != nil {
-		return err
+		return t.missing(err)
 	}
 	if msg, e := exec.Command(gcc, args...).CombinedOutput(); e != nil {
-		return fmt.Errorf("no sanitizer runtime: %w\ngcc: %s", err, msg)
+		return t.missing(fmt.Errorf("no sanitizer runtime: %w\ngcc: %s", err, msg))
 	}
 	return nil
 }

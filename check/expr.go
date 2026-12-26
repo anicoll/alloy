@@ -613,6 +613,11 @@ func (f *fn) pkgMember(im *importRef, e *ast.Selector, want *types.Type) *opd {
 	if !reachable(f.pkg, e.Name) {
 		return f.bad(e.Pos, "%s is not exported by package %s", e.Name, name)
 	}
+	if fo, ok := o.(*funcObj); ok && !f.c.callable(f.pkg, fo) {
+		r := f.bad(e.Pos, "%s.%s is a C function, which only its own module can use", name, e.Name)
+		r.help(f, "that module can export an Alloy function that calls it")
+		return r
+	}
 	if r, ok := f.osValue(im, e, o, want); ok {
 		return r
 	}

@@ -567,7 +567,7 @@ func main() {
 	// Declared and not called is refused too, also when the module is built
 	// from a directory.
 	writeTree(t, app, map[string]string{"use/use.alloy": "package main\n\nimport \"example.com/x/ext\"\n\nfunc main() { _ = ext.F() }\n"})
-	const refused = "extern func system: only the main module and std can call C"
+	const refused = "the module example.com/x/ext calls C, which alloy.mod doesn't allow it"
 	r.run(app, 1, args("check use"), refused)
 	writeTree(t, app, map[string]string{"../ext/alloy.mod": "module example.com/x/ext\n", "../ext/e.alloy": ext})
 	mod, err := os.ReadFile(filepath.Join(app, "alloy.mod"))
