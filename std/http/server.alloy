@@ -559,7 +559,8 @@ type Server struct {
 	// away. Request bodies are never decompressed.
 	Compress bool
 	// HTTP2 makes ServeTLS and ListenAndServeTLS offer HTTP/2 to clients, before
-	// HTTP/1.1. It is off unless set. Handlers don't change: Request.Proto is
+	// HTTP/1.1, which a client that doesn't know HTTP/2 gets. It is on unless
+	// set to false. Handlers don't change: Request.Proto is
 	// "HTTP/2.0" and :authority is the Host header. One connection carries many
 	// requests at once, each in a task of its own, and a request that the client
 	// resets is cancelled. ServeTLSUntil speaks it on the connections whose
@@ -611,7 +612,7 @@ func NewServer() Server {
 		IdleTimeout:       60 * time.Second,
 		ShutdownTimeout:   10 * time.Second,
 		Compress:          false,
-		HTTP2:             false,
+		HTTP2:             true,
 		ContainPanics:     false,
 	}
 }

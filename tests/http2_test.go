@@ -41,9 +41,11 @@ import (
 
 func main() Result[void] {
 	s := http.NewServer()
-	s.HTTP2 = true
 	s.ContainPanics = true
 	mode := os.Getenv("MODE").or("")
+	if mode == "off" {
+		s.HTTP2 = false
+	}
 	if mode == "compress" {
 		s.Compress = true
 	}
@@ -319,6 +321,39 @@ func pattern(n int) []byte {
 		b[i] = byte(i % 10000 % 251)
 	}
 	return b
+}
+
+// HTTP/2 is on unless Server.HTTP2 is false, and a client that doesn't offer it
+// gets HTTP/1.1.
+func TestHTTP2Default(t *testing.T) {
+	f := h2Build(t)
+	for _, c := range []struct {
+		mode  string
+		offer []string
+		want  string
+	}{
+		{"", []string{"h2", "http/1.1"}, "h2"},
+		{"", []string{"http/1.1"}, "http/1.1"},
+		{"", nil, ""},
+		{"off", []string{"h2", "http/1.1"}, "http/1.1"},
+	} {
+		addr, _ := f.start(t, c.mode)
+		conn, err := tls.Dial("tcp", addr, &tls.Config{RootCAs: f.ca.pool(), NextProtos: c.offer})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if got := conn.ConnectionState().NegotiatedProtocol; got != c.want {
+			t.Errorf("%q, offered %q: %q, want %q", c.mode, c.offer, got, c.want)
+		}
+		if c.want == "h2" {
+			continue
+		}
+		io.WriteString(conn, "GET /hello HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+		if b, _ := io.ReadAll(conn); !strings.HasPrefix(string(b), "HTTP/1.1 200 ") {
+			t.Errorf("%q, offered %q: %.100q", c.mode, c.offer, b)
+		}
+	}
 }
 
 func TestHTTP2(t *testing.T) {

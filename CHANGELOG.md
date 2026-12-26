@@ -9,8 +9,8 @@ promises.
 
 ### Added
 
-- `http.Server.HTTP2`: `ServeTLS` and `ListenAndServeTLS` then speak HTTP/2 to
-  clients that ask for it, with the same handlers. It is off unless set.
+- `ServeTLS` and `ListenAndServeTLS` of `http.Server` speak HTTP/2 to clients
+  that ask for it, with the same handlers. `Server.HTTP2 = false` turns it off.
 
 ### Changed
 

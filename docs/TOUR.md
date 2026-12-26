@@ -588,8 +588,8 @@ see [CONCURRENCY.md](CONCURRENCY.md#panics-in-handlers).
 
 `http.Get("https://..")` works too, and `srv.ListenAndServeTLS(addr, "cert.pem",
 "key.pem")` serves https. Both use the system's OpenSSL 3, loaded at the first
-use. With `srv.HTTP2 = true` the https server also speaks HTTP/2 to clients
-that ask for it: the handlers are the same, and one connection carries many
+use. The https server also speaks HTTP/2 to clients that ask for it, unless
+`srv.HTTP2 = false`: the handlers are the same, and one connection carries many
 requests at once, each in a task of its own.
 `crypto/tls` has `Dial`, `Listen` and `Config` for other protocols. A client
 checks the server's certificate and name; to trust an authority of your own:
