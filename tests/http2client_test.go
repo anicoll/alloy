@@ -623,9 +623,11 @@ func TestHTTP2ClientRoom(t *testing.T) {
 	c := h2DriverBuild(t)
 	for _, set := range []struct {
 		length  string
+		pad     int
 		updates int
 		most    int
-	}{{"1000000", 1, 1000000}, {"60000000", 100, 4 << 20}, {"", 100, 4 << 20}} {
+	}{{"1000000", 0, 1, 1000000 + 131072}, {"1000000", 255, 1, 1000000 + 131072}, {"300000", 200, 1, 300000 + 131072}, {"263000", 1, 1, 400000},
+		{"60000000", 0, 100, 4 << 20}, {"6000000", 255, 100, 4 << 20}, {"", 0, 100, 4 << 20}, {"", 255, 100, 4 << 20}} {
 		length, _ := strconv.Atoi(set.length)
 		size := length
 		if size == 0 {
@@ -645,13 +647,22 @@ func TestHTTP2ClientRoom(t *testing.T) {
 			w.reply(f.id, 0, fields...)
 			room, all, sent, updates := 262144, 4<<20, 0, 0 // as the client said before its request
 			for sent < size {
-				if k := min(16384, room, all, size-sent); k > 0 {
+				extra := 0
+				if set.pad > 0 {
+					extra = 1 + set.pad
+				}
+				if k := min(16384-extra, room-extra, all-extra, size-sent); k > 0 {
 					flags := byte(0)
 					if sent+k == size {
 						flags = 1
 					}
-					w.send(h2Data, flags, f.id, make([]byte, k))
-					room, all, sent = room-k, all-k, sent+k
+					data := make([]byte, k+extra)
+					if extra > 0 {
+						flags |= 8
+						data[0] = byte(set.pad)
+					}
+					w.send(h2Data, flags, f.id, data)
+					room, all, sent = room-k-extra, all-k-extra, sent+k
 					continue
 				}
 				g, err := w.read()
@@ -679,7 +690,7 @@ func TestHTTP2ClientRoom(t *testing.T) {
 		})
 		c.want(c.run("get,0,"+u+"/"), h2Line(200, "HTTP/2.0", make([]byte, size)))
 		if got := <-fault; got != "" {
-			t.Errorf("length %q: %s", set.length, got)
+			t.Errorf("length %q, padding %d: %s", set.length, set.pad, got)
 		}
 	}
 }

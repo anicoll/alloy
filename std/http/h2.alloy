@@ -306,10 +306,13 @@ func (m mut __Mux) __give(i int) {
 		room := m.streams[i].room
 		left := m.streams[i].length - m.streams[i].got
 		want := min(max(2 * m.streams[i].got, 2 * m.step), __aheadMost)
+		enough := want / 2
 		if left >= 0 {
-			want = min(left, __aheadMost)
+			// Padding takes room too, and isn't announced.
+			want = min(left + m.step, __aheadMost)
+			enough = min(left + m.step / 2, __aheadMost / 2)
 		}
-		if room >= want || (left != want && room > want / 2) {
+		if room >= enough {
 			return
 		}
 		n = want - room
