@@ -1,9 +1,6 @@
 package check
 
 import (
-	"fmt"
-	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -23,21 +20,6 @@ import (
 type owner struct {
 	pkg  *pkg
 	decl *ast.FuncDecl
-	recv *types.Type   // of a method
-	args []*types.Type // what its type parameters are, and those of the function around it
-}
-
-func newOwner(p *pkg, decl *ast.FuncDecl, h *hir.Func, env map[string]*types.Type) owner {
-	o := owner{pkg: p, decl: decl}
-	if decl != nil && decl.Recv != nil && len(h.Params) > 0 {
-		for o.recv = h.Params[0].Type; o.recv.Kind == types.Ref || o.recv.Kind == types.Box; {
-			o.recv = o.recv.Elem
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(env)) {
-		o.args = append(o.args, env[name])
-	}
-	return o
 }
 
 // boxing is where a value of the type t becomes an interface value.
@@ -75,67 +57,37 @@ type Use struct {
 // A module answers for what the modules it imports do for it. Otherwise one
 // that isn't allowed something could have another do it.
 //
-// It doesn't answer for the methods of what the program hands it. An interface
-// value has no dependencies here, but an interface parameter is a type parameter
-// in disguise, so the methods of the types that the program chose for those of a
-// function are left out (handed).
+// It answers for the methods of a value the program hands it too, if they are of
+// a package it imports. An http.Client gives it the network whoever made it, and
+// who did can't be told: the type parameter that the client came for may hold
+// one that the module made.
 func (c *checker) uses() []Use {
 	type key struct{ module, service string }
 	best := map[key]Use{}
 	var order []key
-	own := c.ownTypes()
 	for _, p := range c.pkgList {
 		module := c.in.Modules[p.path]
 		if p.kind != pkgUser || module == "" {
 			continue
 		}
 		imported := c.importedBy(p)
-		// Functions with the same types handed to them are walked together.
-		type group struct {
-			handed map[*types.Type]bool
-			roots  []*hir.Func
-		}
-		groups := map[string]*group{}
-		var names []string
+		var roots []*hir.Func
 		for _, h := range c.funcs {
-			o := c.owners[h]
-			if o.pkg != p {
-				continue
+			if c.owners[h].pkg == p {
+				roots = append(roots, h)
 			}
-			g := &group{handed: map[*types.Type]bool{}}
-			for _, t := range o.args {
-				eachType(t, func(t *types.Type) {
-					if !own[t] {
-						g.handed[t] = true
-					}
-				})
-			}
-			var ids []int
-			for t := range g.handed {
-				ids = append(ids, t.ID())
-			}
-			slices.Sort(ids)
-			name := fmt.Sprint(ids)
-			if groups[name] == nil {
-				groups[name] = g
-				names = append(names, name)
-			}
-			groups[name].roots = append(groups[name].roots, h)
 		}
-		for _, name := range names {
-			g := groups[name]
-			c.reached(g.roots, imported, g.handed, func(services, chain []string, pos ast.Pos) {
-				for _, sv := range services {
-					k := key{module, sv}
-					if old, ok := best[k]; !ok {
-						order = append(order, k)
-					} else if len(old.Chain) <= len(chain) {
-						continue
-					}
-					best[k] = Use{module, sv, pos, chain}
+		c.reached(roots, imported, func(services, chain []string, pos ast.Pos) {
+			for _, sv := range services {
+				k := key{module, sv}
+				if old, ok := best[k]; !ok {
+					order = append(order, k)
+				} else if len(old.Chain) <= len(chain) {
+					continue
 				}
-			})
-		}
+				best[k] = Use{module, sv, pos, chain}
+			}
+		})
 	}
 	var out []Use
 	for _, k := range order {
@@ -152,7 +104,7 @@ func (c *checker) uses() []Use {
 
 // reached walks from the roots to the functions of std with a "Uses:" line,
 // breadth first, so that the chains are the shortest.
-func (c *checker) reached(roots []*hir.Func, imported map[*pkg]bool, handed map[*types.Type]bool, found func(services, chain []string, pos ast.Pos)) {
+func (c *checker) reached(roots []*hir.Func, imported map[*pkg]bool, found func(services, chain []string, pos ast.Pos)) {
 	type step struct {
 		h    *hir.Func
 		from *step
@@ -161,7 +113,7 @@ func (c *checker) reached(roots []*hir.Func, imported map[*pkg]bool, handed map[
 	seen := map[*hir.Func]bool{}
 	visit := func(h *hir.Func, from *step) {
 		// What the package doesn't import, directly or not, was handed to it.
-		if o := c.owners[h]; seen[h] || o.pkg != nil && !imported[o.pkg] || handed[o.recv] {
+		if o := c.owners[h]; seen[h] || o.pkg != nil && !imported[o.pkg] {
 			return
 		}
 		seen[h] = true
@@ -198,9 +150,6 @@ func (c *checker) reached(roots []*hir.Func, imported map[*pkg]bool, handed map[
 			visit(h, s)
 		}
 		for _, b := range c.boxed[s.h] {
-			if handed[b.t] {
-				continue
-			}
 			for _, to := range c.convertible(b.iface) {
 				if i, ok := c.vtableIdx[vtableKey{to, b.t}]; ok {
 					for _, h := range c.vtables[i].Methods {
@@ -226,104 +175,6 @@ func (c *checker) convertible(it *types.Type) []*types.Type {
 		}
 	}
 	return queue[1:]
-}
-
-// ownTypes are the types that the code of dependencies has values of by itself,
-// and not because they were chosen for a type parameter. Such a value may be one
-// that the dependency made.
-func (c *checker) ownTypes() map[*types.Type]bool {
-	own := map[*types.Type]bool{}
-	for _, h := range c.funcs {
-		o := c.owners[h]
-		if o.pkg == nil || c.in.Modules[o.pkg.path] == "" || o.pkg.kind != pkgUser {
-			continue
-		}
-		chosen := map[*types.Type]bool{}
-		for _, t := range o.args {
-			eachType(t, func(t *types.Type) { chosen[t] = true })
-		}
-		note := func(t *types.Type) {
-			eachType(t, func(t *types.Type) {
-				if !chosen[t] {
-					own[t] = true
-				}
-			})
-		}
-		typesIn(reflect.ValueOf(h), map[any]bool{}, note)
-		for _, g := range c.deps[h] {
-			for _, t := range c.owners[g].args {
-				note(t)
-			}
-		}
-	}
-	return own
-}
-
-// eachType calls visit for t and the types it is made of.
-func eachType(t *types.Type, visit func(*types.Type)) {
-	seen := map[*types.Type]bool{}
-	var walk func(t *types.Type)
-	walk = func(t *types.Type) {
-		if t == nil || seen[t] {
-			return
-		}
-		seen[t] = true
-		visit(t)
-		walk(t.Elem)
-		walk(t.Result)
-		for _, e := range t.Elems {
-			walk(e)
-		}
-		if n := t.Named; n != nil {
-			for _, a := range n.Args {
-				walk(a)
-			}
-			for _, f := range n.Fields {
-				walk(f.Type)
-			}
-			for _, v := range n.Variants {
-				for _, e := range v.Types {
-					walk(e)
-				}
-			}
-		}
-	}
-	walk(t)
-}
-
-// typesIn finds the types in the body of a function, whatever holds them, and
-// leaves out other functions.
-func typesIn(v reflect.Value, seen map[any]bool, note func(*types.Type)) {
-	switch v.Kind() {
-	case reflect.Interface:
-		if !v.IsNil() {
-			typesIn(v.Elem(), seen, note)
-		}
-	case reflect.Pointer:
-		if v.IsNil() || !v.CanInterface() || seen[v.Interface()] {
-			return
-		}
-		x := v.Interface()
-		if len(seen) > 0 {
-			if _, other := x.(*hir.Func); other {
-				return
-			}
-		}
-		seen[x] = true
-		if t, ok := x.(*types.Type); ok {
-			note(t)
-			return
-		}
-		typesIn(v.Elem(), seen, note)
-	case reflect.Struct:
-		for i := range v.NumField() {
-			typesIn(v.Field(i), seen, note)
-		}
-	case reflect.Slice, reflect.Array:
-		for i := range v.Len() {
-			typesIn(v.Index(i), seen, note)
-		}
-	}
 }
 
 // name is how a function is called in messages, "os.Open" or "csv.Reader.Read".

@@ -130,9 +130,10 @@ to add. It never adds them itself.
   `remote` that uses `net`, both need `net`. Otherwise `csv` could go online
   through a module that may.
 - **What it is handed is not counted.** A module can read an `os.File`, write to
-  a `net.Conn`, or call a function or a method of an interface value that the
-  program gave it, an `http.Client` for example. Whoever passes one on gives that
-  access away.
+  a `net.Conn`, or call a function or a method of your own types that the program
+  gave it. Whoever passes one on gives that access away. An `http.Client` or an
+  `exec.Cmd` does count, for a module that imports its package: with one it can
+  go to any address or run a program, and the compiler can't tell who made it.
 - **`net` includes a look at the clock,** as timeouts need one, and `stdio` the
   time in a log line.
 - The documentation of each std function says what it needs: `Uses: files`.
@@ -149,6 +150,7 @@ when it runs. They are no sandbox:
   the memory of the program itself, past all the rules of the language.
 - A module without permissions can still return wrong results, use up memory or
   never return, or panic, which ends the program.
+- Any module can find out the local time zone, by formatting a time.
 - A bug in the compiler or in std can be a way around them.
 
 ## Hashes

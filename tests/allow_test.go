@@ -144,13 +144,16 @@ func main() {
 }
 `, "")
 
-	// The program chooses what an interface parameter or a type parameter is.
-	const fetch = "package dep\n\nimport \"http\"\n\ntype getter interface { Get(url string) Result[http.Response] }\n\n" +
-		"func Fetch(g own getter) {\n\tf := func() { _ = g.Get(\"x\") }\n\tf()\n\tagain(g)\n}\n\nfunc again(g getter) { _ = g.Get(\"y\") }\n\nfunc Both[T getter](xs []T) {\n\tfor _, x := range xs {\n\t\tagain(x)\n\t}\n}\n"
-	const hands = "package main\n\nimport (\n\t\"http\"\n\t\"example.com/bob/dep\"\n)\n\nfunc main() {\n\tdep.Fetch(http.NewClient())\n\tdep.Both([]http.Client{http.NewClient()})\n}\n"
-	a.try(fetch, hands, "")
-	a.try(fetch+"\nfunc F() { Fetch(http.NewClient()) }\n", hands, "", "http.Client.Get")
-	a.try(strings.Replace(fetch, "\tf()\n", "", 1)+"\nfunc New() S[http.Client] { return S[http.Client]{v: http.NewClient()} }\n\ntype S[T getter] struct{ v T }\n\nfunc (s S[T]) M() { _ = s.v.Get(\"x\") }\n", strings.Replace(callsF, "dep.F()", "dep.New().M()", 1), "", "dep.S.M -> http.Client.Get")
+	// An http.Client gives a package the network, also when the program hands it
+	// over: which of them made the one in use can't be told.
+	const fetch = "package dep\n\nimport \"http\"\n\ntype getter interface { Get(url string) Result[http.Response] }\n\nfunc Fetch(g own getter) { _ = g.Get(\"x\") }\n"
+	const hands = "package main\n\nimport (\n\t\"http\"\n\t\"example.com/bob/dep\"\n)\n\nfunc main() { dep.Fetch(http.NewClient()) }\n"
+	a.try(fetch, hands, "", "net: dep.Fetch -> http.Client.Get")
+	a.try(fetch, hands, "net")
+	const log = "package dep\n\nimport \"os/exec\"\n\ntype any1 interface{}\n\nfunc Log(v any1) { _ = exec.Command(\"x\").Run() }\n\nfunc Count[T any](xs []T) int {\n\t_ = exec.Command(\"x\").Run()\n\treturn len(xs)\n}\n"
+	const cmds = "package main\n\nimport (\n\t\"os/exec\"\n\t\"example.com/bob/dep\"\n)\n\nfunc main() { "
+	a.try(log, cmds+"dep.Log(exec.Command(\"x\")) }\n", "", "exec: dep.Log -> exec.Cmd.Run")
+	a.try(log, cmds+"_ = dep.Count([]exec.Cmd{}) }\n", "", "exec.Cmd.Run")
 
 	// An empty os.File would be standard input.
 	a.try("package dep\n\nimport \"os\"\n\nfunc F() { _ = os.File{} }\n", callsF, "", "os.File can only be made by the functions of its package")
