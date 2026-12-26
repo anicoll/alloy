@@ -510,6 +510,12 @@ func (s mut __H2State) __response(id int) int {
 
 // ---- waiting ----
 
+// __answered: the server wants no more of the request's body. It has said no, or
+// all it had to say.
+func (s __H2State) __answered(i int) bool {
+	return s.mux.streams[i].done || s.mux.streams[i].ended || s.mux.streams[i].status >= 300
+}
+
 func (s __H2State) __ready(i int, want int) bool {
 	switch want {
 	case __wSettings:
@@ -521,7 +527,7 @@ func (s __H2State) __ready(i int, want int) bool {
 	case __wData:
 		return s.mux.streams[i].pos < len(s.mux.streams[i].recv) || s.mux.streams[i].ended
 	}
-	if s.mux.streams[i].done || s.mux.streams[i].status >= 300 {
+	if s.__answered(i) {
 		return true
 	}
 	return want == __wRoom && len(s.mux.streams[i].send) - s.mux.streams[i].sent < __sendMost
@@ -652,7 +658,7 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bo
 			if s.mux.streams[i].reset {
 				return __Took{n: 0, over: true, want: 0, why: s.mux.streams[i].why.clone()}
 			}
-			if s.mux.streams[i].done || s.mux.streams[i].status >= 300 {
+			if s.__answered(i) {
 				return __Took{n: 0, over: true, want: 0, why: ""}
 			}
 			off += s.mux.__queue(i, data[off:])
