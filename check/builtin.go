@@ -81,7 +81,12 @@ func init() {
 	}
 }
 
+// builtinFor is the built-in function of that name, unless the package declares
+// something else by it.
 func (f *fn) builtinFor(name string) builtinFn {
+	if f.pkg != nil && f.pkg.objs[name] != nil || f.c.isTypeName(&f.tscope, name) {
+		return nil
+	}
 	if b := builtins[name]; b != nil {
 		return b
 	}

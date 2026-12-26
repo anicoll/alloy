@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+// A package's own types and functions come before the built-in functions.
+type unpredictable int
+
+func (u unpredictable) String() string {
+	return "own type " + fmt.Sprint(int(u))
+}
+
+func swap(xs ...int) int {
+	return len(xs)
+}
+
+type cap []int
+
+func main() {
+	fmt.Println(unpredictable(3))
+	xs := []int{1, 2, 3}
+	fmt.Println(swap(xs...), swap(4))
+	fmt.Println(len(cap([]int{1, 2})))
+}

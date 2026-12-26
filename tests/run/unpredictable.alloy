@@ -52,7 +52,7 @@ func main() {
 	}
 	fmt.Println(n)
 
-	// The name can still be used for something else.
+	// The name can still be used for something else: see shadow_builtin.alloy too.
 	b := Bits{unpredictable: 4}
 	unpredictable := 5
 	fmt.Println(b.unpredictable + unpredictable)

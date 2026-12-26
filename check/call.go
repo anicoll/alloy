@@ -98,7 +98,7 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 	fun := e.Fun
 	if e.Spread && len(args) > 0 {
 		args[len(args)-1].spread = true
-		if id, ok := fun.(*ast.Ident); ok && builtins[id.Name] != nil && id.Name != "append" && !f.hasVar(id.Name) {
+		if id, ok := fun.(*ast.Ident); ok && f.builtinFor(id.Name) != nil && builtins[id.Name] != nil && id.Name != "append" && !f.hasVar(id.Name) {
 			return f.bad(e.Pos, "... only works in append and variadic functions")
 		}
 	}

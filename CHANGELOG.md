@@ -10,8 +10,9 @@ promises.
 ### Added
 
 - `unpredictable(cond)`: a hint for an `if` whose outcome has no pattern. The
-  compiler then chooses without a jump where it can, which halves the time of
-  a binary search for random keys. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
+  compiler then chooses without a jump where it can, which halved the time of
+  a binary search for random keys in a list that fits the cache. It can also cost
+  time. See [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 - Packages from other git repositories, each at a fixed version: `alloy.mod`
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
