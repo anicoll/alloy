@@ -39,10 +39,10 @@ func (u CUse) Lines() []string {
 }
 
 // checkC finds the dependencies that call C, and refuses those that alloy.mod
-// doesn't allow it. A declaration is enough: the compiler trusts it, called or
+// doesn't allow it. It returns how many it refused. A declaration is enough: the compiler trusts it, called or
 // not. Only the module that declares the functions needs the line, and not those
 // that import it: the line is a decision to trust the module's code.
-func (c *checker) checkC() {
+func (c *checker) checkC() (errors int) {
 	of := map[string]*CUse{}
 	var modules []string
 	for _, p := range c.pkgList {
@@ -81,10 +81,12 @@ func (c *checker) checkC() {
 		if c.in.C != nil {
 			*c.in.C = append(*c.in.C, *u)
 		} else if !c.in.AllowC[m] {
+			errors++
 			c.errf(u.Pos, "the module %s calls C, which alloy.mod doesn't allow it", m).Help = CWarning +
 				"\n    If you trust the module with that, add to alloy.mod:  " + u.AllowLine() + "\n    " + strings.Join(u.Lines(), "\n    ")
 		}
 	}
+	return errors
 }
 
 // moduleName says where a package comes from.
@@ -98,12 +100,16 @@ func (c *checker) moduleName(p *pkg) string {
 	return "the main module"
 }
 
+// callable reports whether a package can use the function: one of C can only be
+// used in its own module. An exported one would let others call C without the
+// line of alloy.mod for it.
+func (c *checker) callable(from *pkg, fo *funcObj) bool {
+	return !fo.d.Extern || fo.pkg.std() || c.in.Modules[from.path] == c.in.Modules[fo.pkg.path]
+}
+
 // crossesC reports the types of an extern func that have no counterpart in C.
 func (c *checker) crossesC(fo *funcObj, in *inst) {
-	if fo.d.Recv != nil || len(fo.tparams) > 0 {
-		return
-	}
-	const help = "numbers, bool and ffi.Ptr can be passed and returned; string and []T of those as a pointer and a length; mut T of those, or of a struct or array of them, as a pointer"
+	const help = "numbers, bool and ffi.Ptr can be passed and returned; string, []T and mut []T of those as a pointer and a length; mut T of those, or of a struct or array of them, as a pointer"
 	for i, t := range in.params {
 		if t != c.bad && !c.cParam(t) {
 			c.errf(fo.params[i].Pos, "the parameter %s can't be passed to C", fo.params[i].Name).Help = help
@@ -121,10 +127,10 @@ func (c *checker) cParam(t *types.Type) bool {
 		return c.cScalar(t)
 	}
 	switch e := c.base(t.Elem); {
-	case t.Mut:
-		return c.cData(e)
 	case e.Kind == types.List:
 		return c.cData(e.Elem)
+	case t.Mut:
+		return c.cData(e)
 	default:
 		return e.Kind == types.String
 	}

@@ -63,6 +63,15 @@ func TestAllowC(t *testing.T) {
 	// Two modules that don't agree about a function.
 	with("package dep\n\nextern func labs(x int32) int32\n\nfunc F() { _ = labs(1) }\n", "package main\n\nimport \"example.com/bob/dep\"\n\nextern func labs(x int) int\n\nfunc main() {\n\t_ = labs(1)\n\tdep.F()\n}\n", line, "check .", 1, "extern func labs is declared elsewhere with another signature", "this has to be as in the main module, at ")
 
+	// Both lines are asked for at once.
+	a.try(strings.Replace(callsC, "import \"ffi\"", "import (\n\t\"ffi\"\n\t\"os\"\n)\n\nfunc G() { _ = os.Remove(\"x\") }", 1), main, "", refused[0], "add to alloy.mod:  allow example.com/bob/dep files")
+
+	// Exporting a C function would let others call C without a line.
+	for _, use := range []string{"f := dep.SDL_Init\n\t_ = f(1)", "_ = dep.SDL_Init(1)", "defer dep.SDL_Init(1)", "_ = dep.SDL_Init(\"x\")"} {
+		with("package dep\n\nextern func SDL_Init(x int32) int32\n\nfunc F() {}\n", "package main\n\nimport \"example.com/bob/dep\"\n\nfunc main() {\n\t"+use+"\n}\n", line, "check .", 1,
+			"dep.SDL_Init is a C function, which only its own module can use")
+	}
+
 	// Mistakes in the file.
 	for text, want := range map[string]string{
 		"allow example.com/bob/dep c":  "calling C has a line of its own, allow-c",
@@ -202,4 +211,50 @@ func main() {
 	want := []string{"main [row 99 row 98]", "main [500500]", "Err(near \"nothing\": syntax error)", "task [row 99 row 98]", "task [500500]", "\nOk\n"}
 	r.run(app, 0, args("run ."), want...)
 	r.run(app, 0, args("run --sanitize=address ."), want...)
+}
+
+// TestExtern: what can be passed to C is, and what can't is an error of check.
+func TestExtern(t *testing.T) {
+	r := newRunner(t)
+	dir := t.TempDir()
+	for name, want := range map[string]string{
+		"f(x func(int) int)": "the parameter x can't be passed to C", "f(x own string)": "x can't be", "f(x []string)": "x can't be", "f(x mut string)": "x can't be",
+		"f(x P)": "x can't be", "f(x mut Q)": "x can't be", "f(x Option[int])": "x can't be", "f(x mut Option[int])": "x can't be", "f(x chan int)": "x can't be",
+		"f() string": "C can't return string", "f() P": "C can't return P", "f() Option[int]": "C can't return Option[int]",
+		"f(x I)": "can't be a method or have type parameters", "f[T any](x int) T": "can't be a method or have type parameters", "(p P) f() int": "can't be a method or have type parameters",
+	} {
+		writeTree(t, dir, map[string]string{"x.alloy": "package main\n\ntype P struct{ a int }\n\ntype Q struct{ s string }\n\ntype I interface { Name() string }\n\nextern func " + name + "\n\nfunc main() {}\n"})
+		r.run(dir, 1, args("check x.alloy"), want)
+	}
+	// strnlen(p, n), memset(p, n, count) and such take a pointer and a length.
+	writeTree(t, dir, map[string]string{"x.alloy": `package main
+
+import (
+	"ffi"
+	"fmt"
+	"slices"
+)
+
+type Tm struct {
+	sec, min, hour, mday, mon, year, wday, yday, isdst int32
+	gmtoff                                             int
+	zone                                               ffi.Ptr
+}
+
+extern func getentropy(b mut []byte) int32
+extern func gmtime_r(t mut int, tm mut Tm) ffi.Ptr
+extern func strnlen(s string) uint
+extern func abs(x int32) int32
+
+func main() {
+	b := make([]byte, 64)
+	fmt.Println(getentropy(b), slices.Max(b) > 0, len(b))
+	day, tm := 86400, Tm{sec: 0, min: 0, hour: 0, mday: 0, mon: 0, year: 0, wday: 0, yday: 0, isdst: 0, gmtoff: 0, zone: 0}
+	_ = gmtime_r(day, tm)
+	fmt.Println(tm.year, tm.mon, tm.mday, strnlen("four"), abs(-3), ffi.Text(0) == "", len(ffi.Bytes(0, 0)))
+}
+`})
+	for _, opt := range []string{"-O0", "-O3", "--sanitize=address"} {
+		r.run(dir, 0, args("run "+opt+" x.alloy"), "0 true 64\n70 0 2 4 3 true 0\n")
+	}
 }

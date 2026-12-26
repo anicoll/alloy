@@ -239,10 +239,14 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	for i := 0; i < len(c.pkgList); i++ { // grows as imports are found
 		c.link(c.pkgList[i])
 	}
-	c.checkC()
+	noC := c.checkC()
 	for _, p := range c.pkgList {
 		for _, fo := range p.funcs {
 			c.prepare(fo)
+			if fo.d.Extern && !p.std() && (fo.d.Recv != nil || len(fo.tparams) > 0) {
+				c.errf(fo.d.Pos, "extern func %s: a C function can't be a method or have type parameters", fo.d.Name).Help = "that includes parameters that are interfaces"
+				fo.bad = true
+			}
 		}
 	}
 	var entry *inst
@@ -282,7 +286,7 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	}
 	if in.Uses != nil {
 		*in.Uses = c.uses()
-	} else if len(d.Diags) == before {
+	} else if len(d.Diags) == before+noC {
 		c.checkServices()
 	}
 	if len(d.Diags) > before || start == nil {

@@ -74,7 +74,7 @@ type Stack[T any] struct { items []T }
 func area(s Shape) float64 { ... }
 func (s mut Stack[T]) Push(v own T) { s.items.append(v) }   // T bound by receiver
 func Max[T ordered](a T, b T) T { ... }
-extern func getpid() int32          // C function, no body; not in dependencies
+extern func getpid() int32          // C function, no body
 ```
 
 - There are no mutable package variables. `const` only.
@@ -535,7 +535,8 @@ between the packages of std.
   a program depends on can only do so if the program's `alloy.mod` has an
   `allow-c` line for it (docs/PACKAGES.md). Numbers, `bool` and distinct types of
   those such as `ffi.Ptr` are passed and returned as they are; `string` and
-  `[]T` of those become a pointer and a length; `mut T` of those, or of a struct
+  `[]T` of those become a pointer and a length, and so does `mut []T`, whose
+  elements C may write; `mut T` of those, or of a struct
   or array of them, a pointer. Nothing else can cross. Don't
   declare one that takes `...` in C, such as `printf`: on some systems
   (macOS on arm64) it finds its arguments elsewhere. Close a

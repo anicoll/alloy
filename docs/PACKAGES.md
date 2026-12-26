@@ -159,9 +159,10 @@ only if you trust the module and the library with everything.
   called or not, or imports `ffi`, or if its `alloy.mod` has a `link` line. The
   error and `alloyc get` list the functions and libraries.
 - It is for that module alone. One that comes with it needs a line too, and a
-  dependency's own `allow-c` lines count for nothing. A module that only calls the
-  Alloy functions of one that you allowed needs none, so it can do through it what
-  they offer.
+  dependency's own `allow-c` lines count for nothing. A C function can only be
+  called in the module that declares it, exported or not. A module that calls the
+  Alloy functions of one that you allowed needs no line, so it can do through it
+  what they offer.
 - It allows nothing else: what the module's Alloy code uses of std still needs
   its `allow` line.
 - Two `extern` declarations of one function, in any modules, must have one

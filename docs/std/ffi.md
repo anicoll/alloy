@@ -9,24 +9,33 @@ Package ffi passes text and memory between Alloy and C functions.
 
 A program declares a C function with extern func, and names the library it is
 in with a "link" line in alloy.mod. An address is a Ptr. Give each kind of
-thing that C hands out a type of its own, so that they can't be mixed up:
+thing that C hands out a type of its own, so that they can't be mixed up.
+Don't export that type: anyone could make one of any number. Export a struct
+that has it in a field that isn't exported, and closes it in its drop method:
 
 
 ```go
-type DB ffi.Ptr
+type db ffi.Ptr
 ```
 
 
 ```go
-extern func sqlite3_open(name ffi.Ptr, db mut DB) int32
-extern func sqlite3_close(db DB) int32
+type DB struct {
+	d db
+}
+```
+
+
+```go
+extern func sqlite3_open(name ffi.Ptr, d mut db) int32
+extern func sqlite3_close(d db) int32
 ```
 
 
 ```go
 name := ffi.NewCString("my.db")?
-db := DB(0)
-if sqlite3_open(name.Ptr(), db) != 0 { .. }
+d := db(0)
+if sqlite3_open(name.Ptr(), d) != 0 { .. }
 ```
 
 Nothing checks an address, or what C does with one. A wrong one reads or

@@ -9,6 +9,11 @@ promises.
 
 ### Changed
 
+- `alloyc check` refuses an `extern func` with a type that C doesn't have, such as
+  `own string` or `[]string`, and one that is a method or has type parameters.
+  Pass text as `string`, which C gets as a pointer and a length, or as
+  `ffi.CString`'s `Ptr()`. `mut []T` now passes the elements and their number;
+  it passed the address of the slice itself.
 - A struct of std that has something to close, such as `os.File` or `net.Conn`,
   can't be written as a literal that leaves out its hidden fields: `os.File{}`
   was standard input by accident. Write `os.Stdin()`, or use an `Option` for a
