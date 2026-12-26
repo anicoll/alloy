@@ -9,11 +9,32 @@ import (
 	"time"
 )
 
+type (
+	goSt int
+	goFl float64
+	goBl bool
+	goBy byte
+	goPb byte
+)
+
+func (goSt) String() string { return "st" }
+func (goFl) String() string { return "fl" }
+func (goBl) String() string { return "bl" }
+func (goBy) String() string { return "by" }
+
 // Verbs, flags, widths and precisions on lists and arrays against Go's fmt.
 func TestFmtListsAgainstGo(t *testing.T) {
 	rng := rand.New(rand.NewSource(1))
 	var src, want strings.Builder
 	src.WriteString("package main\n\nimport \"fmt\"\n\ntype name struct{ n int }\n\nfunc (x name) String() string {\n\treturn \"n\"\n}\n\n")
+	// Named numbers and bools with a String method, and named bytes.
+	for _, t := range []string{"st int", "fl float64", "bl bool", "by byte", "pb byte"} {
+		kind, _, _ := strings.Cut(t, " ")
+		fmt.Fprintf(&src, "type %s\n\n", t)
+		if kind != "pb" {
+			fmt.Fprintf(&src, "func (x %s) String() string {\n\treturn \"%s\"\n}\n\n", kind, kind)
+		}
+	}
 	word := func() string {
 		al := []string{"a", "B", " ", "\"", "\\", "é", "€", "\n", "\t", "\x00", "\xff", "0"}
 		s := ""
@@ -137,7 +158,22 @@ func TestFmtListsAgainstGo(t *testing.T) {
 	src.WriteString("\tfmt.Println(fmt.Sprintf(\"%q\", []error{fmt.Errorf(\"a b\")}))\n}\n")
 	want.WriteString("[n n] [n n] [\"n\" \"n\"] [    n     n]\n[\"a b\"]\n")
 
-	bin := buildAlloy(t, src.String())
+	// The number verbs print the values, not what String makes of them.
+	named := func(lit string, v any, verbs ...string) {
+		for _, verb := range verbs {
+			fmt.Fprintf(&src, "\tfmt.Printf(\"%%%s|\\n\", %s)\n", verb, lit)
+			fmt.Fprintf(&want, "%"+verb+"|\n", v)
+		}
+	}
+	src.WriteString("func named() {\n")
+	named("[]st{st(65), st(2)}", []goSt{65, 2}, "d", "o", "b", "c", "U", "v", "s", "q", "5d", "5v")
+	named("[]fl{fl(1.5)}", []goFl{1.5}, ".2f", "e", "g", "v")
+	named("[]bl{bl(true)}", []goBl{true}, "t", "v")
+	named("[]by{by(1), by(171)}", []goBy{1, 171}, "d", "x", "X", "q", "v", "o")
+	named("[]pb{pb(1), pb(171)}", []goPb{1, 171}, "d", "x", "X", "q", "v")
+	src.WriteString("}\n")
+
+	bin := buildAlloy(t, strings.Replace(src.String(), "func main() {\n", "func main() {\n\tdefer named()\n", 1))
 	out, errs, code := command(".", "", time.Minute, bin)
 	if code != 0 || out != want.String() {
 		got, exp := strings.Split(out, "\n"), strings.Split(want.String(), "\n")

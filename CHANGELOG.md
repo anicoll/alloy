@@ -11,15 +11,22 @@ promises.
 
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
-- `%5v`, `%5d`, `%5s` and `%q`, `%x` on a list or array apply to each element,
-  as in Go: a width used to pad the list as a whole, and `%d` used to call the
-  `String` method of numbers that have one. `%x`, `%X` and `%q` of `[]byte` and
-  byte arrays give one string. Most of these were compile errors.
+- On a list or array of numbers, bools, strings or values with a `String`
+  method, a verb with a width or flags, and `%q`, `%x`, `%d` and the other verbs
+  for numbers, apply to each element, as in Go: `%5d` used to pad the list as a
+  whole. Lists of structs or maps without a `String` method are padded as a
+  whole still. `%x`, `%X` and `%q` of a list or array of bytes give one string.
+  Most of these were compile errors.
 - `%.2q` cuts the string before quoting it, a precision counts bytes that aren't
   UTF-8 as one each, and `% f` of +Inf is ` Inf`, all as in Go.
 - A float precision above 100 gives all the digits, in `fmt` and
   `strconv.FormatFloat`, which used to stop at 100 without saying so.
   `strconv.FormatFloat` panics on a precision over a million.
+- `alloyc check` refuses an `extern func` with a type that C doesn't have, such as
+  `own string` or `[]string`, and one that is a method or has type parameters.
+  Pass text as `string`, which C gets as a pointer and a length, or as
+  `ffi.CString`'s `Ptr()`. `mut []T` now passes the elements and their number;
+  it passed the address of the slice itself.
 - A struct of std that has something to close, such as `os.File` or `net.Conn`,
   can't be written as a literal that leaves out its hidden fields: `os.File{}`
   was standard input by accident. Write `os.Stdin()`, or use an `Option` for a
@@ -31,10 +38,16 @@ promises.
   `[]byte` without making a string first.
 - `os.File.SyncData`: `fdatasync`, which leaves metadata such as the time of the
   last change unwritten. On macOS it is `fsync`.
+- A dependency can call C if the main module's `alloy.mod` has an `allow-c` line
+  for it, which no other permission includes. `link NAME` in `alloy.mod` links an
+  installed C library, for the main module's own `extern func` too, and the new
+  package `ffi` passes text and addresses. See
+  [Calling C](docs/PACKAGES.md#calling-c).
 - Packages from other git repositories, each at a fixed version: `alloy.mod`
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
-  `alloy.mod` build as before. A dependency can't declare `extern func`.
+  `alloy.mod` build as before. Projects share the downloaded versions, also when
+  a repository is gone.
 - A dependency can use files, the network, other programs and so on only if an
   `allow` line in the program's `alloy.mod` says so. See
   [Permissions](docs/PACKAGES.md#permissions).
@@ -65,6 +78,9 @@ promises.
 
 ### Changed
 
+- An idle HTTP connection uses about 10 KiB again instead of 14, unless it has
+  had a compressed response: the server's compressor is no longer part of every
+  connection's stack.
 - Two `extern func` declarations of one name with different signatures are an
   error. Before, one of them was silently used for both. Give both the signature
   of the C function.

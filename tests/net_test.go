@@ -152,6 +152,19 @@ func TestManyIdleConnections(t *testing.T) {
 	}
 	addr = strings.TrimSpace(addr)
 
+	// Resident memory and page tables in KiB, 0 where there is no /proc.
+	memory := func() (kb int) {
+		b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", cmd.Process.Pid))
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(l, "VmRSS:") || strings.HasPrefix(l, "VmPTE:") {
+				var n int
+				fmt.Sscan(strings.SplitN(l, ":", 2)[1], &n)
+				kb += n
+			}
+		}
+		return kb
+	}
+	before := memory()
 	open := make([]net.Conn, conns)
 	for i := range open {
 		c, err := net.DialTimeout("tcp", addr, 10*time.Second)
@@ -179,11 +192,13 @@ func TestManyIdleConnections(t *testing.T) {
 	for i := 0; i < conns; i += 1 {
 		ask(i)
 	}
-	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", cmd.Process.Pid)); err == nil {
-		for _, l := range strings.Split(string(b), "\n") {
-			if strings.HasPrefix(l, "VmRSS") || strings.HasPrefix(l, "Threads") {
-				t.Log(l)
-			}
+	// The stack of a connection's task must fit in one page of 4 KiB, whatever
+	// the deepest call of the request: it stays resident while the task waits.
+	if after := memory(); after > 0 && os.Getpagesize() == 4096 && conns == 10000 {
+		each := float64(after-before) / float64(conns)
+		t.Logf("%.1f KiB for each idle connection", each)
+		if each > 12 {
+			t.Errorf("an idle connection holds %.1f KiB, want about 10", each)
 		}
 	}
 	in.Close()

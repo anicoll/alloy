@@ -29,6 +29,10 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 	for _, a := range p.Main.File.Allow {
 		in.Allow[a.Path] = a.Services
 	}
+	in.AllowC, in.Link = map[string]bool{}, map[string][]string{"": p.Main.File.Link}
+	for _, a := range p.Main.File.AllowC {
+		in.AllowC[a.Path] = true
+	}
 	type pkg struct {
 		dir    string // absolute
 		module *mod.Module
@@ -78,6 +82,7 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 					in.User[t.Path], pkgs[t.Path] = files, pkg{t.Dir, t.Module}
 					if in.Dependencies[t.Path] = t.Module != p.Main; t.Module != p.Main {
 						in.Modules[t.Path] = t.Module.Path
+						in.Link[t.Module.Path] = t.Module.File.Link
 					}
 					queue = append(queue, t.Path)
 				}

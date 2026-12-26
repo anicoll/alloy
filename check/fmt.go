@@ -117,24 +117,33 @@ func (f *fn) appendedTo(name string, a *arg, pos ast.Pos) *opd {
 // xs, which then needn't be owned.
 func (f *fn) fmtAppendInPlace(lhs ast.Expr, p *opd, rhs arg, pos ast.Pos) bool {
 	call, ok := rhs.e.(*ast.Call)
-	if !ok || call.Spread || len(call.Args) == 0 || p.t != f.c.U.List(f.c.tByte) && !(p.t.Kind == types.Ref && p.t.Elem == f.c.U.List(f.c.tByte)) {
+	if !ok || p.t != f.c.U.List(f.c.tByte) && !(p.t.Kind == types.Ref && p.t.Elem == f.c.U.List(f.c.tByte)) || !simplePlace(lhs) {
 		return false
 	}
-	sel, ok := call.Fun.(*ast.Selector)
-	if !ok || fmtFuncs[sel.Name].dest != intoList || exprString(call.Args[0]) != exprString(lhs) || !simplePlace(lhs) {
-		return false
-	}
-	if im := f.importOf(sel.X); im == nil || im.pkg.path != "fmt" || im.pkg.kind != pkgStd {
+	name, ok := f.fmtAppendTo(lhs, call)
+	if !ok {
 		return false
 	}
 	q := *p
 	q.name = exprString(lhs)
-	f.emitOK(pos, f.fmtInto(sel.Name, argsOf(call.Args[1:]), sel.X.Position(), &q))
+	f.emitOK(pos, f.fmtInto(name, argsOf(call.Args[1:]), call.Fun.(*ast.Selector).X.Position(), &q))
 	return true
 }
 
+// fmtAppendTo reports whether call is fmt.Append, Appendf or Appendln of lhs
+// itself, and which.
+func (f *fn) fmtAppendTo(lhs ast.Expr, call *ast.Call) (string, bool) {
+	sel, ok := call.Fun.(*ast.Selector)
+	if !ok || call.Spread || len(call.Args) == 0 || fmtFuncs[sel.Name].dest != intoList || exprString(call.Args[0]) != exprString(lhs) {
+		return "", false
+	}
+	im := f.importOf(sel.X)
+	return sel.Name, im != nil && im.pkg.path == "fmt" && im.pkg.kind == pkgStd
+}
+
 // early evaluates an argument of fmt.Append before the list is lent to the
-// sink, so that it may say len(b) or b[0].
+// sink, so that it may say len(b), b[0] or words[len(b) - 1]. A value that
+// isn't copied stays where it is, and only its indexes are evaluated now.
 func (f *fn) early(o *opd) *opd {
 	if o == nil || o.cv != nil {
 		return o
@@ -147,9 +156,24 @@ func (f *fn) early(o *opd) *opd {
 		o = f.typed(o, x.Type())
 	}
 	if o.place && !f.c.isCopy(o.t) {
+		f.earlyIndexes(o.x, o.pos)
 		return o
 	}
 	return f.hidden("an argument", o)
+}
+
+func (f *fn) earlyIndexes(x hir.Expr, pos ast.Pos) {
+	switch x := x.(type) {
+	case *hir.Field:
+		f.earlyIndexes(x.X, pos)
+	case *hir.Deref:
+		f.earlyIndexes(x.X, pos)
+	case *hir.Index:
+		f.earlyIndexes(x.X, pos)
+		if _, ok := x.I.(*hir.Const); !ok {
+			x.I = f.take(f.hidden("an argument", val(x.I, x.I.Type(), pos)), "")
+		}
+	}
 }
 
 // fmtInto is fmtCall; into is the list that Append writes to in place, and is
@@ -498,7 +522,8 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		f.sinkCall(sink, "str", pos, s, w, p, flags(extra))
 	}
 	if t.Kind == types.List || t.Kind == types.Array {
-		if t.Elem == c.tByte && strings.IndexByte("xXq", sp.verb) >= 0 && !c.hasStringer(t) {
+		// Go takes a list of any byte type this way, String method or not.
+		if t.Elem.Kind == types.Uint8 && strings.IndexByte("xXq", sp.verb) >= 0 && !c.hasStringer(t) {
 			extra := 0
 			switch sp.verb {
 			case 'X':
@@ -550,7 +575,7 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 			wrong("another type")
 			return
 		}
-		f.sinkCall(sink, "boolean", pos, o, w, flags(0))
+		f.sinkCall(sink, "boolean", pos, conv(c.tBool), w, flags(0))
 	case t.IsInt():
 		base, extra := 10, 0
 		switch sp.verb {
@@ -642,8 +667,6 @@ func (f *fn) verbPerElement(t *types.Type, sp *spec) bool {
 	}
 	verbs := ""
 	switch {
-	case c.hasStringer(t):
-		verbs = "vsq"
 	case t.Kind == types.String:
 		verbs = "vsq"
 	case t.Kind == types.Bool:
@@ -652,6 +675,16 @@ func (f *fn) verbPerElement(t *types.Type, sp *spec) bool {
 		verbs = "vdxXobcUq"
 	case t.IsFloat():
 		verbs = "vfeg"
+	}
+	if c.hasStringer(t) {
+		// The verbs for numbers and bools still print the value itself. Go's %x
+		// prints the text in hex, which isn't supported.
+		verbs = "vsq" + strings.Map(func(r rune) rune {
+			if strings.ContainsRune("vqxX", r) {
+				return -1
+			}
+			return r
+		}, verbs)
 	}
 	return strings.IndexByte(verbs, sp.verb) >= 0
 }

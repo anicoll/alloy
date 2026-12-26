@@ -132,7 +132,8 @@ header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
 `MaxConns` is off. There is no HTTP/2 and no way for a handler to take
 over the connection. An idle connection costs about 10 KiB of memory
 (about 9.6 KiB marginal, RSS plus page tables, on x86-64 Linux); 10,000 of
-them are in the tests.
+them are in the tests. With `Server.Compress`, one that has had a compressed
+response keeps more: 14 to 85 KiB were measured, the most after a large one.
 
 ### Panics in handlers
 

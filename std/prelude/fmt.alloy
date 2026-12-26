@@ -126,9 +126,11 @@ func (f mut __Fmt) str(s string, width int, prec int, flags int) {
 
 // hex is %x of bytes, the whole list as one string, and with the quote flag
 // their %q.
-func (f mut __Fmt) hex(v []byte, width int, prec int, flags int) {
+// T is byte or a type made of it.
+func [T any] (f mut __Fmt) hex(v []T, width int, prec int, flags int) {
+	p := ptr_cast[byte](list_ptr(v))
 	if flags & 32 != 0 {
-		f.str(str_window(list_ptr(v), len(v)), width, prec, flags)
+		f.str(str_window(p, len(v)), width, prec, flags)
 		return
 	}
 	n := len(v)
@@ -174,8 +176,9 @@ func (f mut __Fmt) hex(v []byte, width int, prec int, flags int) {
 		if i == 0 || space {
 			f.raw(prefix)
 		}
-		f.buf.append(digits[v[i] >> 4])
-		f.buf.append(digits[v[i] & 15])
+		c := ptr_load(ptr_add(p, i))
+		f.buf.append(digits[c >> 4])
+		f.buf.append(digits[c & 15])
 	}
 	if left {
 		f.__fill(' ', pad)

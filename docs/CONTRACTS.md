@@ -127,7 +127,7 @@ func (f mut __Fmt) uint(v uint, base int, width int, prec int, flags int)
 func (f mut __Fmt) float(v float64, verb byte, bits int, width int, prec int, flags int)
 func (f mut __Fmt) boolean(v bool, width int, flags int)
 func (f mut __Fmt) rune(r rune, width int, flags int)
-func (f mut __Fmt) hex(v []byte, width int, prec int, flags int)   // %x %X %q of bytes
+func [T any] (f mut __Fmt) hex(v []T, width int, prec int, flags int)   // %x %X %q of bytes
 func __fmt_on(b mut []byte) &mut __Fmt   // Append: the list is the sink
 func __fmt_stdout(f own __Fmt)      // Print, Println, Printf
 func __fmt_stderr(f own __Fmt)

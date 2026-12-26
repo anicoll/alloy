@@ -68,10 +68,8 @@ not a directory: `.../v2` is found where version 1 was, and told apart by its
 tags and its `module` line.
 
 A dependency is ordinary Alloy code: `rawptr` and the rest of the low-level layer
-stay limited to std, and it can't declare `extern func`, whether it calls it or
-not. That holds for a replaced module too. Only the main module and std call C,
-and two `extern` declarations of one name must have one signature. Its `package main` directories can't be imported, and its
-tests aren't built.
+stay limited to std, and it can't call C unless you [allow it](#calling-c). Its
+`package main` directories can't be imported, and its tests aren't built.
 
 ## Versions
 
@@ -141,6 +139,48 @@ to add. It never adds them itself.
   time in a log line.
 - The documentation of each std function says what it needs: `Uses: files`.
 
+### Calling C
+
+A module can wrap a C library, such as SQLite. That is a decision of its own, and
+none of the services above includes it:
+
+```
+allow-c github.com/bob/sqlite
+```
+
+**It gives up all the other promises for that module.** C can use files, the
+network and other programs whatever the module's `allow` line says, and nothing
+can tell you that it does. The compiler believes what an `extern func` says about
+a C function, so a mistake in the module, or in the C library, can read or
+overwrite any memory of your program, and crash it somewhere else. Add the line
+only if you trust the module and the library with everything.
+
+- A module needs it if one of its packages in the build declares an `extern func`,
+  called or not, or imports `ffi`, or if its `alloy.mod` has a `link` line. The
+  error and `alloyc get` list the functions and libraries.
+- It is for that module alone. One that comes with it needs a line too, and a
+  dependency's own `allow-c` lines count for nothing. A C function can only be
+  called in the module that declares it, exported or not. A module that calls the
+  Alloy functions of one that you allowed needs no line, so it can do through it
+  what they offer.
+- It allows nothing else: what the module's Alloy code uses of std still needs
+  its `allow` line.
+- Two `extern` declarations of one function, in any modules, must have one
+  signature.
+
+The library is one that is installed on the system. A module names it in its
+`alloy.mod`, and so can the main module for its own C calls:
+
+```
+link sqlite3
+```
+
+It is a name and nothing more, as in `-lsqlite3`: no flag or path can be given, as
+some would run code during the build. `LIBRARY_PATH` names directories to look in
+besides the system's, such as `/opt/homebrew/lib` on macOS. No C source of a
+module is compiled. The [`ffi`](std/ffi.md) package has what it takes to pass text and
+addresses.
+
 ### What permissions don't do
 
 They are checked when the program is compiled, and nothing holds the program back
@@ -174,19 +214,34 @@ SHA-256 of the contents, two spaces and the name. Only names and contents count.
 | `alloyc mod init PATH` | write an `alloy.mod` here |
 | `alloyc get PATH[@VERSION]` | require a module: its latest release, or a tag, branch or commit. PATH can also be that of a package in the module. Says what it uses and `alloy.mod` doesn't allow yet |
 | `alloyc mod download` | fetch everything the build needs |
-| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module. One that nothing imports and can't be fetched any more is dropped too, but where that could lower a version, tidy stops with an error and changes nothing. `allow` lines of modules that aren't in the build are dropped |
+| `alloyc mod tidy` | drop requirements that nothing imports, except those whose removal would lower the version of another module. One that nothing imports and can't be fetched any more is dropped too, but where that could lower a version, tidy stops with an error and changes nothing. `allow` and `allow-c` lines of modules that aren't in the build are dropped |
 | `alloyc mod verify` | check the downloaded modules against `alloy.sum` |
 
 `alloyc doc PATH` documents a package of the module or of one it requires, by its
 import path.
+
+## The shared cache
+
+Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the user's cache
+directory, read-only. All projects share it: a version is there once, however
+many of them use it. So a version
+that one project has fetched can be used by the others when its repository can't
+be reached or was deleted, with `alloyc get PATH@v1.2.3` as with
+`alloyc mod download`. Name the version in full: which one is the latest, and
+what a branch stands for, only the repository can tell. PATH should be that of
+the module: for a package in it the repository is asked first, as there may be a
+module of its own at that path.
+
+A machine whose cache doesn't have the version can't build without the
+repository. Keep a copy of the cache directory if you depend on one that may go
+away; `alloy.sum` says whether a copy is what you used before.
 
 `build`, `run`, `check`, `test`, `doc` and `lsp` never use the network. If a module isn't
 there yet they say which command fetches it.
 
 Downloads use the `git` command, so private repositories work with its usual
 credentials. Without a terminal, as on a build machine, `git` never asks on one,
-and still runs the `GIT_ASKPASS` or `core.askPass` program that you set. Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the
-user's cache directory, read-only. Nothing from a dependency is ever run while
+and still runs the `GIT_ASKPASS` or `core.askPass` program that you set. Nothing from a dependency is ever run while
 downloading or building: git hooks are off, submodules aren't fetched, and there
 are no build scripts.
 
