@@ -28,6 +28,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#if defined(__SANITIZE_THREAD__)
+#define RT_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define RT_TSAN 1
+#endif
+#endif
 #ifdef RT_TSAN  // declared here: the header is not always installed
 void *__tsan_get_current_fiber(void);
 void *__tsan_create_fiber(unsigned flags);
@@ -1806,35 +1813,6 @@ static void init_limits(void) {
   if (env && atoll(env) > 0) max_stacks = atoll(env);
 }
 
-#ifdef RT_TSAN
-// ThreadSanitizer puts a signal's handler off until the thread that got the
-// signal makes a call it intercepts or is blocked in one, and keeps the signal
-// with the fiber that was running. A task that computes and then ends would
-// take it along, and a thread asleep in a futex never makes such a call. So a
-// thread that runs no tasks and is always blocked in one gets all signals but
-// those a thread causes itself. The others inherit main's mask; only a thread
-// that a C library started before main can still take one.
-static void *signal_main(void *arg) {
-  pthread_sigmask(SIG_SETMASK, arg, NULL);
-  for (;;) pause();
-}
-
-static void signal_start(void) {
-  static sigset_t old;
-  static const int own[] = {SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGTRAP, SIGABRT, SIGSYS, SIGPIPE};
-  sigset_t most;
-  sigfillset(&most);
-  for (size_t i = 0; i < sizeof own / sizeof *own; i++) sigdelset(&most, own[i]);
-  pthread_sigmask(SIG_BLOCK, &most, &old);
-  pthread_t t;
-  pthread_attr_t attr;
-  pthread_attr_init(&attr);
-  pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-  if (pthread_create(&t, &attr, signal_main, &old) != 0) pthread_sigmask(SIG_SETMASK, &old, NULL);
-  pthread_attr_destroy(&attr);
-}
-#endif
-
 int main(int argc, char **argv) {
   rt_set_args(argc, argv);
   rt_worker **p;
@@ -1855,9 +1833,6 @@ int main(int argc, char **argv) {
   sigaction(SIGBUS, &sa, NULL);  // what a guard page gives there
 #endif
   init_limits();
-#ifdef RT_TSAN
-  signal_start();
-#endif
   const char *seed = getenv("ALLOY_SCHED_SEED");
   if (seed && *seed) {
     uint64_t x = strtoull(seed, NULL, 10) * 0x9e3779b97f4a7c15u;

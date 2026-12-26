@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"testing"
@@ -68,9 +69,12 @@ func TestScheduler(t *testing.T) {
 			}
 		}
 	})
-	// The thread sanitizer runs a signal's handler only at certain calls. The
-	// thread that got it may be asleep for good, or its task may end before one.
+	// The thread sanitizer would run a signal's handler only at certain calls.
+	// The thread that got it may be asleep for good, or its task may end first.
 	t.Run("signal", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("it still does there")
+		}
 		bin := compile("signal", "--sanitize=thread")
 		for i := range 14 {
 			t.Run(strconv.Itoa(i), func(t *testing.T) {

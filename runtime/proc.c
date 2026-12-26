@@ -227,7 +227,35 @@ int64_t rt_kill(int64_t pid, int64_t sig) { return kill((pid_t)pid, os_sig_nativ
 
 static _Atomic uint64_t pending;
 
-static void on_signal(int sig) { atomic_fetch_or(&pending, (uint64_t)1 << os_sig_std(sig)); }
+// ThreadSanitizer's sigaction puts a handler off until the thread that got the
+// signal makes a call it intercepts, and keeps the signal with the fiber that
+// was running. A thread asleep in a futex makes no such call, and a task that
+// ends takes the signal along. So glibc's own is called, by the name that isn't
+// intercepted, and the handler then has to do without instrumentation: it may
+// interrupt the sanitizer itself. (macOS has no such name. There only the task
+// that ends before its next call can lose a signal, as idle threads wait in a
+// call that is intercepted.)
+#if defined(__SANITIZE_THREAD__) && defined(__GLIBC__)
+#define RAW_HANDLER __attribute__((no_sanitize_thread))
+#elif defined(__has_feature) && defined(__GLIBC__)
+#if __has_feature(thread_sanitizer)
+#define RAW_HANDLER __attribute__((disable_sanitizer_instrumentation))
+#endif
+#endif
+#ifdef RAW_HANDLER
+extern int __sigaction(int sig, const struct sigaction *sa, struct sigaction *old);
+#define set_action __sigaction
+#else
+#define RAW_HANDLER
+#define set_action sigaction
+#endif
+
+RAW_HANDLER static void on_signal(int sig) {
+#if !defined(__linux__)  // where the numbers are the same: no call
+  sig = os_sig_std(sig);
+#endif
+  atomic_fetch_or(&pending, (uint64_t)1 << sig);
+}
 
 static void set_handlers(uint64_t mask, void (*h)(int)) {
   for (int sig = 1; sig < 64; sig++) {
@@ -237,15 +265,7 @@ static void set_handlers(uint64_t mask, void (*h)(int)) {
     sa.sa_handler = h;
     sa.sa_flags = SA_RESTART | SA_ONSTACK;  // rt_guard counts on it
     sigemptyset(&sa.sa_mask);
-#ifdef RT_TSAN
-    // All threads but one block it (see signal_main), so one that is ignored
-    // isn't dropped when it is sent, but when that thread gets to it. It must
-    // not meet the new handling then. Ignoring a signal drops what is pending.
-    struct sigaction old;
-    sigaction(native, NULL, &old);
-    if (h == SIG_DFL || old.sa_handler == SIG_IGN) signal(native, SIG_IGN);
-#endif
-    sigaction(native, &sa, NULL);
+    set_action(native, &sa, NULL);
   }
 }
 
