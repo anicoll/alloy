@@ -82,15 +82,15 @@ type ResponseWriter struct {
 	encoding int
 	// The compressor of a response that is sent in chunks, from the server's
 	// pool for as long as the response takes, and its output.
-	pool   Shared[Mutex[[]gzip.__Packer]]
-	packer Option[gzip.__Packer]
+	pool   Shared[Mutex[[]*gzip.__Packer]]
+	packer Option[*gzip.__Packer]
 	packed []byte
 	// For HEAD, set once GET would have started sending: whether that varies.
 	flushed Option[bool]
 	begun   rawptr[int] // set with sent, but where a panic can't lose it
 }
 
-func __new_writer(c own __Stream, pool own Shared[Mutex[[]gzip.__Packer]], begun rawptr[int]) ResponseWriter {
+func __new_writer(c own __Stream, pool own Shared[Mutex[[]*gzip.__Packer]], begun rawptr[int]) ResponseWriter {
 	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
 }
 
@@ -113,13 +113,13 @@ func (w mut ResponseWriter) __reset() {
 // __takePacker readies a compressor: one that another response has given back,
 // or a new one.
 func (w mut ResponseWriter) __takePacker() {
-	w.packer = w.pool.get().with(func(m mut []gzip.__Packer) Option[gzip.__Packer] {
+	w.packer = w.pool.get().with(func(m mut []*gzip.__Packer) Option[*gzip.__Packer] {
 		return m.pop()
 	})
 	if Some(p) := w.packer {
 		p.__reset(__compressLevel)
 	} else {
-		w.packer = Some(gzip.__newPacker(__compressLevel))
+		w.packer = Some(box(gzip.__newPacker(__compressLevel)))
 	}
 }
 
@@ -129,7 +129,7 @@ func (w mut ResponseWriter) __takePacker() {
 func (w mut ResponseWriter) __release() {
 	if w.packer.is_some() {
 		var held = replace(w.packer, None)
-		w.pool.get().with(func(m mut []gzip.__Packer) {
+		w.pool.get().with(func(m mut []*gzip.__Packer) {
 			if len(m) < rt_num_cpus() {
 				if Some(p) := held.take() {
 					m.append(p)
@@ -969,7 +969,7 @@ func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
 	return true
 }
 
-func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own Shared[Mutex[[]gzip.__Packer]]) {
+func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own Shared[Mutex[[]*gzip.__Packer]]) {
 	remote := c.RemoteAddr()
 	fd := int(c.Fd())
 	begun := [1]int{0}
@@ -1128,7 +1128,7 @@ func (s Server) __contained(req mut Request, w mut ResponseWriter) bool {
 	return false
 }
 
-func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]gzip.__Packer]]) {
+func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]*gzip.__Packer]]) {
 	__serve_conn(c, secure, s, idle, pool)
 	if s.MaxConns > 0 {
 		_ = <-slots
@@ -1180,7 +1180,7 @@ func [T any] (s Server) ServeTLSUntil(l tls.Listener, stop chan T) Result[void] 
 
 func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, wrap func(own C) __Stream) Result[void] {
 	idle := __new_idle()
-	spare := []gzip.__Packer{}
+	spare := []*gzip.__Packer{}
 	pool := shared(mutex(spare))
 	finished := make(chan bool, 1)
 	scopes := make(chan rawptr[byte], 1)

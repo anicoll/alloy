@@ -51,6 +51,9 @@ promises.
 
 ### Changed
 
+- An idle HTTP connection uses about 10 KiB again instead of 14, unless it has
+  had a compressed response: the server's compressor is no longer part of every
+  connection's stack.
 - Two `extern func` declarations of one name with different signatures are an
   error. Before, one of them was silently used for both. Give both the signature
   of the C function.
