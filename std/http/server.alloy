@@ -16,7 +16,7 @@ type Request struct {
 	Method     string
 	Path       string // as sent, without the query
 	Query      string // as sent, without "?"
-	Proto      string // "HTTP/1.1" or "HTTP/1.0"
+	Proto      string // "HTTP/2.0", "HTTP/1.1" or "HTTP/1.0"
 	Body       []byte
 	RemoteAddr string
 	head       __Head
@@ -78,6 +78,7 @@ type ResponseWriter struct {
 	head   bool // answering HEAD: no body
 	http10 bool
 	close  bool
+	mux    bool // c is a stream of an HTTP/2 connection
 	// For a HandleStream route: the limit on each write, and what the request
 	// body says about itself.
 	per   time.Duration
@@ -95,7 +96,7 @@ type ResponseWriter struct {
 }
 
 func __new_writer(c own __Stream, pool own Shared[Mutex[[]*gzip.__Packer]], begun rawptr[int]) ResponseWriter {
-	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
+	return ResponseWriter{c: c, status: 200, extra: []byte{}, body: []byte{}, out: []byte{}, typed: false, sent: false, broken: false, head: false, http10: false, close: false, mux: false, encoding: 0, pool: pool, packer: None, packed: []byte{}, flushed: None, begun: begun}
 }
 
 func (w mut ResponseWriter) __reset() {
@@ -130,7 +131,7 @@ func (w mut ResponseWriter) __arm() {
 func (w mut ResponseWriter) __claim() {
 	if Some(f) := w.flags {
 		__shut_gate(f)
-		if f.done.load() == 0 {
+		if f.done.load() == 0 && !w.mux {
 			w.close = true
 		}
 	}
@@ -369,10 +370,12 @@ func (w mut ResponseWriter) __start(length int, vary bool, packed bool) {
 			__put_int(w.out, length)
 			__put(w.out, "\r\n")
 		}
-	} else if length == -1 && !w.http10 {
+	} else if length == -1 && !w.http10 && !w.mux {
 		__put(w.out, "Transfer-Encoding: chunked\r\n")
 	}
-	if w.close {
+	if w.mux {
+		// The connection outlives the response, or ends with a GOAWAY.
+	} else if w.close {
 		__put(w.out, "Connection: close\r\n")
 	} else if w.http10 {
 		__put(w.out, "Connection: keep-alive\r\n")
@@ -427,7 +430,7 @@ func (w mut ResponseWriter) __send_raw(data []byte) Result[void] {
 		return Ok()
 	}
 	w.__arm()
-	if w.http10 {
+	if w.http10 || w.mux {
 		return w.__check(w.c.Write(data))
 	}
 	w.out.clear()
@@ -453,7 +456,8 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		if !w.sent {
 			w.__start(-2, w.__compressible(), false)
 			w.sent = true
-			w.__check(w.c.Write(w.out))?
+			atomic_store(w.begun, 1)
+			w.__check(w.c.Respond(w.out, []byte{}, false))?
 		}
 		w.body.clear()
 		return Ok()
@@ -471,7 +475,7 @@ func (w mut ResponseWriter) Flush() Result[void] {
 		w.__start(-1, vary, packed)
 		w.sent = true
 		atomic_store(w.begun, 1)
-		w.__check(w.c.Write(w.out))?
+		w.__check(w.c.Respond(w.out, []byte{}, false))?
 	}
 	body := replace(w.body, []byte{})
 	r := w.__send_chunk(body)
@@ -491,6 +495,10 @@ func (w mut ResponseWriter) __finish() Result[void] {
 				z.__finish()
 			}
 			w.__send_packed()?
+		}
+		if w.mux {
+			w.__arm()
+			return w.__check(w.c.Respond(w.out[:0], []byte{}, true))
 		}
 		if !w.http10 && !w.__bodiless() {
 			w.__arm()
@@ -514,13 +522,9 @@ func (w mut ResponseWriter) __finish() Result[void] {
 	}
 	w.__start(length, vary, packed)
 	if w.head || w.__bodiless() {
-		return w.__check(w.c.Write(w.out))
+		return w.__check(w.c.Respond(w.out, []byte{}, true))
 	}
-	if len(w.body) <= 4096 {
-		__put_bytes(w.out, w.body)
-		return w.__check(w.c.Write(w.out))
-	}
-	return w.__check(w.c.WriteBoth(w.out, w.body))
+	return w.__check(w.c.Respond(w.out, w.body, true))
 }
 
 // ---- routes ----
@@ -554,6 +558,38 @@ type Server struct {
 	// set it where a compressed response holds both a secret and text that an attacker chooses: its length can give the secret
 	// away. Request bodies are never decompressed.
 	Compress bool
+	// HTTP2 makes ServeTLS and ListenAndServeTLS offer HTTP/2 to clients, before
+	// HTTP/1.1. It is off unless set. Handlers don't change: Request.Proto is
+	// "HTTP/2.0" and :authority is the Host header. One connection carries many
+	// requests at once, each in a task of its own, and a request that the client
+	// resets is cancelled. ServeTLSUntil speaks it on the connections whose
+	// handshake agreed on "h2", so give the listener NextProtos "h2" before
+	// "http/1.1". There is no HTTP/2 without TLS.
+	//
+	// A connection has at most 100 streams open, and a header table of 4 KB.
+	// A header list over MaxHeaderBytes is answered with 431; a header block
+	// over four times that, as sent, ends the connection. A connection may hold
+	// 64 KB of each request body that a handler hasn't read and of each response
+	// that the client hasn't taken. Bodies for Handle routes are held whole, and
+	// past MaxBodyBytes together only the oldest that is still arriving goes on.
+	// Once the bodies held for requests that haven't finished reach four times
+	// MaxBodyBytes and 6.5 MB, those still arriving but the oldest are refused with
+	// REFUSED_STREAM, as is a new request with a body. No handler has run for
+	// them, so a client may safely send them again. One connection so holds at
+	// most about five times MaxBodyBytes and 6.5 MB of them, and the 64 KB above.
+	//
+	// Against floods each connection has an allowance of 10000, which comes back
+	// at 1000 a second and also with each response sent in full (20) and every
+	// 512 bytes of body either way (1). A reset costs 10, whether the client
+	// sends it or makes the server send it, as does a request that is refused; a
+	// header list over the limit 100 more; most frames that carry no work, such
+	// as PING, SETTINGS and window updates, 1. So a client may cancel about 1000
+	// requests at once, and 100 a second after that. One that spends it all is
+	// cut off with ENHANCE_YOUR_CALM.
+	//
+	// WriteTimeout also limits each write to the connection, and
+	// ReadHeaderTimeout each header block.
+	HTTP2 bool
 	// ContainPanics: a panic in a handler answers 500 and ends only that request.
 	// Otherwise it ends the program, as everywhere else. Nothing is unwound: what
 	// the request held is leaked, and a Mutex it was changing can't be used again.
@@ -575,6 +611,7 @@ func NewServer() Server {
 		IdleTimeout:       60 * time.Second,
 		ShutdownTimeout:   10 * time.Second,
 		Compress:          false,
+		HTTP2:             false,
 		ContainPanics:     false,
 	}
 }
@@ -833,6 +870,7 @@ func __run_answer(arg rawptr[byte]) {
 // shutdown can end their reads. Sharded to keep its locks cheap.
 type __Idle struct {
 	stopping Atomic
+	quit     chan bool // closed by the shutdown, for the HTTP/2 connections
 	shards   []Mutex[map[int]bool]
 }
 
@@ -841,7 +879,7 @@ func __new_idle() __Idle {
 	for i := 0; i < 32; i++ {
 		shards.append(mutex(make(map[int]bool)))
 	}
-	return __Idle{stopping: atomic(0), shards: shards}
+	return __Idle{stopping: atomic(0), quit: make(chan bool), shards: shards}
 }
 
 // enter lists fd as idle; false once the server is stopping.
@@ -865,7 +903,9 @@ func (t __Idle) leave(fd int) {
 // stop ends the idle reads. An fd listed here is open: its task has to take the
 // lock to unlist it before closing.
 func (t __Idle) stop() {
-	t.stopping.store(1)
+	if t.stopping.cas(0, 1) {
+		t.quit.close()
+	}
 	for i := 0; i < len(t.shards); i++ {
 		t.shards[i].with(func(m mut map[int]bool) {
 			for fd, _ := range m {
@@ -875,7 +915,6 @@ func (t __Idle) stop() {
 	}
 }
 
-extern func rt_net_shutdown(fd int32, how int32) int32
 extern func rt_net_interrupt(fd int32, on int32)
 
 type __Parsed struct {
@@ -1106,13 +1145,25 @@ func __greet(c mut __Stream, s Server, idle __Idle, remote string) bool {
 	return true
 }
 
-func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own Shared[Mutex[[]*gzip.__Packer]]) {
+// __H2 serves a connection that agreed on HTTP/2. Only the TLS path names it,
+// so that other programs don't carry it.
+type __H2 func(rawptr[__Stream], Server, __Idle, string, Shared[Mutex[[]*gzip.__Packer]])
+
+func __serve_conn(c own __Stream, secure bool, s Server, idle __Idle, pool own Shared[Mutex[[]*gzip.__Packer]], h2 Option[__H2]) {
 	remote := c.RemoteAddr()
 	fd := int(c.Fd())
 	begun := [1]int{0}
 	w := __new_writer(c, pool, ptr_cast[int](ptr_of(begun)))
 	if secure && !__greet(w.c, s, idle, remote) {
 		return
+	}
+	if s.HTTP2 {
+		if Some(serve) := h2 {
+			if w.c.Proto() == "h2" {
+				serve(ptr_of(w.c), s, idle, remote, w.pool)
+				return
+			}
+		}
 	}
 	in := __new_input()
 	served := 0
@@ -1239,7 +1290,8 @@ func (s Server) __prepare(parsed mut __Parsed, remote string, w mut ResponseWrit
 	parsed.req.RemoteAddr = remote.clone()
 	w.head = parsed.req.Method == "HEAD"
 	w.http10 = parsed.req.Proto == "HTTP/1.0"
-	w.close = parsed.close || idle.stopping.load() != 0
+	// An HTTP/2 connection is closed by a GOAWAY, which its writer sends.
+	w.close = !w.mux && (parsed.close || idle.stopping.load() != 0)
 	if s.Compress {
 		w.encoding = 1
 		if __takes_gzip(parsed.req.Header("Accept-Encoding")) {
@@ -1358,8 +1410,8 @@ func (s Server) __contained(route int, req mut Request, body rawptr[shared[Mutex
 	return false
 }
 
-func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]*gzip.__Packer]]) {
-	__serve_conn(c, secure, s, idle, pool)
+func __conn_task(c own __Stream, secure bool, s Server, idle __Idle, slots chan bool, pool own Shared[Mutex[[]*gzip.__Packer]], h2 Option[__H2]) {
+	__serve_conn(c, secure, s, idle, pool, h2)
 	if s.MaxConns > 0 {
 		_ = <-slots
 	}
@@ -1399,16 +1451,16 @@ func __watch[T any, L __Door](s Server, l L, idle __Idle, stop chan T, finished 
 // a task.
 // Uses: net, stdio
 func [T any] (s Server) ServeUntil(l net.Listener, stop chan T) Result[void] {
-	return s.__serve(l, stop, false, func(c own net.Conn) __Stream { return __Plain{c} })
+	return s.__serve(l, stop, false, None, func(c own net.Conn) __Stream { return __Plain{c} })
 }
 
 // ServeTLSUntil is ServeUntil for https.
 // Uses: net, stdio
 func [T any] (s Server) ServeTLSUntil(l tls.Listener, stop chan T) Result[void] {
-	return s.__serve(l, stop, true, func(c own tls.Conn) __Stream { return __Secure{c} })
+	return s.__serve(l, stop, true, Some(__h2_serve), func(c own tls.Conn) __Stream { return __Secure{c} })
 }
 
-func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, wrap func(own C) __Stream) Result[void] {
+func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, h2 Option[__H2], wrap func(own C) __Stream) Result[void] {
 	idle := __new_idle()
 	spare := []*gzip.__Packer{}
 	pool := shared(mutex(spare))
@@ -1428,7 +1480,7 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 				match l.Accept() {
 					Ok(c) => {
 						delay = 0
-						go __conn_task(wrap(c), secure, s, idle, slots, pool.clone())
+						go __conn_task(wrap(c), secure, s, idle, slots, pool.clone(), h2)
 					}
 					Err(e) => {
 						if s.MaxConns > 0 {
@@ -1479,7 +1531,11 @@ func (s Server) ListenAndServe(address string) Result[void] {
 // ones) and its key from PEM files.
 // Uses: files, net, stdio
 func (s Server) ServeTLS(l own net.Listener, certFile string, keyFile string) Result[void] {
-	cfg := tls.Config{NextProtos: []string{"http/1.1"}}
+	cfg := tls.Config{}
+	if s.HTTP2 {
+		cfg.NextProtos.append("h2")
+	}
+	cfg.NextProtos.append("http/1.1")
 	cfg.Certificates.append(tls.LoadX509KeyPair(certFile, keyFile)?)
 	stop := make(chan bool)
 	return s.ServeTLSUntil(tls.NewListener(l, cfg)?, stop)

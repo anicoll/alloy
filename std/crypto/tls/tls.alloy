@@ -30,6 +30,7 @@ extern func rt_tls_free(t rawptr[byte])
 extern func rt_tls_handshake(t rawptr[byte], deadline int) int
 extern func rt_tls_read(t rawptr[byte], p rawptr[byte], n int, deadline int) int
 extern func rt_tls_write(t rawptr[byte], a rawptr[byte], an int, b rawptr[byte], bn int, deadline int) int
+extern func rt_tls_push(t rawptr[byte], p rawptr[byte], n int, deadline int) int
 extern func rt_tls_close_write(t rawptr[byte], deadline int) int
 extern func rt_tls_spoil(t rawptr[byte])
 extern func rt_tls_alive(t rawptr[byte]) bool
@@ -377,6 +378,31 @@ func (c Conn) WriteString(s string) Result[int] {
 // WriteBoth sends a then b, together where it can.
 func (c Conn) WriteBoth(a []byte, b []byte) Result[int] {
 	return c.__write(list_ptr(a), len(a), list_ptr(b), len(b))
+}
+
+// __read_by and __push are for std/http's HTTP/2 client, whose tasks share the
+// connection: the deadline, 0 for none, is each call's own. __push takes what it
+// says it takes, to send then or with a later call, and can be given up.
+func (c Conn) __read_by(buf mut []byte, at int) Result[int] {
+	if ptr_is_null(c.h) {
+		return Err(c.__error("read", 0))
+	}
+	n := rt_tls_read(c.h, list_ptr(buf), len(buf), at)
+	if n < 0 {
+		return Err(c.__error("read", n))
+	}
+	return Ok(n)
+}
+
+func (c Conn) __push(data []byte, at int) Result[int] {
+	if ptr_is_null(c.h) {
+		return Err(c.__error("write", 0))
+	}
+	n := rt_tls_push(c.h, list_ptr(data), len(data), at)
+	if n < 0 {
+		return Err(c.__error("write", n))
+	}
+	return Ok(n)
 }
 
 // SetTimeout gives reads and writes d from now to finish. 0 removes the limit.

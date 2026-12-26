@@ -125,15 +125,63 @@ before. Name lookups run `getaddrinfo` on a helper thread.
   printed is seen.
 
 `http.Server` answers one request at a time on each connection, with keep-alive
-and chunked bodies. It refuses with 400 a request that has both
+and chunked bodies; for HTTP/2 see below. It refuses with 400 a request that has both
 `Content-Length` and `Transfer-Encoding`, unequal lengths, a space before a
 header's colon, folded lines or bare line feeds. Limits and their defaults:
 header 64 KiB and 10 s, body 10 MiB and 30 s, write 30 s, idle 60 s;
-`MaxConns` is off. There is no HTTP/2 and no way for a handler to take
-over the connection. An idle connection costs about 10 KiB of memory
+`MaxConns` is off. There is no way for a handler to take over the connection.
+An idle connection costs about 10 KiB of memory
 (about 9.6 KiB marginal, RSS plus page tables, on x86-64 Linux); 10,000 of
 them are in the tests. With `Server.Compress`, one that has had a compressed
 response keeps more: 14 to 85 KiB were measured, the most after a large one.
+
+### HTTP/2
+
+With `Server.HTTP2`, `ServeTLS` offers HTTP/2 (RFC 9113) in the handshake. A
+connection then has a task that reads frames, a task that writes them, and two
+for each request: the handler's is in a scope of its own, so that a reset of
+the stream cancels it alone. All end when the connection does. `ContainPanics`
+ends only the stream, and a shutdown sends GOAWAY, finishes the streams that
+are open and cancels them after `ShutdownTimeout`.
+
+Flow control works per stream and per connection. A handler that doesn't read
+its body, or a client that doesn't read a response, holds up that stream only:
+the server buffers 64 KiB each way and the handler's next `Read` or `Write`
+waits. The limits against hostile clients are in the comment of
+`Server.HTTP2`. An idle HTTP/2 connection took about 50 KiB of memory, where
+an idle https one with HTTP/1.1 takes about 40 KiB. There is no server push,
+priorities are ignored, and there is no HTTP/2 without TLS. A program that
+serves https carries the code whether it sets the field or not, about 130 KiB
+of it; one that serves only plain HTTP, or is a client, doesn't.
+
+On loopback, with Go's client as the load, a 13-byte response took 13 to 23 us
+of server CPU against 30 to 34 us for Go's server, and 1 MB downloads ran at
+1.2 to 1.5 GB/s on both, where the load generator was the limit.
+
+With `Client.HTTP2`, requests to one https host share a connection. It has no
+task of its own: tasks are structured, and a `Client` has no scope that could
+hold one. The requests that wait on the connection do its work. One at a time
+reads, for all, until what it waits for has come, then another takes over, and
+whoever has something to send writes what all have queued. So nothing runs
+while no request does: nothing keeps the program alive or can deadlock, and
+what the server sent meanwhile (a PING, a GOAWAY, its close) is found when the
+next request starts, before it is sent. A connection is closed when the last
+handle goes, the pool's (`CloseIdle`, or the `Client` itself) or a request's.
+
+A request's time limit, its cancellation and the drop of a `StreamResponse`
+reset its stream only. A response that nobody reads holds up its own stream,
+with up to 256 KB buffered. A connection carries as many requests as the server
+allows, at most 100; more make another connection, so none waits for a stream
+that its own task would have to free. A connection that said nothing while a
+request on it timed out has to answer a PING before it is used again. A program
+that uses `http.Client` carries the code, about 110 KB of it, whether it sets
+the field or not.
+
+On loopback, against Go's server and then Alloy's, 64 tasks with a 13-byte
+response made about 30 k and 75 k requests a second over one HTTP/2
+connection, against 75 k and 110 k over 64 HTTP/1.1 ones; Go's HTTP/2 client
+made 25 k and 45 k. 1 MB downloads are slower than over HTTP/1.1: about 450
+and 500 a second against 1000 and 2500, and 500 for Go's client.
 
 ### Panics in handlers
 

@@ -1,12 +1,12 @@
 ---
 title: "Package http"
-description: "Package http: an HTTP/1.1 server and client on std net, and with crypto/tls"
+description: "Package http: a server and client for HTTP/1.1 on std net, and with"
 ---
 
 # Package http
 
-Package http: an HTTP/1.1 server and client on std net, and with crypto/tls
-for https.
+Package http: a server and client for HTTP/1.1 on std net, and with
+crypto/tls for https, where servers and clients can also speak HTTP/2.
 
 ## Functions
 
@@ -104,6 +104,7 @@ type Client struct {
 	MaxBodyBytes int
 	MaxIdlePerHost int
 	TLS tls.Config
+	HTTP2 bool
 	// unexported fields
 }
 ```
@@ -323,6 +324,7 @@ type Server struct {
 	IdleTimeout time.Duration
 	ShutdownTimeout time.Duration
 	Compress bool
+	HTTP2 bool
 	ContainPanics bool
 	// unexported fields
 }

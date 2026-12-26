@@ -1,0 +1,1264 @@
+package http
+
+import (
+	"crypto/tls"
+	"io"
+	"net"
+	"strings"
+	"time"
+)
+
+// HTTP/2 for a client.
+//
+// A connection has no task of its own: tasks are structured, and a Client has no
+// scope that could hold one. The requests that wait on it do its work. One of
+// them at a time reads, for all, until what it waits for has come, then another
+// takes over; whoever has something to send writes what all have queued. A
+// follower waits on its stream's channel, so whatever it waits for must either
+// come in a frame or be done by a writer, which tells it. With no request there
+// is nobody to read, and nothing to do. The handles that keep a connection open
+// are the pool's and its requests'.
+//
+// A request's time limit and its cancellation reach only its own waits, which
+// leave the connection as it was: a read loses nothing, and a write takes only
+// what it keeps (__push).
+
+const __clientWindow = 262144 // what a response may send unread
+const __clientStep = 131072   // a WINDOW_UPDATE costs a write
+const __clientHeaders = 65536 // of a response's header list
+const __refusals = 16         // times a refused request is sent again
+
+// What a request waits for.
+const (
+	__wSettings = 0 // the server's first frame
+	__wHead     = 1
+	__wProceed  = 2 // "100 Continue", or the response
+	__wData     = 3 // of the body, or its end
+	__wRoom     = 4 // to queue more of the request's body
+	__wSent     = 5 // for that body to be on its way
+)
+
+// __H2Conn is a connection that requests share.
+type __H2Conn struct {
+	conn tls.Conn
+	st   Mutex[__H2State]
+}
+
+type __H2State struct {
+	mux       __Mux
+	in        __Input // the reader's
+	out       []byte  // the writer's: what it has gathered
+	sent      int     // of out
+	undrained bool    // the TLS connection may hold some of it
+	reading   bool
+	writing   bool
+	mute      bool   // a write failed: what the server sent can still be read
+	kicked    bool   // the reader is to look up from its read
+	greeted   bool   // the server's SETTINGS have come
+	closing   bool   // no new streams
+	suspect   bool   // a request timed out and nothing was heard: ask first
+	limit     int    // of streams at once
+	heard     int    // when the server was last heard from
+	why       string // the connection is no use
+}
+
+// Nobody is left to wait for a server that takes nothing: what can't go at once
+// is given up.
+func (c mut __H2Conn) drop() {
+	c.conn.SetWriteTimeout(time.Nanosecond)
+	if c.conn.CloseWrite().is_err() {
+		c.conn.Abort()
+	}
+}
+
+// __Host is what a Client knows about an https host it asks for HTTP/2.
+type __Host struct {
+	conns []shared[__H2Conn]
+	plain bool // it chose HTTP/1.1
+	dial  Option[__Dial]
+}
+
+// __Dial is a connection being made, which the others wait for: they can't know
+// yet whether they will share it.
+type __Dial struct {
+	over chan bool // closed at its end
+	why  shared[Mutex[string]]
+}
+
+// __H2Request is one request's stream. Dropping it resets the stream, if it
+// isn't over.
+type __H2Request struct {
+	h    shared[__H2Conn]
+	pool shared[Mutex[__Pool]]
+	key  string
+	most int // idle connections per host
+	id   int // 0 once closed
+	got  int // of the response's body
+}
+
+func (r mut __H2Request) drop() {
+	r.__close()
+}
+
+func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
+	m := __new_mux(make(chan bool, 1), make(chan bool, 1), 0)
+	__put(m.ctl, "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n")
+	__put_frame(m.ctl, 18, __fSettings, 0, 0)
+	m.ctl.append(0)
+	m.ctl.append(2) // ENABLE_PUSH
+	__put32(m.ctl, 0)
+	m.ctl.append(0)
+	m.ctl.append(4) // INITIAL_WINDOW_SIZE
+	__put32(m.ctl, __clientWindow)
+	m.ctl.append(0)
+	m.ctl.append(6) // MAX_HEADER_LIST_SIZE
+	__put32(m.ctl, __clientHeaders)
+	m.step = __clientStep
+	m.lax = true // too many may be cancelled at once to remember
+	m.__note(__fWindow, 0, __connWindow - 65535)
+	st := __H2State{mux: m, in: __Input{buf: make([]byte, 65536), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
+	return shared(__H2Conn{conn: conn, st: mutex(st)})
+}
+
+// ---- writing ----
+
+// __flush sends what is queued, unless another task is at it. It gives up at the
+// time at, or when its task is cancelled, and what is left waits for the next.
+func (h shared[__H2Conn]) __flush(at int) {
+	mine := h.get().st.with(func(s mut __H2State) bool {
+		if s.writing || s.mute || s.mux.dead {
+			return false
+		}
+		s.writing = true
+		return true
+	})
+	if !mine {
+		return
+	}
+	for {
+		out := []byte{}
+		sent := 0
+		more := h.get().st.with(func(s mut __H2State) bool {
+			if s.sent == len(s.out) {
+				s.out.clear()
+				s.sent = 0
+				s.mux.__gather(s.out)
+			}
+			if s.mux.dead || (s.sent == len(s.out) && !s.undrained) {
+				s.writing = false
+				s.__pass(0)
+				return false
+			}
+			sent = s.sent
+			swap(s.out, out)
+			return true
+		})
+		if !more {
+			return
+		}
+		pushed := h.get().conn.__push(out[sent:], at)
+		on := h.get().st.with(func(s mut __H2State) bool {
+			swap(s.out, out)
+			match pushed {
+				Ok(n) => {
+					s.sent += n
+					s.undrained = n > 0
+					if !cancelled() && (at == 0 || __now() < at) {
+						return true
+					}
+				}
+				Err(e) => {
+					if !net.IsTimeout(e) && !net.IsCancelled(e) {
+						// The server may have answered before it left.
+						s.mute = true
+						s.closing = true
+					}
+				}
+			}
+			s.writing = false
+			s.__pass(0)
+			// The reader may be the only one left, and must come out to send.
+			if s.reading && !s.kicked && !s.mute && (s.sent < len(s.out) || s.undrained || len(s.mux.ctl) > 0) {
+				s.kicked = true
+				rt_net_interrupt(h.get().conn.Fd(), 1)
+			}
+			return false
+		})
+		if !on {
+			return
+		}
+	}
+}
+
+// __die ends the connection. What has all arrived stays good.
+func (s mut __H2State) __die(h shared[__H2Conn], why string) {
+	s.closing = true
+	if s.mux.dead {
+		return
+	}
+	s.mux.dead = true
+	s.why = why.clone()
+	for i := 0; i < len(s.mux.streams); i++ {
+		if s.mux.streams[i].ended {
+			s.mux.__stop_sending(i)
+		} else if !s.mux.streams[i].reset {
+			s.mux.streams[i].why = why.clone()
+			s.mux.__kill(i)
+		}
+	}
+	_ = rt_net_shutdown(h.get().conn.Fd(), 2)
+}
+
+// __stop_sending drops what is left of a request's body.
+func (m mut __Mux) __stop_sending(i int) {
+	m.streams[i].done = true
+	m.streams[i].send.clear()
+	m.streams[i].sent = 0
+	__nudge(m.streams[i].wr)
+}
+
+// __pass wakes a request that waits, if none reads, to do so.
+func (s mut __H2State) __pass(skip int) {
+	if s.reading {
+		return
+	}
+	for i := 0; i < len(s.mux.streams); i++ {
+		if s.mux.streams[i].waiting && s.mux.streams[i].id != skip {
+			__nudge(s.mux.streams[i].rd)
+			return
+		}
+	}
+}
+
+// ---- reading ----
+
+// __whole: a frame is all there, or as much of one as shows it to be too long.
+func __whole(in __Input) bool {
+	have := in.end - in.pos
+	if have < 9 {
+		return false
+	}
+	length := int(in.buf[in.pos]) << 16 | int(in.buf[in.pos + 1]) << 8 | int(in.buf[in.pos + 2])
+	return length > __maxFrame || have >= 9 + length
+}
+
+// __read takes what the server sends, waiting until the time at for some of it.
+// The caller has set reading, which this clears. True if anything came.
+func (h shared[__H2Conn]) __read(at int) bool {
+	in := __Input{buf: []byte{}, pos: 0, end: 0}
+	h.get().st.with(func(s mut __H2State) {
+		swap(s.in, in)
+	})
+	why := ""
+	came := false
+	quiet := false
+	if !__whole(in) {
+		in.__room()
+		match h.get().conn.__read_by(in.buf[in.end:], at) {
+			Ok(n) => {
+				in.end += n
+				came = n > 0
+				if n == 0 {
+					why = "http: the server closed the connection"
+				}
+			}
+			Err(e) => {
+				if net.IsTimeout(e) || net.IsCancelled(e) {
+					quiet = true
+				} else {
+					why = "http: " + e.message()
+				}
+			}
+		}
+	}
+	code := h.get().st.with(func(s mut __H2State) int {
+		if quiet && s.kicked {
+			s.kicked = false
+			rt_net_interrupt(h.get().conn.Fd(), 0)
+		}
+		if came {
+			s.heard = __now()
+			s.suspect = false
+		}
+		code := 0
+		for code == 0 && !s.mux.dead && __whole(in) && len(s.mux.ctl) < __queuedMost {
+			p := in.pos
+			length := int(in.buf[p]) << 16 | int(in.buf[p + 1]) << 8 | int(in.buf[p + 2])
+			if length > __maxFrame {
+				code = __eSize
+				break
+			}
+			code = s.__frame(int(in.buf[p + 3]), int(in.buf[p + 4]), __get32(in.buf, p + 5) & 0x7fffffff, in.buf[p + 9:p + 9 + length])
+			in.pos += 9 + length
+		}
+		if code != 0 {
+			s.closing = true
+			__put_frame(s.mux.ctl, 8, __fGoAway, 0, 0)
+			__put32(s.mux.ctl, 0) // the server has opened no streams
+			__put32(s.mux.ctl, code)
+		}
+		return code
+	})
+	if code != 0 {
+		h.__flush(rt_net_deadline(100000000))
+		why = "http: the server broke the HTTP/2 protocol"
+		if code == __eCalm {
+			why = "http: the server sent too much that does nothing"
+		}
+	}
+	h.get().st.with(func(s mut __H2State) {
+		swap(s.in, in)
+		s.reading = false
+		if len(why) > 0 {
+			s.__die(h, why)
+		}
+	})
+	return came
+}
+
+// __frame takes one frame; an error code ends the connection.
+func (s mut __H2State) __frame(kind int, flags int, id int, data []byte) int {
+	if !s.greeted && (kind != __fSettings || flags & __ack != 0) {
+		return __eProtocol
+	}
+	if s.mux.on != 0 && (kind != __fContinuation || id != s.mux.on) {
+		return __eProtocol
+	}
+	switch kind {
+	case __fHeaders, __fContinuation:
+		code := s.mux.__assemble(kind, flags, id, data, __clientHeaders)
+		if code != 0 || s.mux.on != 0 {
+			return code
+		}
+		return s.__response(id)
+	case __fReset:
+		return s.__reset(id, data)
+	case __fGoAway:
+		return s.__goaway(id, data)
+	case __fData:
+		i := s.mux.__find(id)
+		early := i >= 0 && !s.mux.streams[i].reset && s.mux.streams[i].status == 0
+		code := s.mux.__data(id, flags, data)
+		i = s.mux.__find(id)
+		if i >= 0 && early {
+			s.mux.streams[i].why = "http: a response body without a header"
+			s.mux.__abandon(id, __eProtocol)
+		} else if i >= 0 && s.mux.streams[i].reset && len(s.mux.streams[i].why) == 0 {
+			s.mux.streams[i].why = "http: the response body doesn't match its Content-Length or overran its window"
+		}
+		return code
+	case __fSettings:
+		if id == 0 && flags & __ack == 0 && len(data) % 6 == 0 {
+			for at := 0; at < len(data); at += 6 {
+				key := int(data[at]) << 8 | int(data[at + 1])
+				value := __get32(data, at + 2)
+				if key == 2 && value != 0 {
+					return __eProtocol
+				}
+				if key == 3 {
+					s.limit = min(value, __maxStreams)
+				}
+			}
+			s.greeted = true
+		}
+	}
+	return s.mux.__control(kind, flags, id, data)
+}
+
+func (s mut __H2State) __reset(id int, data []byte) int {
+	if id == 0 || id > s.mux.last || id & 1 == 0 {
+		return __eProtocol
+	}
+	if len(data) != 4 {
+		return __eSize
+	}
+	if !s.mux.__cost(1) {
+		return __eCalm
+	}
+	i := s.mux.__find(id)
+	if i < 0 || s.mux.streams[i].reset {
+		return __eNone
+	}
+	if s.mux.streams[i].ended {
+		// The response is whole: the server wants no more of the request.
+		s.mux.__stop_sending(i)
+		return __eNone
+	}
+	code := __get32(data, 0)
+	s.mux.streams[i].refused = code == __eRefused && s.mux.streams[i].status == 0
+	s.mux.streams[i].why = errorf("http: the server reset the stream (error %d)", code).message().clone()
+	s.mux.__kill(i)
+	return __eNone
+}
+
+func (s mut __H2State) __goaway(id int, data []byte) int {
+	if id != 0 {
+		return __eProtocol
+	}
+	if len(data) < 8 {
+		return __eSize
+	}
+	if !s.mux.__cost(1) {
+		return __eCalm
+	}
+	last := __get32(data, 0) & 0x7fffffff
+	s.closing = true
+	for i := 0; i < len(s.mux.streams); i++ {
+		if s.mux.streams[i].id > last && !s.mux.streams[i].reset && !s.mux.streams[i].ended {
+			s.mux.streams[i].refused = s.mux.streams[i].status == 0
+			s.mux.streams[i].why = errorf("http: the server closed the connection before the request (GOAWAY %d)", __get32(data, 4)).message().clone()
+			s.mux.__kill(i)
+		}
+	}
+	return __eNone
+}
+
+// __response takes a whole header block: a response's head or its trailers.
+func (s mut __H2State) __response(id int) int {
+	fields := __Fields{text: []byte{}, marks: []int{}, size: 0, limit: __clientHeaders, over: false}
+	fields.over = len(s.mux.block) > __clientHeaders
+	ok := s.mux.hpack.__decode(s.mux.block, fields)
+	if list_cap(s.mux.block) > __maxFrame {
+		s.mux.block = []byte{}
+	}
+	if !ok {
+		return __ePack
+	}
+	if fields.over && !s.mux.__cost(100) {
+		return __eCalm
+	}
+	if id > s.mux.last || id & 1 == 0 {
+		return __eProtocol
+	}
+	i := s.mux.__find(id)
+	if i < 0 || s.mux.streams[i].reset {
+		if !s.mux.__cost(1) {
+			return __eCalm
+		}
+		return __eNone
+	}
+	if s.mux.streams[i].ended {
+		return s.mux.__blame(id, __eClosed)
+	}
+	ends := s.mux.ends
+	trailers := s.mux.streams[i].status != 0
+	status := 0
+	head := []byte{}
+	length := -1
+	bad := trailers && !ends
+	cookie := false
+	for at := 0; at < len(fields.marks) && !bad && !fields.over; at += 4 {
+		name := __copy(fields.text, fields.marks[at], fields.marks[at + 1])
+		value := __copy(fields.text, fields.marks[at + 2], fields.marks[at + 3])
+		if len(name) > 0 && name[0] == ':' {
+			// One, before the rest, and not in trailers.
+			if trailers || name != ":status" || status != 0 || cookie || len(value) != 3 {
+				bad = true
+				break
+			}
+			status = __number(value)
+			bad = status < 100 || status == 101
+			continue
+		}
+		cookie = true // a field has come
+		if len(name) == 0 || !__value_ok(value) || !__h2_field_ok(name, value) || (!trailers && status == 0) {
+			bad = true
+			break
+		}
+		if name == "content-length" && !trailers {
+			v := __number(value)
+			bad = v < 0 || (length >= 0 && v != length)
+			length = v
+		}
+		__put_line(head, name, value)
+	}
+	if !trailers && status == 0 {
+		bad = true
+	}
+	interim := !trailers && status < 200
+	if fields.over {
+		s.mux.streams[i].why = "http: response header too large"
+		s.mux.__abandon(id, __eCancel)
+		return __eNone
+	}
+	if !bad && interim {
+		bad = ends
+		if !bad {
+			if status == 100 {
+				s.mux.streams[i].proceed = true
+				__nudge(s.mux.streams[i].rd)
+			}
+			if !s.mux.__cost(1) {
+				return __eCalm
+			}
+			return __eNone
+		}
+	}
+	if !bad && !trailers {
+		s.mux.streams[i].status = status
+		s.mux.streams[i].head = string(head)
+		// -2 was a HEAD request: no body, whatever the length says.
+		if s.mux.streams[i].length == -2 || status == 204 || status == 304 {
+			s.mux.streams[i].length = 0
+		} else {
+			s.mux.streams[i].length = length
+		}
+	}
+	if !bad && ends {
+		want := s.mux.streams[i].length
+		bad = want >= 0 && s.mux.streams[i].got != want
+		s.mux.streams[i].ended = !bad
+	}
+	if bad {
+		s.mux.streams[i].why = "http: malformed response header, or a body that doesn't match its Content-Length"
+		return s.mux.__blame(id, __eProtocol)
+	}
+	__nudge(s.mux.streams[i].rd)
+	return __eNone
+}
+
+// ---- waiting ----
+
+// __answered: the server wants no more of the request's body. It has said no, or
+// all it had to say.
+func (s __H2State) __answered(i int) bool {
+	return s.mux.streams[i].done || s.mux.streams[i].ended || s.mux.streams[i].status >= 300
+}
+
+func (s __H2State) __ready(i int, want int) bool {
+	switch want {
+	case __wSettings:
+		return s.greeted
+	case __wHead:
+		return s.mux.streams[i].status != 0
+	case __wProceed:
+		return s.mux.streams[i].proceed || s.mux.streams[i].status != 0
+	case __wData:
+		return s.mux.streams[i].pos < len(s.mux.streams[i].recv) || s.mux.streams[i].ended
+	}
+	if s.__answered(i) {
+		return true
+	}
+	return want == __wRoom && len(s.mux.streams[i].send) - s.mux.streams[i].sent < __sendMost
+}
+
+type __H2Step struct {
+	over bool
+	why  string
+	lead bool
+	wait Option[chan bool]
+}
+
+// __until runs the connection until the stream has what is wanted. With collect
+// it also wakes for response data. begun is when the request, or this step of
+// it, began.
+func (r __H2Request) __until(want int, collect bool, at int, begun int) Result[void] {
+	id := r.id
+	for {
+		r.h.__flush(at)
+		step := r.h.get().st.with(func(s mut __H2State) __H2Step {
+			i := s.mux.__find(id)
+			if i < 0 {
+				return __H2Step{over: true, why: "http: the stream is closed", lead: false, wait: None}
+			}
+			if s.mux.streams[i].reset && !(want == __wHead && s.mux.streams[i].status != 0) && !(want == __wSettings && s.greeted) {
+				return __H2Step{over: true, why: s.mux.streams[i].why.clone(), lead: false, wait: None}
+			}
+			if s.__ready(i, want) || (collect && s.mux.streams[i].pos < len(s.mux.streams[i].recv)) {
+				return __H2Step{over: true, why: "", lead: false, wait: None}
+			}
+			if s.mux.dead {
+				return __H2Step{over: true, why: s.why.clone(), lead: false, wait: None}
+			}
+			if cancelled() {
+				return __H2Step{over: true, why: "http: operation cancelled", lead: false, wait: None}
+			}
+			if at != 0 && __now() >= at {
+				// A connection that says nothing at all may be dead.
+				if want != __wProceed && s.heard < begun {
+					s.suspect = true
+				}
+				return __H2Step{over: true, why: "http: i/o timeout", lead: false, wait: None}
+			}
+			// What a writer will take is waited for, not read.
+			taken := s.writing && want >= __wRoom && s.mux.streams[i].sent < len(s.mux.streams[i].send) && s.mux.streams[i].window > 0 && s.mux.window > 0
+			if !s.reading && !taken && len(s.mux.ctl) < __queuedMost {
+				s.reading = true
+				return __H2Step{over: false, why: "", lead: true, wait: None}
+			}
+			s.mux.streams[i].waiting = true
+			return __H2Step{over: false, why: "", lead: false, wait: Some(s.mux.streams[i].rd.clone())}
+		})
+		if step.over {
+			r.h.get().st.with(func(s mut __H2State) {
+				s.__pass(id)
+			})
+			if len(step.why) > 0 {
+				return Err(errorf("%s", step.why))
+			}
+			return Ok()
+		}
+		if step.lead {
+			_ = r.h.__read(at)
+			rt_yield()
+		}
+		if Some(ch) := step.wait {
+			_ = __await(ch, at)
+			r.h.get().st.with(func(s mut __H2State) {
+				i := s.mux.__find(id)
+				if i >= 0 {
+					s.mux.streams[i].waiting = false
+				}
+			})
+		}
+	}
+}
+
+// __Took is one look at a stream.
+type __Took struct {
+	n    int
+	over bool
+	want int
+	why  string
+}
+
+// __drain moves what has arrived of the response's body into out. over says
+// that it is all there.
+func (r __H2Request) __drain(out mut []byte, limit int) Result[bool] {
+	t := r.h.get().st.with(func(s mut __H2State) __Took {
+		i := s.mux.__find(r.id)
+		if s.mux.streams[i].reset {
+			return __Took{n: 0, over: true, want: 0, why: s.mux.streams[i].why.clone()}
+		}
+		pos := s.mux.streams[i].pos
+		n := len(s.mux.streams[i].recv) - pos
+		if s.mux.streams[i].length > limit || n > limit - len(out) {
+			return __Took{n: 0, over: true, want: 0, why: "http: response body too large"}
+		}
+		if n > 0 {
+			__put_bytes(out, s.mux.streams[i].recv[pos:])
+			s.mux.streams[i].recv.clear()
+			s.mux.streams[i].pos = 0
+			s.mux.streams[i].used += n
+			s.mux.__give(i)
+		}
+		return __Took{n: n, over: s.mux.streams[i].ended, want: 0, why: ""}
+	})
+	if len(t.why) > 0 {
+		return Err(errorf("%s", t.why))
+	}
+	return Ok(t.over)
+}
+
+// __send queues data of the request's body as the windows allow, and with end
+// waits until all of it is on its way. With collect, response data that comes
+// meanwhile goes into out, so that a server that answers as it reads is not held
+// up. False once the server wants no more.
+func (r __H2Request) __send(data []byte, end bool, at int, begun int, collect bool, out mut []byte, limit int) Result[bool] {
+	off := 0
+	for {
+		// A server that always has room must not get past the time limit.
+		__in_time(at)?
+		if collect {
+			_ = r.__drain(out, limit)?
+		}
+		t := r.h.get().st.with(func(s mut __H2State) __Took {
+			i := s.mux.__find(r.id)
+			if s.mux.streams[i].reset {
+				return __Took{n: 0, over: true, want: 0, why: s.mux.streams[i].why.clone()}
+			}
+			if s.__answered(i) {
+				return __Took{n: 0, over: true, want: 0, why: ""}
+			}
+			off += s.mux.__queue(i, data[off:])
+			want := __wRoom
+			if off == len(data) {
+				if !end {
+					return __Took{n: 1, over: true, want: 0, why: ""}
+				}
+				s.mux.streams[i].fin = true
+				want = __wSent
+			}
+			return __Took{n: 1, over: false, want: want, why: ""}
+		})
+		if len(t.why) > 0 {
+			return Err(errorf("%s", t.why))
+		}
+		if t.over {
+			r.h.__flush(at)
+			return Ok(t.n > 0)
+		}
+		r.__until(t.want, collect, at, begun)?
+	}
+}
+
+func __in_time(at int) Result[void] {
+	if at != 0 && __now() >= at {
+		return Err(errorf("http: i/o timeout"))
+	}
+	return Ok()
+}
+
+// __read gives the next bytes of the response's body, 0 at its end, waiting at
+// most per for them.
+func (r mut __H2Request) __read(buf mut []byte, per time.Duration) Result[int] {
+	at := __h2_in(per)
+	begun := __now()
+	for {
+		t := r.h.get().st.with(func(s mut __H2State) __Took {
+			i := s.mux.__find(r.id)
+			if s.mux.streams[i].reset {
+				return __Took{n: 0, over: true, want: 0, why: s.mux.streams[i].why.clone()}
+			}
+			n := s.mux.__pull(i, buf)
+			if n > 0 {
+				s.mux.__give(i)
+			}
+			return __Took{n: n, over: n > 0 || s.mux.streams[i].ended, want: 0, why: ""}
+		})
+		if len(t.why) > 0 {
+			return Err(errorf("%s", t.why))
+		}
+		if t.over {
+			if t.n > 0 {
+				r.h.__flush(at) // the window
+				// A server that is always ahead must not keep the worker.
+				if r.got >> 18 != (r.got + t.n) >> 18 {
+					rt_yield()
+				}
+				r.got += t.n
+			}
+			return Ok(t.n)
+		}
+		r.__until(__wData, false, at, begun)?
+	}
+}
+
+// __empty reports a body without any bytes.
+func (r __H2Request) __empty(per time.Duration) Result[bool] {
+	r.__until(__wData, false, __h2_in(per), __now())?
+	return Ok(r.h.get().st.with(func(s mut __H2State) bool {
+		i := s.mux.__find(r.id)
+		return s.mux.streams[i].ended && s.mux.streams[i].pos == len(s.mux.streams[i].recv)
+	}))
+}
+
+// __h2_in is the time d from now, 0 for no limit.
+func __h2_in(d time.Duration) int {
+	if int(d) <= 0 {
+		return 0
+	}
+	return rt_net_deadline(int(d))
+}
+
+// ---- streams and connections ----
+
+// __catch_up reads what has come to a connection that no request is on: the
+// server may have left. One that was silent when a request on it timed out has
+// to answer a PING within a second, and by the time at.
+func (h shared[__H2Conn]) __catch_up(at int) {
+	asked := false
+	idle := h.get().st.with(func(s mut __H2State) bool {
+		if len(s.mux.streams) > 0 || s.reading || !s.greeted || s.mux.dead {
+			return false
+		}
+		if s.suspect {
+			asked = true
+			__put_frame(s.mux.ctl, 8, __fPing, 0, 0)
+			__put32(s.mux.ctl, 0)
+			__put32(s.mux.ctl, 0)
+		}
+		s.reading = true
+		return true
+	})
+	if !idle {
+		return
+	}
+	until := 1
+	if asked {
+		until = rt_net_deadline(1000000000)
+		if at != 0 && at < until {
+			until = at
+		}
+		h.__flush(until)
+	}
+	for n := 0; idle; n++ {
+		came := h.__read(until)
+		until = 1
+		idle = h.get().st.with(func(s mut __H2State) bool {
+			if !came && s.suspect {
+				s.closing = true
+			}
+			if came && n < 16 && !s.reading && !s.mux.dead {
+				s.reading = true
+				return true
+			}
+			// A request may have gone on a stream meanwhile, and wait for a
+			// reader.
+			s.__pass(0)
+			return false
+		})
+	}
+}
+
+// __open sends a request's header on a new stream; 0 if the connection takes no
+// more. bodyless says that the response has no body, as to HEAD.
+func (h shared[__H2Conn]) __open(block []byte, end bool, bodyless bool, at int) int {
+	h.__catch_up(at)
+	return h.get().st.with(func(s mut __H2State) int {
+		if !s.__has_room() {
+			return 0
+		}
+		id := 1
+		if s.mux.last > 0 {
+			id = s.mux.last + 2
+		}
+		s.mux.last = id
+		s.mux.__put_block(id, block, end)
+		length := -1
+		if bodyless {
+			length = -2
+		}
+		rd := make(chan bool, 1)
+		wr := rd.clone()
+		s.mux.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __clientWindow, used: 0, got: 0, length: length, ended: false, send: []byte{}, sent: 0, window: s.mux.initial, fin: false, done: end, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false}))
+		return id
+	})
+}
+
+func (s __H2State) __has_room() bool {
+	return !s.closing && !s.mux.dead && s.mux.__open() < s.limit && s.mux.last < 0x7ffffffd
+}
+
+// __close frees the request's stream, resetting it if it isn't over, and lets
+// go of a connection that is no more use.
+func (r mut __H2Request) __close() {
+	id := r.id
+	if id == 0 {
+		return
+	}
+	r.id = 0
+	gone := false
+	idle := false
+	r.h.get().st.with(func(s mut __H2State) {
+		i := s.mux.__find(id)
+		if !s.mux.streams[i].reset && !(s.mux.streams[i].done && s.mux.streams[i].ended) {
+			s.mux.__abandon(id, __eCancel)
+		}
+		_ = s.mux.streams.remove(i)
+		idle = len(s.mux.streams) == 0
+		gone = idle && s.closing
+		s.__pass(0)
+	})
+	// For the reset. What doesn't go goes with the next write: the request's
+	// time may be up.
+	r.h.__flush(rt_net_deadline(10000000))
+	if !idle {
+		return
+	}
+	// Dropped after the lock: closing can wait for the other end.
+	spare := []shared[__H2Conn]{}
+	r.pool.get().with(func(p mut __Pool) {
+		if Some(host) := p.h2.get_mut(r.key) {
+			others := 0
+			for i := 0; i < len(host.conns); i++ {
+				if !host.conns[i].same(r.h) && host.conns[i].get().st.with(func(s mut __H2State) bool { return len(s.mux.streams) == 0 }) {
+					others++
+				}
+			}
+			for i := 0; i < len(host.conns); i++ {
+				if host.conns[i].same(r.h) && (gone || others >= r.most) {
+					spare.append(host.conns.remove(i))
+				}
+			}
+		}
+	})
+}
+
+// __hand_over gives the stream to a new handle, which is what closes it.
+func (r mut __H2Request) __hand_over() __H2Request {
+	id := r.id
+	r.id = 0
+	return __H2Request{h: r.h.clone(), pool: r.pool.clone(), key: r.key.clone(), most: r.most, id: id, got: r.got}
+}
+
+// __H2Got is what a request gets to go out on: a stream that is open for it, or
+// a connection for HTTP/1.1.
+type __H2Got struct {
+	request Option[__H2Request]
+	plain   Option[__Stream]
+	gen     int
+	reused  bool
+}
+
+type __Pick struct {
+	use   Option[shared[__H2Conn]]
+	wait  Option[__Dial]
+	dial  Option[__Dial]
+	plain bool
+	gen   int
+}
+
+// __pick chooses what a request is to do next to get to key.
+func __pick(pool mut __Pool, key string, spare mut []shared[__H2Conn]) __Pick {
+	out := __Pick{use: None, wait: None, dial: None, plain: false, gen: pool.gen}
+	if pool.h2.get_mut(key).is_none() {
+		pool.h2[key.clone()] = __Host{conns: []shared[__H2Conn]{}, plain: false, dial: None}
+	}
+	if Some(host) := pool.h2.get_mut(key) {
+		var ask Option[shared[__H2Conn]] = None
+		i := 0
+		for i < len(host.conns) {
+			state := host.conns[i].get().st.with(func(s mut __H2State) int {
+				if s.closing {
+					return 2
+				}
+				// A silent one takes no more until it is heard from, or, with no
+				// request on it, is asked: __catch_up.
+				if s.suspect && (len(s.mux.streams) > 0 || s.reading) {
+					return 0
+				}
+				if s.__has_room() {
+					if s.suspect {
+						return 3
+					}
+					return 1
+				}
+				// Nothing will give an idle one room.
+				if len(s.mux.streams) == 0 {
+					return 2
+				}
+				return 0
+			})
+			if state == 2 {
+				spare.append(host.conns.remove(i))
+				continue
+			}
+			if state == 1 {
+				out.use = Some(host.conns[i].clone())
+				return out
+			}
+			if state == 3 && ask.is_none() {
+				ask = Some(host.conns[i].clone())
+			}
+			i++
+		}
+		if Some(h) := ask {
+			out.use = Some(h.clone())
+			return out
+		}
+		if host.plain {
+			out.plain = true
+		} else if Some(d) := host.dial {
+			out.wait = Some(__Dial{over: d.over.clone(), why: d.why.clone()})
+		} else {
+			d := __Dial{over: make(chan bool), why: shared(mutex(""))}
+			host.dial = Some(__Dial{over: d.over.clone(), why: d.why.clone()})
+			out.dial = Some(d)
+		}
+	}
+	return out
+}
+
+// __dialed ends a dial: the others may go on.
+func (c Client) __dialed(key string, gen int, d __Dial, why string) {
+	d.why.get().set(why.clone())
+	c.pool.get().with(func(p mut __Pool) {
+		if p.gen == gen {
+			if Some(host) := p.h2.get_mut(key) {
+				host.dial = None
+			}
+		}
+	})
+	close(d.over)
+}
+
+func (c Client) __chose(key string, gen int, plain bool, conn Option[shared[__H2Conn]]) {
+	c.pool.get().with(func(p mut __Pool) {
+		if p.gen == gen {
+			if Some(host) := p.h2.get_mut(key) {
+				host.plain = plain
+				if Some(h) := conn {
+					host.conns.append(h.clone())
+				}
+			}
+		}
+	})
+}
+
+// __h2_get opens a stream for a request on a connection to key, or finds that
+// the host speaks HTTP/1.1. fresh: an idle HTTP/1.1 connection won't do.
+func (c Client) __h2_get(u __URL, key string, block []byte, method string, end bool, started time.Time, fresh bool) Result[__H2Got] {
+	bodyless := method == "HEAD"
+	at := __h2_in(c.__left(started)?)
+	for {
+		left := c.__left(started)?
+		if cancelled() {
+			return Err(errorf("http: operation cancelled"))
+		}
+		spare := []shared[__H2Conn]{}
+		pick := c.pool.get().with(func(p mut __Pool) __Pick {
+			return __pick(p, key, spare)
+		})
+		if Some(h) := pick.use {
+			reused := h.get().st.with(func(s mut __H2State) bool { return s.mux.last > 0 })
+			id := h.__open(block, end, bodyless, at)
+			if id != 0 {
+				q := __H2Request{h: h.clone(), pool: c.pool.clone(), key: key.clone(), most: c.MaxIdlePerHost, id: id, got: 0}
+				return Ok(__H2Got{request: Some(q), plain: None, gen: pick.gen, reused: reused})
+			}
+			continue
+		}
+		if Some(d) := pick.wait {
+			_ = __await(d.over, at)
+			why := d.why.get().get()
+			if len(why) > 0 {
+				return Err(errorf("%s", why))
+			}
+			continue
+		}
+		if pick.plain && !fresh {
+			gen, pooled := c.__take(key)
+			if pooled.is_some() {
+				return Ok(__H2Got{request: None, plain: move(pooled), gen: gen, reused: true})
+			}
+		}
+		match c.__dial_tls(u, left) {
+			Err(e) => {
+				if Some(d) := pick.dial {
+					// A failure that isn't about this request's limits is the
+					// others' too.
+					why := ""
+					if !net.IsTimeout(e) && !net.IsCancelled(e) {
+						why = e.message().clone()
+					}
+					c.__dialed(key, pick.gen, d, why)
+				}
+				return Err(e)
+			}
+			Ok(conn) => {
+				if conn.ConnectionState().NegotiatedProtocol != "h2" {
+					c.__chose(key, pick.gen, true, None)
+					if Some(d) := pick.dial {
+						c.__dialed(key, pick.gen, d, "")
+					}
+					return Ok(__H2Got{request: None, plain: Some(__Secure{conn}), gen: pick.gen, reused: false})
+				}
+				h := __h2_connect(conn)
+				id := h.__open(block, end, bodyless, at)
+				q := __H2Request{h: h.clone(), pool: c.pool.clone(), key: key.clone(), most: c.MaxIdlePerHost, id: id, got: 0}
+				// Its limit of streams is known before others get at it.
+				greeted := q.__until(__wSettings, false, at, __now())
+				if greeted.is_ok() {
+					c.__chose(key, pick.gen, false, Some(h.clone()))
+				}
+				if Some(d) := pick.dial {
+					why := ""
+					if Err(e) := greeted {
+						if !net.IsTimeout(e) && !net.IsCancelled(e) {
+							why = e.message().clone()
+						}
+					}
+					c.__dialed(key, pick.gen, d, why)
+				}
+				if Err(e) := greeted {
+					return Err(errorf("%s", e.message()))
+				}
+				return Ok(__H2Got{request: Some(q), plain: None, gen: pick.gen, reused: false})
+			}
+		}
+	}
+}
+
+// ---- requests ----
+
+// __h2_request_block encodes an HTTP/1.1 request head, as __request_head makes
+// it: the request line, then Host.
+func __h2_request_block(head []byte) []byte {
+	text := __copy(head, 0, len(head))
+	space := strings.IndexByte(text, ' ')
+	nl := strings.IndexByte(text, '\n')
+	lines := text[nl + 1:].clone()
+	end := strings.IndexByte(lines, '\r')
+	block := []byte{}
+	__put_field(block, ":method", __window(text, 0, space))
+	__put_field(block, ":scheme", "https")
+	__put_field(block, ":authority", __window(lines, 6, end))
+	// Between the method and " HTTP/1.1\r".
+	__put_field(block, ":path", __window(text, space + 1, nl - 10))
+	__h2_lines(block, text, nl + 1)
+	return block
+}
+
+// __response_head is what has come of a stream's response.
+func (r __H2Request) __response_head() Result[Response] {
+	text := ""
+	status := r.h.get().st.with(func(s mut __H2State) int {
+		i := s.mux.__find(r.id)
+		text = s.mux.streams[i].head.clone()
+		return s.mux.streams[i].status
+	})
+	head := __empty_head()
+	head.text = text
+	if !__parse_fields(head, 0) {
+		return Err(errorf("http: malformed response header"))
+	}
+	return Ok(Response{Status: status, Proto: "HTTP/2.0", URL: "", Body: []byte{}, head: head})
+}
+
+// __h2_exchange is __exchange on a stream.
+func (c Client) __h2_exchange(q mut __H2Request, body []byte, asked bool, started time.Time) Result[Response] {
+	at := __h2_in(c.__left(started)?)
+	begun := __now()
+	early := []byte{}
+	if len(body) > 0 {
+		_ = q.__send(body, true, at, begun, true, early, c.__wire_limit(asked))?
+	}
+	q.__until(__wHead, false, at, begun)?
+	res := q.__response_head()?
+	res.Body = early
+	packed := c.__packed(res, asked)
+	limit := c.__wire_limit(packed)
+	length := q.h.get().st.with(func(s mut __H2State) int { return s.mux.streams[s.mux.__find(q.id)].length })
+	// Room at once for what is announced, though not on a server's word alone.
+	if length > len(res.Body) && length <= limit {
+		res.Body.reserve(min(length, 4 << 20) - len(res.Body))
+	}
+	for !q.__drain(res.Body, limit)? {
+		__in_time(at)?
+		q.__until(__wData, false, at, begun)?
+	}
+	q.__close()
+	if packed {
+		c.__unpack(res)?
+	}
+	return Ok(res)
+}
+
+// __h2_open is __open on a stream.
+func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source mut R, length int, upload bool, asked bool, expect bool, started time.Time, used mut bool) Result[StreamResponse] {
+	per := c.Timeout
+	var limit time.Duration = time.Duration(0)
+	if !upload {
+		limit = c.__left(started)?
+	}
+	at := __h2_in(limit)
+	if upload {
+		at = __h2_in(per)
+	}
+	begun := __now()
+	none := []byte{}
+	if !upload {
+		if len(body) > 0 {
+			_ = q.__send(body, true, at, begun, false, none, 0)?
+		}
+	} else {
+		send := true
+		if expect {
+			// A server that says nothing gets the body after a second.
+			soon := rt_net_deadline(1000000000)
+			if at != 0 && at < soon {
+				soon = at
+			}
+			match q.__until(__wProceed, false, soon, begun) {
+				Ok(_) => send = q.__response_head()?.Status == 0
+				Err(e) => {
+					if !net.IsTimeout(e) {
+						return Err(errorf("%s", e.message()))
+					}
+				}
+			}
+		}
+		if send {
+			buf := make([]byte, 65536)
+			left := length
+			ended := false
+			for piece := 1; left != 0; piece++ {
+				if piece % 4 == 0 {
+					rt_yield() // see __Framing.__count
+				}
+				want := len(buf)
+				if left > 0 {
+					want = min(want, left)
+				}
+				used = true
+				n := source.Read(buf[:want])?
+				if n < 0 || n > want {
+					return Err(errorf("http: request body: Read returned an impossible count"))
+				}
+				if n == 0 && left > 0 {
+					return Err(errorf("http: the request body ended %d bytes early", left))
+				}
+				if n == 0 {
+					break
+				}
+				if left > 0 {
+					left -= n
+				}
+				ended = left == 0
+				if !q.__send(buf[:n], ended, __h2_in(per), __now(), false, none, 0)? {
+					ended = true
+					break
+				}
+			}
+			if !ended {
+				_ = q.__send([]byte{}, true, __h2_in(per), __now(), false, none, 0)?
+			}
+		}
+		at = __h2_in(per)
+		begun = __now()
+	}
+	q.__until(__wHead, false, at, begun)?
+	res := q.__response_head()?
+	empty := q.h.get().st.with(func(s mut __H2State) bool {
+		i := s.mux.__find(q.id)
+		return s.mux.streams[i].ended && len(s.mux.streams[i].recv) == 0
+	})
+	packed := asked && !empty && __same(res.head.get("Content-Encoding"), "gzip")
+	answer := res.head.clone()
+	if packed {
+		answer.drop_field("Content-Encoding")
+		answer.drop_field("Content-Length")
+	}
+	var wire Option[__Wire] = None
+	if !empty {
+		wire = Some(__Wire{h2: Some(q.__hand_over()), conn: None, in: __Input{buf: []byte{}, pos: 0, end: 0}, frame: __framing(-2), per: per, reuse: false, pool: c.pool.clone(), key: "", gen: 0, most: 0})
+	}
+	return Ok(StreamResponse{Status: res.Status, Proto: "HTTP/2.0", URL: "", head: answer, wire: wire, unzip: None, packed: packed, failed: ""})
+}
+
+// __h2_again reports whether a request that failed with e may be sent again. It
+// has closed q then.
+func (c Client) __h2_again(q mut __H2Request, reused bool, method string, used bool, e error, started time.Time, retried mut bool, refusals mut int) bool {
+	refused := false
+	silent := false // the connection was lost with no answer
+	q.h.get().st.with(func(s mut __H2State) {
+		i := s.mux.__find(q.id)
+		if i >= 0 {
+			refused = s.mux.streams[i].refused
+			silent = s.mux.dead && s.mux.streams[i].status == 0
+		}
+	})
+	q.__close()
+	// Not once the source has been read from: it can't be read again.
+	if used || net.IsTimeout(e) || net.IsCancelled(e) {
+		return false
+	}
+	if refused && refusals < __refusals {
+		// Not processed, says the server. It may be busy: longer each time.
+		refusals++
+		if refusals > 1 {
+			wait := time.Millisecond * time.Duration(1 << min(refusals - 2, 10))
+			if int(c.Timeout) > 0 {
+				wait = min(wait, c.Timeout - time.Since(started))
+			}
+			time.Sleep(wait)
+		}
+		return !cancelled()
+	}
+	if !retried && reused && silent && __idempotent(method) {
+		retried = true
+		return true
+	}
+	return false
+}
