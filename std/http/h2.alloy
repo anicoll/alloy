@@ -1,0 +1,675 @@
+package http
+
+import (
+	"time"
+)
+
+// HTTP/2, RFC 9113, for a server.
+//
+// A connection has one task that reads frames, one that writes, and one or two
+// for each request. All they share is in one __Mux, behind one lock, which
+// nothing is held across: tasks wait on channels.
+//
+// Only the writer writes to the connection. Others queue: whole frames in ctl,
+// and a response's body in its stream, which the writer cuts into DATA frames as
+// the peer's windows allow. A stream's record is added by the reader and removed
+// by the request's task, which alone does so: the rest look it up by number
+// each time.
+
+extern func rt_net_shutdown(fd int32, how int32) int32
+
+// Frame types.
+const (
+	__fData         = 0
+	__fHeaders      = 1
+	__fPriority     = 2
+	__fReset        = 3
+	__fSettings     = 4
+	__fPush         = 5
+	__fPing         = 6
+	__fGoAway       = 7
+	__fWindow       = 8
+	__fContinuation = 9
+)
+
+// Error codes.
+const (
+	__eNone     = 0
+	__eProtocol = 1
+	__eInternal = 2
+	__eFlow     = 3
+	__eClosed   = 5
+	__eSize     = 6
+	__eRefused  = 7
+	__eCancel   = 8
+	__ePack     = 9
+	__eCalm     = 11
+)
+
+const __endStream = 1
+const __ack = 1
+const __endHeaders = 4
+const __padded = 8
+const __priority = 32
+
+// Limits, which Server.HTTP2 documents.
+const __maxStreams = 100
+const __maxFrame = 16384
+const __streamWindow = 65535
+const __connWindow = 1048576
+const __sendMost = 65536  // of a response, waiting in its stream
+const __allowance = 2000  // for what costs the server and gives nothing
+const __refill = 100      // of it, each second
+const __resetsKept = 128
+
+type __H2Stream struct {
+	id      int
+	recv    []byte // the body: what has arrived and isn't read
+	pos     int
+	room    int // what the peer may still send
+	used    int // read since the peer was last told
+	got     int // of the body
+	length  int // its Content-Length, -1 without one
+	ended   bool // the peer has sent all
+	send    []byte // the response body that waits for the writer
+	sent    int
+	window  int  // what may still be sent
+	fin     bool // the response ends with send
+	done    bool // END_STREAM is queued
+	reset   bool // by either side: nothing more goes or comes
+	head    bool // the response's HEADERS are queued
+	collect bool // a Handle route is reading the body
+	kept    int  // of held, its part
+	deaf    bool // the handler has returned: what comes is thrown away
+	owner   rawptr[byte] // of the handler's task, to cancel
+	rd      chan bool    // something to read, or never will be
+	wr      chan bool    // room to write, or never will be
+}
+
+type __Mux struct {
+	ctl      []byte // frames ready to go, in order
+	streams  []*__H2Stream
+	hpack    __Hpack
+	last     int // the highest stream the client has opened
+	window   int // what may still be sent on the connection
+	initial  int // on a new stream, as the client says
+	room     int // what the client may still send on the connection
+	unacked  int // of that, to give back
+	held     int // bytes of bodies that Handle routes have collected
+	most     int // of held, before only one of them goes on
+	budget   int // see __cost
+	refilled int
+	turn     int // of the streams, for the writer
+	since    int // when the last stream went
+	block    []byte // a header block that is arriving
+	on       int    // its stream, 0 without one
+	ends     bool   // it ends the stream
+	self     bool   // the stream is made to depend on itself
+	begun    int    // when it began
+	leaving  bool   // no new streams: GOAWAY is queued or to be
+	told     bool   // GOAWAY is queued
+	dead     bool   // nothing more of the requests goes or comes
+	over     bool   // the reader has ended
+	resets   []int  // streams the server has reset, whose frames are late ones
+	wake     chan bool // the writer
+}
+
+func __new_mux(wake own chan bool, most int) __Mux {
+	now := __now()
+	return __Mux{ctl: []byte{}, streams: []*__H2Stream{}, hpack: __new_hpack(), last: 0, window: 65535, initial: 65535, room: __connWindow, unacked: 0, held: 0, most: most, budget: __allowance, refilled: now, turn: 0, since: now, block: []byte{}, on: 0, ends: false, self: false, begun: 0, leaving: false, told: false, dead: false, over: false, resets: []int{}, wake: wake}
+}
+
+// __now is a time in nanoseconds that only goes forward.
+func __now() int {
+	return rt_net_deadline(1)
+}
+
+extern func rt_net_deadline(ns int) int
+
+// __nudge wakes a task that waits on ch, or lets its next wait return at once.
+func __nudge(ch chan bool) {
+	select {
+	case ch <- true:
+	default:
+	}
+}
+
+// __await is a wait on ch until the time at, 0 for no limit. False once that
+// has passed or the task is cancelled.
+func __await(ch chan bool, at int) bool {
+	if at == 0 {
+		return (<-ch).is_some()
+	}
+	left := at - __now()
+	if left <= 0 || cancelled() {
+		return false
+	}
+	timer := time.After(time.Duration(left))
+	select {
+	case v := <-ch:
+		return v.is_some()
+	case <-timer:
+		return false
+	}
+}
+
+func __put32(out mut []byte, v int) {
+	out.append(byte(v >> 24))
+	out.append(byte(v >> 16))
+	out.append(byte(v >> 8))
+	out.append(byte(v))
+}
+
+func __get32(data []byte, at int) int {
+	return int(data[at]) << 24 | int(data[at + 1]) << 16 | int(data[at + 2]) << 8 | int(data[at + 3])
+}
+
+func __put_frame(out mut []byte, length int, kind int, flags int, id int) {
+	out.append(byte(length >> 16))
+	out.append(byte(length >> 8))
+	out.append(byte(length))
+	out.append(byte(kind))
+	out.append(byte(flags))
+	__put32(out, id)
+}
+
+// __note queues a frame with a number for a payload.
+func (m mut __Mux) __note(kind int, id int, value int) {
+	__put_frame(m.ctl, 4, kind, 0, id)
+	__put32(m.ctl, value)
+}
+
+func (m mut __Mux) __find(id int) int {
+	for i := 0; i < len(m.streams); i++ {
+		if m.streams[i].id == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// __forget notes a stream that the server has reset: what the client sent for
+// it before it knew is let pass.
+func (m mut __Mux) __forget(id int) {
+	if len(m.resets) >= __resetsKept {
+		_ = m.resets.remove(0)
+	}
+	m.resets.append(id)
+}
+
+// __kill ends a stream: whoever waits on it gives up, and its handler's task is
+// cancelled.
+func (m mut __Mux) __kill(i int) {
+	m.streams[i].reset = true
+	m.streams[i].send.clear()
+	m.streams[i].sent = 0
+	__nudge(m.streams[i].rd)
+	__nudge(m.streams[i].wr)
+	if !ptr_is_null(m.streams[i].owner) {
+		rt_scope_cancel(m.streams[i].owner)
+	}
+}
+
+// __abandon resets a stream from this end.
+func (m mut __Mux) __abandon(id int, code int) {
+	m.__note(__fReset, id, code)
+	m.__forget(id)
+	i := m.__find(id)
+	if i >= 0 {
+		m.__kill(i)
+	}
+	__nudge(m.wake)
+}
+
+// __cost takes from what the client may spend on frames that do no work: PING,
+// SETTINGS, window updates, resets and the like. It refills with time and with
+// the data that moves. False once it is spent, which ends the connection.
+func (m mut __Mux) __cost(n int) bool {
+	m.budget -= n
+	if m.budget >= __allowance / 2 {
+		return true
+	}
+	now := __now()
+	steps := (now - m.refilled) / (1000000000 / __refill)
+	if steps > 0 {
+		m.budget = min(__allowance, m.budget + steps)
+		m.refilled = now
+	}
+	return m.budget > 0
+}
+
+func (m mut __Mux) __earn(n int) {
+	m.budget = min(__allowance, m.budget + n)
+}
+
+// __fail queues the GOAWAY for an error that ends the connection.
+func (m mut __Mux) __fail(code int) {
+	__put_frame(m.ctl, 8, __fGoAway, 0, 0)
+	__put32(m.ctl, m.last)
+	__put32(m.ctl, code)
+	m.told = true
+	m.leaving = true
+}
+
+// __leave queues a GOAWAY after which the streams that are open are finished.
+func (m mut __Mux) __leave() {
+	m.leaving = true
+	if !m.told {
+		m.__fail(__eNone)
+	}
+}
+
+// __give tells the client that it may send more on a stream.
+func (m mut __Mux) __give(i int) {
+	// Bodies that Handle routes collect are held whole. Past a limit only the
+	// oldest of them is let go on, so that it finishes and frees the rest.
+	if m.streams[i].collect && m.held > m.most {
+		for j := 0; j < i; j++ {
+			if m.streams[j].collect {
+				return
+			}
+		}
+	}
+	n := m.streams[i].used
+	if n < 32768 || m.streams[i].ended || m.streams[i].reset {
+		return
+	}
+	m.streams[i].used = 0
+	m.streams[i].room += n
+	m.__note(__fWindow, m.streams[i].id, n)
+	__nudge(m.wake)
+}
+
+// ---- reading ----
+
+// __data takes a DATA frame; an error code ends the connection.
+func (m mut __Mux) __data(id int, flags int, data []byte) int {
+	if id == 0 {
+		return __eProtocol
+	}
+	pad := 0
+	if flags & __padded != 0 {
+		if len(data) == 0 || int(data[0]) >= len(data) {
+			return __eProtocol
+		}
+		pad = int(data[0]) + 1
+	}
+	n := len(data)
+	if n > m.room {
+		return __eFlow
+	}
+	// The connection's window is given back as data arrives: a handler that
+	// doesn't read holds up its own stream only, by the stream's window.
+	m.room -= n
+	m.unacked += n
+	if m.unacked >= 32768 {
+		m.__note(__fWindow, 0, m.unacked)
+		m.room += m.unacked
+		m.unacked = 0
+		__nudge(m.wake)
+	}
+	if id > m.last || id & 1 == 0 {
+		return __eProtocol
+	}
+	end := flags & __endStream != 0
+	length := n - pad
+	if length == 0 && !end && !m.__cost(1) {
+		return __eCalm
+	}
+	if length >= 1024 {
+		m.__earn(2)
+	}
+	i := m.__find(id)
+	if i < 0 || m.streams[i].reset {
+		if i < 0 && !m.resets.contains(id) {
+			m.__abandon(id, __eClosed)
+		}
+		if !m.__cost(1) {
+			return __eCalm
+		}
+		return __eNone
+	}
+	if m.streams[i].ended {
+		m.__abandon(id, __eClosed)
+		return __eNone
+	}
+	if n > m.streams[i].room {
+		m.__abandon(id, __eFlow)
+		return __eNone
+	}
+	m.streams[i].room -= n
+	m.streams[i].used += pad
+	m.streams[i].got += length
+	want := m.streams[i].length
+	if want >= 0 && (m.streams[i].got > want || (end && m.streams[i].got != want)) {
+		m.__abandon(id, __eProtocol)
+		return __eNone
+	}
+	start := 0
+	if flags & __padded != 0 {
+		start = 1
+	}
+	if m.streams[i].deaf {
+		m.streams[i].used += length
+	} else if length > 0 {
+		if m.streams[i].pos > 0 && m.streams[i].pos == len(m.streams[i].recv) {
+			m.streams[i].recv.clear()
+			m.streams[i].pos = 0
+		}
+		__put_bytes(m.streams[i].recv, data[start:start + length])
+	}
+	if end {
+		m.streams[i].ended = true
+	}
+	if pad > 0 || m.streams[i].deaf {
+		m.__give(i)
+	}
+	__nudge(m.streams[i].rd)
+	return __eNone
+}
+
+func (m mut __Mux) __settings(id int, flags int, data []byte) int {
+	if id != 0 {
+		return __eProtocol
+	}
+	if flags & __ack != 0 {
+		if len(data) != 0 {
+			return __eSize
+		}
+		return __eNone
+	}
+	if len(data) % 6 != 0 {
+		return __eSize
+	}
+	if !m.__cost(1 + len(data) / 6) {
+		return __eCalm
+	}
+	for at := 0; at < len(data); at += 6 {
+		key := int(data[at]) << 8 | int(data[at + 1])
+		value := __get32(data, at + 2)
+		if key == 2 && value > 1 {
+			return __eProtocol
+		}
+		if key == 4 {
+			if value > 0x7fffffff {
+				return __eFlow
+			}
+			change := value - m.initial
+			m.initial = value
+			for i := 0; i < len(m.streams); i++ {
+				m.streams[i].window += change
+				if m.streams[i].window > 0x7fffffff {
+					return __eFlow
+				}
+			}
+		}
+		if key == 5 && (value < __maxFrame || value > 0xffffff) {
+			return __eProtocol
+		}
+	}
+	__put_frame(m.ctl, 0, __fSettings, __ack, 0)
+	__nudge(m.wake)
+	return __eNone
+}
+
+func (m mut __Mux) __widen(id int, data []byte) int {
+	if len(data) != 4 {
+		return __eSize
+	}
+	n := __get32(data, 0) & 0x7fffffff
+	if !m.__cost(1) {
+		return __eCalm
+	}
+	if id == 0 {
+		if n == 0 {
+			return __eProtocol
+		}
+		m.window += n
+		if m.window > 0x7fffffff {
+			return __eFlow
+		}
+		__nudge(m.wake)
+		return __eNone
+	}
+	if id > m.last || id & 1 == 0 {
+		return __eProtocol
+	}
+	i := m.__find(id)
+	if i < 0 || m.streams[i].reset {
+		return __eNone
+	}
+	if n == 0 {
+		m.__abandon(id, __eProtocol)
+		return __eNone
+	}
+	m.streams[i].window += n
+	if m.streams[i].window > 0x7fffffff {
+		m.__abandon(id, __eFlow)
+	}
+	__nudge(m.wake)
+	return __eNone
+}
+
+// __control takes a frame that isn't DATA or part of a header block.
+func (m mut __Mux) __control(kind int, flags int, id int, data []byte) int {
+	switch kind {
+	case __fData:
+		return m.__data(id, flags, data)
+	case __fSettings:
+		return m.__settings(id, flags, data)
+	case __fWindow:
+		return m.__widen(id, data)
+	case __fPush:
+		return __eProtocol
+	case __fPriority:
+		if id == 0 {
+			return __eProtocol
+		}
+		if len(data) != 5 {
+			m.__abandon(id, __eSize)
+		} else if __get32(data, 0) & 0x7fffffff == id {
+			m.__abandon(id, __eProtocol)
+		}
+	case __fReset:
+		if id == 0 || id > m.last || id & 1 == 0 {
+			return __eProtocol
+		}
+		if len(data) != 4 {
+			return __eSize
+		}
+		i := m.__find(id)
+		if i >= 0 && !m.streams[i].reset {
+			// Work started for nothing: the rapid reset attack.
+			if !m.__cost(10) {
+				return __eCalm
+			}
+			m.__kill(i)
+			__nudge(m.wake)
+			return __eNone
+		}
+	case __fPing:
+		if id != 0 {
+			return __eProtocol
+		}
+		if len(data) != 8 {
+			return __eSize
+		}
+		if flags & __ack == 0 {
+			__put_frame(m.ctl, 8, __fPing, __ack, 0)
+			__put_bytes(m.ctl, data)
+			__nudge(m.wake)
+		}
+	case __fGoAway:
+		if id != 0 {
+			return __eProtocol
+		}
+		if len(data) < 8 {
+			return __eSize
+		}
+		m.leaving = true
+		__nudge(m.wake)
+	}
+	if !m.__cost(1) {
+		return __eCalm
+	}
+	return __eNone
+}
+
+// ---- writing ----
+
+// __gather moves to out what may be sent now: the queued frames, then a frame
+// from each stream in turn while the windows and the batch have room.
+func (m mut __Mux) __gather(out mut []byte) {
+	__put_bytes(out, m.ctl)
+	m.ctl.clear()
+	if m.dead {
+		return
+	}
+	n := len(m.streams)
+	idle := 0
+	for n > 0 && idle < n && len(out) < __sendMost {
+		m.turn = (m.turn + 1) % n
+		i := m.turn
+		idle++
+		if m.streams[i].reset || m.streams[i].done {
+			continue
+		}
+		have := len(m.streams[i].send) - m.streams[i].sent
+		k := max(0, min(min(have, __maxFrame), min(m.streams[i].window, m.window)))
+		end := m.streams[i].fin && k == have
+		if k == 0 && !end {
+			continue
+		}
+		flags := 0
+		if end {
+			flags = __endStream
+			m.streams[i].done = true
+			m.__earn(20)
+		}
+		__put_frame(out, k, __fData, flags, m.streams[i].id)
+		if k > 0 {
+			at := m.streams[i].sent
+			__put_bytes(out, m.streams[i].send[at:at + k])
+			m.streams[i].sent += k
+			m.streams[i].window -= k
+			m.window -= k
+			if k >= 1024 {
+				m.__earn(2)
+			}
+			if k == have {
+				m.streams[i].send.clear()
+				m.streams[i].sent = 0
+			}
+		}
+		__nudge(m.streams[i].wr)
+		idle = 0
+	}
+}
+
+// __Plan is what the writer does after a batch.
+type __Plan struct {
+	finished bool // close the connection
+	at       int  // when to look again if nothing happens, 0 for never
+}
+
+// __plan applies the time limits that no other task watches.
+func (m mut __Mux) __plan(idle int, header int) __Plan {
+	if m.over {
+		return __Plan{finished: true, at: 0}
+	}
+	if len(m.streams) == 0 {
+		if m.leaving && m.told {
+			return __Plan{finished: true, at: 0}
+		}
+		if m.leaving || (idle > 0 && __now() - m.since >= idle) {
+			m.__leave()
+			return __Plan{finished: false, at: __now()}
+		}
+	}
+	at := 0
+	if len(m.streams) == 0 && idle > 0 {
+		at = m.since + idle
+	}
+	if m.on != 0 && header > 0 {
+		limit := m.begun + header
+		if __now() >= limit {
+			m.__fail(__eCalm)
+			m.over = true
+			return __Plan{finished: false, at: __now()}
+		}
+		if at == 0 || limit < at {
+			at = limit
+		}
+	}
+	return __Plan{finished: false, at: at}
+}
+
+// __h2_write is the only writer of the connection. It ends it too: after an
+// error, or once it is leaving and no stream is left. quit is closed when the
+// server is stopping. gone says that the reader has ended.
+func __h2_write(c rawptr[__Stream], mux shared[Mutex[__Mux]], wake chan bool, quit chan bool, gone chan bool, s Server) {
+	out := []byte{}
+	stopping := quit.clone()
+	never := make(chan bool)
+	alarm := make(chan time.Time)
+	alarm_at := 0 // 0: none is set
+	busy := 0
+	for {
+		out.clear()
+		plan := mux.get().with(func(m mut __Mux) __Plan {
+			m.__gather(out)
+			if len(out) > 0 {
+				return __Plan{finished: false, at: 0}
+			}
+			return m.__plan(int(s.IdleTimeout), int(s.ReadHeaderTimeout))
+		})
+		if len(out) > 0 {
+			if int(s.WriteTimeout) > 0 {
+				ptr_mut(c).SetWriteTimeout(s.WriteTimeout)
+			}
+			if ptr_ref(c).Write(out).is_err() {
+				mux.get().with(func(m mut __Mux) {
+					m.dead = true
+					m.leaving = true
+					for i := 0; i < len(m.streams); i++ {
+						m.__kill(i)
+					}
+				})
+				_ = rt_net_shutdown(ptr_ref(c).Fd(), 2)
+				return
+			}
+			busy++
+			if busy % 16 == 0 {
+				rt_yield()
+			}
+			continue
+		}
+		if plan.finished {
+			break
+		}
+		if cancelled() {
+			return
+		}
+		if plan.at != 0 && (alarm_at == 0 || plan.at < alarm_at) {
+			alarm = time.After(time.Duration(max(1, plan.at - __now())))
+			alarm_at = plan.at
+		}
+		select {
+		case <-wake:
+		case <-alarm:
+			alarm_at = 0
+			alarm = make(chan time.Time)
+		case <-stopping:
+			stopping = never.clone()
+			mux.get().with(func(m mut __Mux) {
+				m.__leave()
+			})
+		}
+	}
+	// All is sent. The reader reads on until the client has closed, as closing
+	// with bytes unread would lose it the end of what was sent.
+	_ = ptr_ref(c).CloseWrite()
+	if !__await(gone, __now() + 1000000000) {
+		_ = rt_net_shutdown(ptr_ref(c).Fd(), 0)
+	}
+}

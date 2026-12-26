@@ -1,0 +1,379 @@
+package http
+
+// HPACK, RFC 7541: how HTTP/2 writes header lists. Ours are written without the
+// tables, so only reading keeps state.
+
+// The largest table that a peer may fill: the protocol's default, so it needs no
+// setting.
+const __tableSize = 4096
+
+// The length of each byte's Huffman code, less '0'. The code is canonical, so
+// the lengths say all; the end of string mark has 30 ones.
+const __huffman = "=GLLLLLLLHNLLNLLLLLLLLNLLLLLLLLL6::<=68;::8;8666555666666678?6<:=67777777777777777777777878=C=>6?56565666577666567655677777?;>=LDFDDFFFGFGGGGGHGHHFGHGGGGEFGFGGHFEDFFGGEGFFHEFGGEEFEGFGGDFFFGFFGJJDCFGFIJJJKKJHICEJKKJKHEEJJLKKKDHDEFEEGFFIIHHJGJKJJKKKKKLKKKKKJ"
+
+type __Entry struct {
+	name  string
+	value string
+}
+
+type __Hpack struct {
+	entries []__Entry // the dynamic table, oldest first
+	size    int
+	max     int
+	symbols []int // in the order of their codes
+	count   []int // of codes of each length
+}
+
+// __Fields is a decoded header list: names and values one after the other, and
+// where each begins and ends. What goes past the limit is dropped, and over says
+// so.
+type __Fields struct {
+	text  []byte
+	marks []int
+	size  int // as RFC 9113 counts it
+	limit int
+	over  bool
+}
+
+func __new_hpack() __Hpack {
+	count := make([]int, 31)
+	symbols := make([]int, 0, 257)
+	for n := 5; n <= 30; n++ {
+		for s := 0; s < 256; s++ {
+			if int(__huffman[s] - '0') == n {
+				symbols.append(s)
+				count[n]++
+			}
+		}
+	}
+	symbols.append(256)
+	count[30]++
+	return __Hpack{entries: []__Entry{}, size: 0, max: __tableSize, symbols: symbols, count: count}
+}
+
+// __unpack appends what a Huffman-coded string stands for; false if it is bad.
+func (h __Hpack) __unpack(data []byte, out mut []byte) bool {
+	acc := 0
+	bits := 0
+	at := 0
+	for {
+		for bits < 30 && at < len(data) {
+			acc = (acc << 8 | int(data[at])) & 0xffffffffff
+			bits += 8
+			at++
+		}
+		first := 0 // the first code of this length
+		index := 0 // of its symbol
+		found := false
+		for n := 5; n <= 30 && n <= bits; n++ {
+			first <<= 1
+			code := acc >> (bits - n) & ((1 << n) - 1)
+			have := h.count[n]
+			if code - first < have {
+				s := h.symbols[index + code - first]
+				if s == 256 {
+					return false
+				}
+				out.append(byte(s))
+				bits -= n
+				found = true
+				break
+			}
+			first += have
+			index += have
+		}
+		if !found {
+			// What is left is padding: less than a byte of ones.
+			return at == len(data) && bits < 8 && acc & ((1 << bits) - 1) == (1 << bits) - 1
+		}
+	}
+}
+
+// __integer reads one with a prefix of n bits; -1 if it is cut short or huge.
+func __integer(data []byte, at mut int, n int) int {
+	if at >= len(data) {
+		return -1
+	}
+	mask := (1 << n) - 1
+	v := int(data[at]) & mask
+	at++
+	if v < mask {
+		return v
+	}
+	for shift := 0; shift <= 21; shift += 7 {
+		if at >= len(data) {
+			return -1
+		}
+		b := int(data[at])
+		at++
+		v += (b & 127) << shift
+		if b < 128 {
+			return v
+		}
+	}
+	return -1
+}
+
+// __string appends a string literal.
+func (h __Hpack) __string(data []byte, at mut int, out mut []byte) bool {
+	if at >= len(data) {
+		return false
+	}
+	packed := data[at] & 128 != 0
+	n := __integer(data, at, 7)
+	if n < 0 || n > len(data) - at {
+		return false
+	}
+	piece := data[at:at + n]
+	at += n
+	if packed {
+		return h.__unpack(piece, out)
+	}
+	__put_bytes(out, piece)
+	return true
+}
+
+func __static_name(i int) string {
+	switch i {
+	case 1: return ":authority"
+	case 2, 3: return ":method"
+	case 4, 5: return ":path"
+	case 6, 7: return ":scheme"
+	case 8, 9, 10, 11, 12, 13, 14: return ":status"
+	case 15: return "accept-charset"
+	case 16: return "accept-encoding"
+	case 17: return "accept-language"
+	case 18: return "accept-ranges"
+	case 19: return "accept"
+	case 20: return "access-control-allow-origin"
+	case 21: return "age"
+	case 22: return "allow"
+	case 23: return "authorization"
+	case 24: return "cache-control"
+	case 25: return "content-disposition"
+	case 26: return "content-encoding"
+	case 27: return "content-language"
+	case 28: return "content-length"
+	case 29: return "content-location"
+	case 30: return "content-range"
+	case 31: return "content-type"
+	case 32: return "cookie"
+	case 33: return "date"
+	case 34: return "etag"
+	case 35: return "expect"
+	case 36: return "expires"
+	case 37: return "from"
+	case 38: return "host"
+	case 39: return "if-match"
+	case 40: return "if-modified-since"
+	case 41: return "if-none-match"
+	case 42: return "if-range"
+	case 43: return "if-unmodified-since"
+	case 44: return "last-modified"
+	case 45: return "link"
+	case 46: return "location"
+	case 47: return "max-forwards"
+	case 48: return "proxy-authenticate"
+	case 49: return "proxy-authorization"
+	case 50: return "range"
+	case 51: return "referer"
+	case 52: return "refresh"
+	case 53: return "retry-after"
+	case 54: return "server"
+	case 55: return "set-cookie"
+	case 56: return "strict-transport-security"
+	case 57: return "transfer-encoding"
+	case 58: return "user-agent"
+	case 59: return "vary"
+	case 60: return "via"
+	}
+	return "www-authenticate"
+}
+
+func __static_value(i int) string {
+	switch i {
+	case 2: return "GET"
+	case 3: return "POST"
+	case 4: return "/"
+	case 5: return "/index.html"
+	case 6: return "http"
+	case 7: return "https"
+	case 8: return "200"
+	case 9: return "204"
+	case 10: return "206"
+	case 11: return "304"
+	case 12: return "400"
+	case 13: return "404"
+	case 14: return "500"
+	case 16: return "gzip, deflate"
+	}
+	return ""
+}
+
+// __place gives the dynamic entry of an index above 61, or -1.
+func (h __Hpack) __place(index int) int {
+	i := len(h.entries) - (index - 61)
+	if index <= 61 || i < 0 {
+		return -1
+	}
+	return i
+}
+
+// __count adds a field of n bytes to the list's size; false once that is over.
+func (f mut __Fields) __count(n int) bool {
+	f.size += n + 32
+	if f.size > f.limit {
+		f.over = true
+	}
+	return !f.over
+}
+
+func (f mut __Fields) __mark(name int, value int) {
+	f.marks.append(name)
+	f.marks.append(value)
+	f.marks.append(value)
+	f.marks.append(len(f.text))
+}
+
+func (h mut __Hpack) __evict(room int) {
+	for h.size > room && len(h.entries) > 0 {
+		old := h.entries.remove(0)
+		h.size -= len(old.name) + len(old.value) + 32
+	}
+}
+
+// __decode reads a whole header block into f. False if it is malformed, after
+// which the connection's table is no use.
+func (h mut __Hpack) __decode(data []byte, f mut __Fields) bool {
+	at := 0
+	fields := 0
+	for at < len(data) {
+		b := data[at]
+		if b & 0xe0 == 0x20 { // a new table size, only before the fields
+			n := __integer(data, at, 5)
+			if n < 0 || n > __tableSize || fields > 0 {
+				return false
+			}
+			h.max = n
+			h.__evict(n)
+			continue
+		}
+		fields++
+		start := len(f.text)
+		if b & 128 != 0 {
+			index := __integer(data, at, 7)
+			if index <= 0 {
+				return false
+			}
+			if index <= 61 {
+				name := __static_name(index)
+				value := __static_value(index)
+				if f.__count(len(name) + len(value)) {
+					__put(f.text, name)
+					mid := len(f.text)
+					__put(f.text, value)
+					f.__mark(start, mid)
+				}
+				continue
+			}
+			i := h.__place(index)
+			if i < 0 {
+				return false
+			}
+			// Sized first: a list that refers to a long entry again and again
+			// costs no more than the limit.
+			if f.__count(len(h.entries[i].name) + len(h.entries[i].value)) {
+				__put(f.text, h.entries[i].name)
+				mid := len(f.text)
+				__put(f.text, h.entries[i].value)
+				f.__mark(start, mid)
+			}
+			continue
+		}
+		keep := b & 0xc0 == 0x40
+		bits := 4
+		if keep {
+			bits = 6
+		}
+		index := __integer(data, at, bits)
+		if index < 0 {
+			return false
+		}
+		if index == 0 {
+			if !h.__string(data, at, f.text) {
+				return false
+			}
+		} else if index <= 61 {
+			__put(f.text, __static_name(index))
+		} else {
+			i := h.__place(index)
+			if i < 0 {
+				return false
+			}
+			__put(f.text, h.entries[i].name)
+		}
+		mid := len(f.text)
+		if !h.__string(data, at, f.text) {
+			return false
+		}
+		if keep {
+			size := len(f.text) - start + 32
+			h.__evict(h.max - size)
+			if size <= h.max {
+				h.entries.append(__Entry{name: __copy(f.text, start, mid), value: __copy(f.text, mid, len(f.text))})
+				h.size += size
+			}
+		}
+		if f.__count(len(f.text) - start) {
+			f.__mark(start, mid)
+		} else {
+			f.text.truncate(start)
+		}
+	}
+	return true
+}
+
+// ---- writing ----
+
+func __put_integer(out mut []byte, first byte, n int, value int) {
+	mask := (1 << n) - 1
+	if value < mask {
+		out.append(first | byte(value))
+		return
+	}
+	out.append(first | byte(mask))
+	v := value - mask
+	for v >= 128 {
+		out.append(byte(v & 127 | 128))
+		v >>= 7
+	}
+	out.append(byte(v))
+}
+
+// __put_status writes ":status".
+func __put_status(out mut []byte, status int) {
+	switch status {
+	case 200: out.append(0x88)
+	case 204: out.append(0x89)
+	case 206: out.append(0x8a)
+	case 304: out.append(0x8b)
+	case 400: out.append(0x8c)
+	case 404: out.append(0x8d)
+	case 500: out.append(0x8e)
+	default:
+		out.append(0x08) // a literal value for the static name 8
+		out.append(3)
+		__put_int(out, status)
+	}
+}
+
+// __put_field writes a header as a literal, its name in lower case.
+func __put_field(out mut []byte, name string, value string) {
+	out.append(0)
+	__put_integer(out, 0, 7, len(name))
+	for i := 0; i < len(name); i++ {
+		out.append(__lower(name[i]))
+	}
+	__put_integer(out, 0, 7, len(value))
+	__put(out, value)
+}
