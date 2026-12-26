@@ -67,7 +67,7 @@ func TestServices(t *testing.T) {
 		for _, fo := range p.funcs {
 			c.prepare(fo)
 			if s, ok := usesNote(fo.d.Doc); ok {
-				marked[owner{p, fo.d}.name()] = s
+				marked[owner{pkg: p, decl: fo.d}.name()] = s
 				for _, s := range s {
 					if !slices.Contains(service.All, s) {
 						t.Errorf("%s: %s is no service", fo.d.Pos, s)
@@ -113,7 +113,7 @@ func TestServices(t *testing.T) {
 			}
 		}
 		if len(missing) > 0 {
-			t.Errorf("%s: %s needs the line \"// Uses: %s\" (%s)", fo.d.Pos, owner{fo.pkg, fo.d}.name(), strings.Join(append(own, missing...), ", "), strings.Join(how, "; "))
+			t.Errorf("%s: %s needs the line \"// Uses: %s\" (%s)", fo.d.Pos, owner{pkg: fo.pkg, decl: fo.d}.name(), strings.Join(append(own, missing...), ", "), strings.Join(how, "; "))
 		}
 	}
 	for _, p := range c.pkgList {

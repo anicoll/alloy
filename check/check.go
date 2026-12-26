@@ -165,6 +165,7 @@ type checker struct {
 	funcs   []*hir.Func
 	deps    map[*hir.Func][]*hir.Func
 	owners  map[*hir.Func]owner // of functions with a source
+	boxed   map[*hir.Func][]boxing
 	insts   int
 
 	under      map[*types.Type]*types.Type // distinct type -> what it's made of
@@ -210,7 +211,7 @@ type mutSite struct {
 
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
-		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]string{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{},
+		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]string{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {

@@ -1106,7 +1106,7 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 			in.hf.Params = append(in.hf.Params, &hir.Local{Name: paramName(fo, i), Type: p, Pos: d.Pos})
 		}
 		c.deps[in.hf] = []*hir.Func{}
-		c.owners[in.hf] = owner{fo.pkg, d}
+		c.owners[in.hf] = owner{pkg: fo.pkg, decl: d}
 		c.funcs = append(c.funcs, in.hf)
 	case c.insts > 200000 || len(name) > 3000:
 		c.errf(pos, "%s needs endlessly many instantiations", d.Name)

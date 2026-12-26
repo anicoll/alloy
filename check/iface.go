@@ -238,6 +238,7 @@ func (f *fn) implements(o *opd, t, want *types.Type) (int, bool) {
 	for _, m := range c.vtables[i].Methods {
 		f.dep(m)
 	}
+	c.boxed[f.hf] = append(c.boxed[f.hf], boxing{t, want})
 	return i, true
 }
 

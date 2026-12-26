@@ -952,7 +952,7 @@ func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block,
 	}
 	f.pop()
 	c.deps[f.hf] = append([]*hir.Func{}, f.deps...)
-	c.owners[f.hf] = owner{f.pkg, decl}
+	c.owners[f.hf] = newOwner(f.pkg, decl, f.hf, f.env)
 	c.funcs = append(c.funcs, f.hf)
 }
 

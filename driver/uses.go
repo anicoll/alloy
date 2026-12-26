@@ -30,7 +30,7 @@ func ReportUses(dir, module string, w io.Writer) error {
 	if err := l.embedded(); err != nil {
 		return err
 	}
-	packages, err := l.packages(p.Modules[module])
+	packages, broken, err := l.packages(p.Modules[module])
 	if err != nil {
 		return err
 	}
@@ -51,10 +51,16 @@ func ReportUses(dir, module string, w io.Writer) error {
 		return cmp.Or(failed, err)
 	}
 	// Errors, among them that nothing here uses the imports, are for the build.
-	if !l.d.HasErrors() {
+	func() {
+		defer func() {
+			// The checker is made for programs without syntax errors.
+			if r := recover(); r != nil {
+				l.d.Errorf(ast.Pos{File: module}, "%v", r)
+			}
+		}()
 		check.Check(&l.in, &l.d)
-	}
-	bad := slices.ContainsFunc(l.d.Diags, func(d diag.Diag) bool { return d.Pos.File != "main.alloy" })
+	}()
+	bad := broken || slices.ContainsFunc(l.d.Diags, func(d diag.Diag) bool { return d.Pos.File != "main.alloy" })
 
 	uses := *l.in.Uses
 	var lines []string
@@ -81,19 +87,26 @@ func ReportUses(dir, module string, w io.Writer) error {
 }
 
 // packages lists the import paths of the packages of a module, programs and
-// tests left out.
-func (l *loader) packages(m *mod.Module) ([]string, error) {
-	var out []string
-	err := filepath.WalkDir(m.Dir, func(name string, e fs.DirEntry, err error) error {
+// tests left out, and says whether it left out some with syntax errors.
+func (l *loader) packages(m *mod.Module) (out []string, broken bool, err error) {
+	err = filepath.WalkDir(m.Dir, func(name string, e fs.DirEntry, err error) error {
 		if err != nil || !e.IsDir() {
 			return err
 		}
-		if name != m.Dir && (strings.HasPrefix(e.Name(), ".") || mod.IsRoot(name)) {
+		if name != m.Dir && (strings.HasPrefix(e.Name(), ".") || e.Name() == "testdata" || mod.IsRoot(name)) {
 			return filepath.SkipDir
 		}
-		files, err := l.dirFiles(name, false)
-		if err != nil || len(files) == 0 || slices.ContainsFunc(files, func(f *ast.File) bool { return f.Package == "main" }) {
+		var try loader
+		files, err := try.dirFiles(name, false)
+		if err != nil || len(files) == 0 {
 			return err
+		}
+		if try.d.HasErrors() {
+			broken = true
+			return nil
+		}
+		if slices.ContainsFunc(files, func(f *ast.File) bool { return f.Package == "main" }) {
+			return nil
 		}
 		rel, err := filepath.Rel(m.Dir, name)
 		if err != nil {
@@ -104,5 +117,5 @@ func (l *loader) packages(m *mod.Module) ([]string, error) {
 		}
 		return nil
 	})
-	return out, err
+	return out, broken, err
 }

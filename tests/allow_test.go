@@ -60,6 +60,9 @@ func TestAllow(t *testing.T) {
 		{"embedded", `"http"`, "type T struct{ http.Client }\n\nfunc F() {\n\tt := T{Client: http.NewClient()}\n\t_ = t.Get(\"x\")\n}", "net", "http.Client.Get"},
 		{"String method", `"os"` + "\n\t" + `"fmt"`, "type T struct{ n int }\n\nfunc (t T) String() string { return os.Hostname().or(\"\") }\n\nfunc F() { _ = fmt.Sprint(T{n: 1}) }", "env", "dep.T.String -> os.Hostname"},
 		{"generated", `"os"`, "func each() Gen[int] {\n\treturn gen(func(yield func(int) bool) { _ = yield(os.Getpid()) })\n}\n\nfunc F() {\n\tfor x := range each() {\n\t\t_ = x\n\t}\n}", "process", "os.Getpid"},
+		{"interface to interface", `"os/exec"`, "type any1 interface{}\n\ntype runner interface { Run() Result[exec.Output] }\n\nfunc F() {\n\tvar x any1 = exec.Command(\"x\")\n\tmatch x {\n\t\tr runner => { _ = r.Run() }\n\t\t_ => {}\n\t}\n}", "exec", "exec.Cmd.Run"},
+		{"interface converted elsewhere", `"http"`, "type any1 interface{}\n\ntype getter interface { Get(url string) Result[http.Response] }\n\nfunc g(x own any1) {\n\tif c getter := x {\n\t\t_ = c.Get(\"x\")\n\t}\n}\n\nfunc F() { g(http.NewClient()) }", "net", "dep.g -> http.Client.Get"},
+		{"type argument of its own", `"http"`, "type getter interface { Get(url string) Result[http.Response] }\n\ntype S[T getter] struct{ v T }\n\nfunc (s S[T]) M() { _ = s.v.Get(\"x\") }\n\nfunc F() { S[http.Client]{v: http.NewClient()}.M() }", "net", "dep.S.M -> http.Client.Get"},
 		{"drop", `"os"`, "type T struct{ n int }\n\nfunc (t mut T) drop() { _ = os.Remove(\"x\") }\n\nfunc F() {}", "files", "dep.T.drop -> os.Remove"},
 		{"descriptor", `"os"`, "func F() { _ = os.NewFile(1).WriteString(\"x\") }", "files", "os.NewFile"},
 		{"standard output", `"os"`, "func F() { _ = os.Stdout().WriteString(\"x\") }", "stdio", "os.Stdout"},
@@ -141,6 +144,14 @@ func main() {
 }
 `, "")
 
+	// The program chooses what an interface parameter or a type parameter is.
+	const fetch = "package dep\n\nimport \"http\"\n\ntype getter interface { Get(url string) Result[http.Response] }\n\n" +
+		"func Fetch(g own getter) {\n\tf := func() { _ = g.Get(\"x\") }\n\tf()\n\tagain(g)\n}\n\nfunc again(g getter) { _ = g.Get(\"y\") }\n\nfunc Both[T getter](xs []T) {\n\tfor _, x := range xs {\n\t\tagain(x)\n\t}\n}\n"
+	const hands = "package main\n\nimport (\n\t\"http\"\n\t\"example.com/bob/dep\"\n)\n\nfunc main() {\n\tdep.Fetch(http.NewClient())\n\tdep.Both([]http.Client{http.NewClient()})\n}\n"
+	a.try(fetch, hands, "")
+	a.try(fetch+"\nfunc F() { Fetch(http.NewClient()) }\n", hands, "", "http.Client.Get")
+	a.try(strings.Replace(fetch, "\tf()\n", "", 1)+"\nfunc New() S[http.Client] { return S[http.Client]{v: http.NewClient()} }\n\ntype S[T getter] struct{ v T }\n\nfunc (s S[T]) M() { _ = s.v.Get(\"x\") }\n", strings.Replace(callsF, "dep.F()", "dep.New().M()", 1), "", "dep.S.M -> http.Client.Get")
+
 	// An empty os.File would be standard input.
 	a.try("package dep\n\nimport \"os\"\n\nfunc F() { _ = os.File{} }\n", callsF, "", "os.File can only be made by the functions of its package")
 
@@ -209,6 +220,11 @@ func TestAllowModules(t *testing.T) {
 	r.run(app, 1, args("run ."), "the module example.com/x/cat uses net", "cat.G -> fetch.Get -> http.Get")
 	allow("allow example.com/x/cat net // it fetches cats\nallow example.com/x/gone files\n")
 	r.run(app, 0, args("run ."), "x!")
+
+	// What doesn't parse hides nothing else.
+	f.commit("example.com/x/broken", map[string]string{"alloy.mod": "module example.com/x/broken\n",
+		"a.alloy": "package broken\n\nimport \"os\"\n\nfunc A() { _ = os.Remove(\"x\") }\n", "testdata/bad.alloy": "package bad\n\nfunc {{{\n", "sub/bad.alloy": "package bad\n\nfunc {{{\n"}, "v1.0.0")
+	r.run(app, 0, args("get example.com/x/broken"), "broken.A -> os.Remove", "allow example.com/x/broken files", "example.com/x/broken has errors")
 
 	r.run(app, 0, args("mod tidy"), "dropped the allow line of example.com/x/gone")
 	text, _ := os.ReadFile(filepath.Join(app, "alloy.mod"))
