@@ -74,6 +74,19 @@ func TestModules(t *testing.T) {
 	if d := c.diagnostics(uri); d != "" {
 		t.Fatalf("diagnostics:\n%s", d)
 	}
+	// A dependency that uses what isn't allowed: said at the import.
+	const reads = "package tables\n\nimport \"os\"\n\nfunc Title() string { return os.Getenv(\"T\").or(\"\") }\n"
+	write(filepath.Join(tmp, "tables/alloy.mod"), "module example.com/bob/tables\n")
+	write(filepath.Join(tmp, "tables/tables.alloy"), reads)
+	projectFile, err := os.ReadFile(filepath.Join(app, "alloy.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(app, "alloy.mod"), string(projectFile)+"replace example.com/bob/tables => ../tables\n")
+	if d := open().diagnostics(uri); !strings.Contains(d, "4:1 in example.com/bob/tables: the module example.com/bob/tables uses env, which alloy.mod doesn't allow it") {
+		t.Errorf("not allowed:\n%s", d)
+	}
+	write(filepath.Join(app, "alloy.mod"), string(projectFile))
 	at := params(uri, where(main, "Title", 1, 1))
 	r, _ := c.call("textDocument/definition", at)
 	in := uriOf(filepath.Join(cache, "example.com/bob/tables@v1.0.0/tables.alloy"))

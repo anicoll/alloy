@@ -543,6 +543,7 @@ func __check_request(r ClientRequest) Result[void] {
 // Do sends a request and reads the whole response, following redirects. A
 // status such as 404 is not an error. A redirect from https to http that would
 // send the body again is an error.
+// Uses: net
 func (c Client) Do(r ClientRequest) Result[Response] {
 	__check_request(r)?
 	method := r.Method.clone()
@@ -859,6 +860,7 @@ func [R io.Reader] (c Client) __stream(r ClientRequest, source mut R, length int
 // arrived: the body is read from the result, piece by piece. Redirects are
 // followed. Client.Timeout covers everything up to the header, and then each
 // Read. MaxBodyBytes doesn't apply.
+// Uses: net
 func (c Client) Open(r ClientRequest) Result[StreamResponse] {
 	none := __Nothing{}
 	return c.__stream(r, none, -2, false)
@@ -874,6 +876,7 @@ func (c Client) Open(r ClientRequest) Result[StreamResponse] {
 // been sent the request isn't retried on a new connection. A server that
 // refuses an upload may close the connection before its answer is read, which
 // is then an Err; SetHeader("Expect", "100-continue") asks first.
+// Uses: net
 func [R io.Reader] (c Client) Upload(r ClientRequest, body mut R, length int) Result[StreamResponse] {
 	if len(r.Body) > 0 || length < -1 {
 		return Err(errorf("http: Upload takes no r.Body, and a length of -1 or more"))
@@ -883,6 +886,7 @@ func [R io.Reader] (c Client) Upload(r ClientRequest, body mut R, length int) Re
 
 // Get fetches a URL. It blocks until the body is read, and returns Err if the
 // exchange fails; a status such as 404 is not an error.
+// Uses: net
 func (c Client) Get(url string) Result[Response] {
 	r := NewRequest("GET", url)
 	return c.Do(r)
@@ -890,6 +894,7 @@ func (c Client) Get(url string) Result[Response] {
 
 // Post sends body to a URL with the given Content-Type. It blocks, and returns
 // Err as Get does.
+// Uses: net
 func (c Client) Post(url string, content_type string, body []byte) Result[Response] {
 	r := NewRequest("POST", url)
 	r.SetHeader("Content-Type", content_type)
@@ -899,12 +904,14 @@ func (c Client) Post(url string, content_type string, body []byte) Result[Respon
 
 // Get fetches a URL with a client of its own. Use a Client to reuse
 // connections.
+// Uses: net
 func Get(url string) Result[Response] {
 	c := NewClient()
 	return c.Get(url)
 }
 
 // Post is Client.Post with a client of its own.
+// Uses: net
 func Post(url string, content_type string, body []byte) Result[Response] {
 	c := NewClient()
 	return c.Post(url, content_type, body)

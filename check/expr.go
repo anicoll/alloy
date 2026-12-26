@@ -1539,6 +1539,15 @@ func (f *fn) structLit(e *ast.CompositeLit, t *types.Type) *opd {
 		last = at
 		order = append(order, at)
 	}
+	// A value that has something to close is made by its package alone: the empty
+	// os.File would be standard input.
+	if o := origin(t); ok && t.Named.DropFn != "" && o != nil && o.pkg.kind != pkgUser {
+		for i, x := range lit.Fields {
+			if name := t.Named.Fields[i].Name; x == nil && !f.visible(t.Named.Pkg, name) {
+				return f.bad(e.Pos, "%s can only be made by the functions of its package: its field %s is not exported", c.ts(t), name)
+			}
+		}
+	}
 	for i, x := range lit.Fields {
 		if x == nil {
 			z := f.zero(t.Named.Fields[i].Type, e.Pos, "field "+t.Named.Fields[i].Name+" of "+c.ts(t))

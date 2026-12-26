@@ -279,3 +279,9 @@ func (p *Project) sorted() []*Module {
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
+
+// IsRoot reports whether a directory is the top of a module.
+func IsRoot(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, FileName))
+	return err == nil
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/anicoll/alloy/driver"
 	"github.com/anicoll/alloy/mod"
 )
 
@@ -17,7 +18,11 @@ func getCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, "usage: alloyc get PATH[@VERSION]\nRequires a module: its latest release, or a version, tag, branch or commit.")
 		return 2
 	}
-	return report(mod.Get(".", args[0], os.Stderr))
+	module, err := mod.Get(".", args[0], os.Stderr)
+	if err == nil {
+		err = driver.ReportUses(".", module, os.Stderr)
+	}
+	return report(err)
 }
 
 func modCmd(args []string) int {

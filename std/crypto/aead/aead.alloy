@@ -42,6 +42,7 @@ func __emptyKey() Key {
 }
 
 // NewKey makes a random key.
+// Uses: random
 func NewKey() Key {
 	k := __emptyKey()
 	rand.__os_fill(k.p, KeySize)
@@ -87,6 +88,7 @@ func __reason(p rawptr[byte]) string {
 
 // Seal encrypts plaintext. The result is a random 12 byte nonce, the encrypted
 // message and a 16 byte tag, Overhead bytes more than plaintext in all.
+// Uses: nothing
 func (k Key) Seal(plaintext []byte, additional []byte) Result[[]byte] {
 	n := len(plaintext)
 	if n > __maxMessage {

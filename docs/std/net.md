@@ -17,11 +17,15 @@ func Dial(network string, address string) Result[Conn]
 
 Dial connects to "host:port" ("tcp", "udp") or a path ("unix").
 
+Uses: net
+
 ```
 func DialTimeout(network string, address string, d time.Duration) Result[Conn]
 ```
 
 DialTimeout is Dial with a limit on the lookup and the connect together.
+
+Uses: net
 
 ```
 func IsCancelled(e error) bool
@@ -42,17 +46,23 @@ func Listen(network string, address string) Result[Listener]
 Listen accepts on "host:port" ("tcp"; ":0" picks a port) or a path
 ("unix"), which is removed when the listener closes.
 
+Uses: net
+
 ```
 func ListenPacket(network string, address string) Result[PacketConn]
 ```
 
 ListenPacket opens a UDP socket on "host:port".
 
+Uses: net
+
 ```
 func LookupHost(name string) Result[[]string]
 ```
 
 LookupHost gives the IP addresses of a name.
+
+Uses: net
 
 ## Types
 
@@ -179,6 +189,8 @@ func (l mut Listener) Close()
 ```
 
 Close closes the listener now, and removes the file of a unix one.
+
+Uses: nothing
 
 ```
 func (l mut Listener) SetTimeout(d time.Duration)

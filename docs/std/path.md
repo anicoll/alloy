@@ -16,6 +16,8 @@ func Abs(p string) Result[string]
 
 Abs is the path from the root, cleaned.
 
+Uses: process
+
 ```
 func Base(p string) &string
 ```
@@ -46,6 +48,8 @@ func Glob(pattern string) Result[[]string]
 
 Glob lists the files that match a pattern, in order. Only a bad pattern is an
 error.
+
+Uses: files
 
 ```
 func IsAbs(p string) bool

@@ -24,16 +24,19 @@ func __mask(sigs []os.Signal) uint64 {
 
 // Notify returns a channel that receives these signals, which no longer end the
 // program. With several channels for one signal, one of them gets it.
+// Uses: process
 func Notify(sigs ...os.Signal) chan os.Signal {
 	return __chan_signal[os.Signal](__mask(sigs))
 }
 
 // Ignore makes these signals have no effect on the program.
+// Uses: process
 func Ignore(sigs ...os.Signal) {
 	rt_signal_ignore(__mask(sigs))
 }
 
 // Reset gives the signals their usual effect again.
+// Uses: process
 func Reset(sigs ...os.Signal) {
 	rt_signal_reset(__mask(sigs))
 }
