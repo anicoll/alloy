@@ -2,6 +2,8 @@ package driver
 
 import (
 	"bytes"
+	"cmp"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -15,6 +17,7 @@ import (
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/lower"
 	"github.com/anicoll/alloy/mir"
+	"github.com/anicoll/alloy/mod"
 	"github.com/anicoll/alloy/opt"
 	"github.com/anicoll/alloy/own"
 	"github.com/anicoll/alloy/parser"
@@ -84,7 +87,8 @@ func (l *loader) dirFiles(dir string, withTests bool) ([]*ast.File, error) {
 }
 
 // user loads the main package and, breadth first, the directories it imports.
-// A package's key is its path from the main package's directory.
+// A package's key is its path from the main package's directory, or in a
+// program with an alloy.mod its import path (see loadModules).
 func (l *loader) user(input string) error {
 	fi, err := os.Stat(input)
 	if err != nil {
@@ -111,6 +115,21 @@ func (l *loader) user(input string) error {
 		main = []*ast.File{l.parse(input, src)}
 	}
 	l.in.User[""] = main
+	project, err := mod.Load(root)
+	if err != nil {
+		return err
+	}
+	if project != nil {
+		var failed error
+		_, err := loadModules(project, &l.in, root, func(dir string) []*ast.File {
+			files, err := l.dirFiles(dir, false)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				failed = err
+			}
+			return files
+		})
+		return cmp.Or(failed, err)
+	}
 	queue := []string{""}
 	for i := 0; i < len(queue); i++ {
 		from := queue[i]
@@ -166,6 +185,10 @@ func (l *loader) failed(o *Options) bool {
 func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}}, tests: o.tests}
 	l.d.Source = stdSource
+	// Before the user's packages: their symbols must not clash with std's.
+	if err := l.embedded(); err != nil {
+		return nil, err
+	}
 	if err := l.user(o.Input); err != nil {
 		return nil, err
 	}
@@ -196,9 +219,6 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 			return nil, ErrDiagnostics
 		}
 		return nil, o.emitText(b.Bytes())
-	}
-	if err := l.embedded(); err != nil {
-		return nil, err
 	}
 	if l.failed(o) {
 		return nil, ErrDiagnostics

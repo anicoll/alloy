@@ -115,6 +115,8 @@ Hello, world!
 | Command | Does |
 |---|---|
 | `alloyc new NAME` | creates a program with a test |
+| `alloyc get PATH[@VERSION]` | requires a module of another repository |
+| `alloyc mod init PATH`, `download`, `tidy`, `verify` | manage `alloy.mod` and `alloy.sum` |
 | `alloyc run <file or dir> [args]` | builds and runs |
 | `alloyc build [-o out] [file or dir]` | builds an executable |
 | `alloyc check [file or dir]` | reports errors only |
@@ -130,6 +132,33 @@ Hello, world!
 
 A directory is one package. A package of your own in a subdirectory is imported
 as `import "./name"`.
+
+## Packages from other repositories
+
+A project can use packages from git repositories, each at a fixed version. There
+is no central registry.
+
+To publish a library, put an `alloy.mod` at the top of its repository and push a
+version tag:
+
+```sh
+alloyc mod init github.com/bob/tables   # writes alloy.mod
+git add alloy.mod tables.alloy
+git commit -m "First release"
+git tag v1.0.0
+git push origin main v1.0.0
+```
+
+To use it:
+
+```sh
+alloyc mod init github.com/ann/report   # once, in your project
+alloyc get github.com/bob/tables        # its latest release
+```
+
+Then `import "github.com/bob/tables"`. Commit `alloy.mod` and `alloy.sum`. On
+another machine, `alloyc mod download` fetches them. Building never uses the
+network. [docs/PACKAGES.md](docs/PACKAGES.md) has the rules.
 
 `fmt` fixes indentation, spacing, alignment and blank lines. It does not move
 line breaks.

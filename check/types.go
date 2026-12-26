@@ -1,8 +1,10 @@
 package check
 
 import (
+	"cmp"
 	"fmt"
 	"go/constant"
+	"slices"
 	"strings"
 
 	"github.com/anicoll/alloy/ast"
@@ -1003,6 +1005,24 @@ func (c *checker) dropMethod(t *types.Type) string {
 
 // instantiate returns the instance of fo for the types in env, checking its
 // body later.
+func sameSignature(a, b *inst) bool {
+	return a.result == b.result && slices.Equal(a.params, b.params)
+}
+
+// externClashes reports the extern functions that were declared with two
+// signatures. It runs after every body has been checked, whose errors can be
+// taken back.
+func (c *checker) externClashes() {
+	var at []ast.Pos
+	for pos := range c.clashes {
+		at = append(at, pos)
+	}
+	slices.SortFunc(at, func(a, b ast.Pos) int { return cmp.Compare(a.String(), b.String()) })
+	for _, pos := range at {
+		c.errf(pos, "extern func %s is declared elsewhere with another signature", c.clashes[pos]).Help = "a C function has one: write it as std or the other declaration does"
+	}
+}
+
 func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.Pos) *inst {
 	var key strings.Builder
 	var targs, recvArgs []string
@@ -1023,12 +1043,6 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 		return in
 	}
 	d := fo.d
-	if d.Extern {
-		if in := c.externs[d.Name]; in != nil {
-			fo.insts[key.String()] = in
-			return in
-		}
-	}
 	s := &tscope{pkg: fo.pkg, file: fo.file, env: env}
 	in := &inst{obj: fo, env: env, hf: &hir.Func{Pos: d.Pos, Extern: d.Extern}}
 	fo.insts[key.String()] = in
@@ -1069,7 +1083,20 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 			c.errf(d.Pos, "%s belongs to the runtime and can't be declared here", name)
 			fo.bad = true
 		}
-		c.externs[name] = in
+		if old := c.externs[name]; old == nil {
+			c.externs[name] = in
+		} else if sameSignature(old, in) && !fo.bad {
+			fo.insts[key.String()] = old
+			return old
+		} else if !fo.bad {
+			// Reported at the program's declaration, whichever came first. Each
+			// keeps its own signature, so that std is checked against std's.
+			at := in
+			if fo.pkg.std() {
+				at = old
+			}
+			c.clashes[at.obj.d.Pos] = name
+		}
 	}
 	in.hf.Sym, in.hf.Result = name, in.result
 	c.insts++

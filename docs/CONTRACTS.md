@@ -32,6 +32,9 @@ mir.Verify(p *mir.Program) error             // structural checks, in mir/verify
 ```
 
 `check.Input` holds the parsed files of each package: prelude, std and user.
+For a program with an `alloy.mod`, package `mod` and the driver also say what
+each import means and what each package's symbols start with (`Imports`,
+`Prefixes`); the checker doesn't look for packages itself then.
 std sources are embedded with `embed` from `std`.
 
 ## Data layout and calling convention (codegen, runtime, std)

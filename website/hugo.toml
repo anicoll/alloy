@@ -63,6 +63,12 @@ staticDir = "website/static"
   weight = 20
 
 [[menu.main]]
+  name = "Packages"
+  url = "/language/packages/"
+  parent = "Language"
+  weight = 25
+
+[[menu.main]]
   name = "Stability"
   url = "/language/stability/"
   parent = "Language"
