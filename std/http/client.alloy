@@ -824,7 +824,7 @@ func [R io.Reader] (c Client) __open(u __URL, head []byte, body []byte, source m
 			got := c.__h2_get(u, key, block, method, !upload && len(body) == 0, started, retried)?
 			if Some(q) := got.request.take() {
 				used := false
-				match c.__h2_open(move(q), body, source, length, upload, asked, expect, started, used) {
+				match c.__h2_open(q, body, source, length, upload, asked, expect, started, used) {
 					Ok(res) => return Ok(res)
 					Err(e) => {
 						if c.__h2_again(q, got.reused, method, used, e, started, retried, refusals) {

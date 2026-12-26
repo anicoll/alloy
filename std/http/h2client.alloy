@@ -2,6 +2,7 @@ package http
 
 import (
 	"crypto/tls"
+	"io"
 	"net"
 	"strings"
 	"time"
@@ -53,6 +54,7 @@ type __H2State struct {
 	kicked    bool   // the reader is to look up from its read
 	greeted   bool   // the server's SETTINGS have come
 	closing   bool   // no new streams
+	suspect   bool   // a request timed out and nothing was heard: ask first
 	limit     int    // of streams at once
 	heard     int    // when the server was last heard from
 	why       string // the connection is no use
@@ -101,7 +103,7 @@ func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
 	m.ctl.append(6) // MAX_HEADER_LIST_SIZE
 	__put32(m.ctl, __clientHeaders)
 	m.__note(__fWindow, 0, __connWindow - 65535)
-	st := __H2State{mux: m, in: __Input{buf: make([]byte, 32768), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, kicked: false, greeted: false, closing: false, limit: __maxStreams, heard: __now(), why: ""}
+	st := __H2State{mux: m, in: __Input{buf: make([]byte, 32768), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
 	return shared(__H2Conn{conn: conn, st: mutex(st)})
 }
 
@@ -263,6 +265,7 @@ func (h shared[__H2Conn]) __read(at int) bool {
 		}
 		if came {
 			s.heard = __now()
+			s.suspect = false
 		}
 		code := 0
 		for code == 0 && !s.mux.dead && __whole(in) && len(s.mux.ctl) < __queuedMost {
@@ -539,7 +542,7 @@ func (r __H2Request) __until(want int, collect bool, at int, begun int) Result[v
 			if i < 0 {
 				return __H2Step{over: true, why: "http: the stream is closed", lead: false, wait: None}
 			}
-			if s.mux.streams[i].reset && !(want == __wHead && s.mux.streams[i].status != 0) {
+			if s.mux.streams[i].reset && !(want == __wHead && s.mux.streams[i].status != 0) && !(want == __wSettings && s.greeted) {
 				return __H2Step{over: true, why: s.mux.streams[i].why.clone(), lead: false, wait: None}
 			}
 			if s.__ready(i, want) || (collect && s.mux.streams[i].pos < len(s.mux.streams[i].recv)) {
@@ -552,10 +555,9 @@ func (r __H2Request) __until(want int, collect bool, at int, begun int) Result[v
 				return __H2Step{over: true, why: "http: operation cancelled", lead: false, wait: None}
 			}
 			if at != 0 && __now() >= at {
-				// A connection that says nothing at all may be dead: new
-				// requests are to make their own.
+				// A connection that says nothing at all may be dead.
 				if want != __wProceed && s.heard < begun {
-					s.closing = true
+					s.suspect = true
 				}
 				return __H2Step{over: true, why: "http: i/o timeout", lead: false, wait: None}
 			}
@@ -723,33 +725,59 @@ func __h2_in(d time.Duration) int {
 
 // ---- streams and connections ----
 
-// __open sends a request's header on a new stream; 0 if the connection takes no
-// more. bodyless says that the response has no body, as to HEAD.
-func (h shared[__H2Conn]) __open(block []byte, end bool, bodyless bool) int {
-	// Nobody has read since the last request: the server may have left.
+// __catch_up reads what has come to a connection that no request is on: the
+// server may have left. One that was silent when a request on it timed out has
+// to answer a PING within a second.
+func (h shared[__H2Conn]) __catch_up() {
+	asked := false
 	idle := h.get().st.with(func(s mut __H2State) bool {
 		if len(s.mux.streams) > 0 || s.reading || !s.greeted || s.mux.dead {
 			return false
 		}
+		if s.suspect {
+			asked = true
+			__put_frame(s.mux.ctl, 8, __fPing, 0, 0)
+			__put32(s.mux.ctl, 0)
+			__put32(s.mux.ctl, 0)
+		}
 		s.reading = true
 		return true
 	})
-	for n := 0; idle && n < 16; n++ {
-		idle = h.__read(1) && h.get().st.with(func(s mut __H2State) bool {
-			if s.reading || s.mux.dead {
+	if !idle {
+		return
+	}
+	at := 1
+	if asked {
+		at = rt_net_deadline(1000000000)
+		h.__flush(at)
+	}
+	for n := 0; n < 16; n++ {
+		came := h.__read(at)
+		again := h.get().st.with(func(s mut __H2State) bool {
+			if !came && s.suspect {
+				s.closing = true
+			}
+			if !came || s.reading || s.mux.dead {
 				return false
 			}
 			s.reading = true
 			return true
 		})
-		if !idle {
-			break
+		if !again {
+			return
 		}
+		at = 1
 	}
+	h.get().st.with(func(s mut __H2State) {
+		s.reading = false
+	})
+}
+
+// __open sends a request's header on a new stream; 0 if the connection takes no
+// more. bodyless says that the response has no body, as to HEAD.
+func (h shared[__H2Conn]) __open(block []byte, end bool, bodyless bool) int {
+	h.__catch_up()
 	return h.get().st.with(func(s mut __H2State) int {
-		if idle {
-			s.reading = false
-		}
 		if !s.__has_room() {
 			return 0
 		}
@@ -815,6 +843,13 @@ func (r mut __H2Request) __close() {
 			}
 		}
 	})
+}
+
+// __hand_over gives the stream to a new handle, which is what closes it.
+func (r mut __H2Request) __hand_over() __H2Request {
+	id := r.id
+	r.id = 0
+	return __H2Request{h: r.h.clone(), pool: r.pool.clone(), key: r.key.clone(), most: r.most, id: id, got: r.got}
 }
 
 // __H2Got is what a request gets to go out on: a stream that is open for it, or
@@ -1045,7 +1080,7 @@ func (c Client) __h2_exchange(q mut __H2Request, body []byte, asked bool, starte
 }
 
 // __h2_open is __open on a stream.
-func [R io.Reader] (c Client) __h2_open(q own __H2Request, body []byte, source mut R, length int, upload bool, asked bool, expect bool, started time.Time, used mut bool) Result[StreamResponse] {
+func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source mut R, length int, upload bool, asked bool, expect bool, started time.Time, used mut bool) Result[StreamResponse] {
 	per := c.Timeout
 	var limit time.Duration = time.Duration(0)
 	if !upload {
@@ -1111,7 +1146,7 @@ func [R io.Reader] (c Client) __h2_open(q own __H2Request, body []byte, source m
 				}
 			}
 			if !ended {
-				_ = q.__send(none[:], true, __h2_in(per), __now(), false, none, 0)?
+				_ = q.__send([]byte{}, true, __h2_in(per), __now(), false, none, 0)?
 			}
 		}
 		at = __h2_in(per)
@@ -1131,7 +1166,7 @@ func [R io.Reader] (c Client) __h2_open(q own __H2Request, body []byte, source m
 	}
 	var wire Option[__Wire] = None
 	if !empty {
-		wire = Some(__Wire{h2: Some(q), conn: None, in: __Input{buf: []byte{}, pos: 0, end: 0}, frame: __framing(-2), per: per, reuse: false, pool: c.pool.clone(), key: "", gen: 0, most: 0})
+		wire = Some(__Wire{h2: Some(q.__hand_over()), conn: None, in: __Input{buf: []byte{}, pos: 0, end: 0}, frame: __framing(-2), per: per, reuse: false, pool: c.pool.clone(), key: "", gen: 0, most: 0})
 	}
 	return Ok(StreamResponse{Status: res.Status, Proto: "HTTP/2.0", URL: "", head: answer, wire: wire, unzip: None, packed: packed, failed: ""})
 }
