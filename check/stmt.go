@@ -581,7 +581,7 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 		f.quietly(func() { f.argOpd(&rhs, nil) })
 		return
 	}
-	if f.appendInPlace(lhs, p, rhs, pos) {
+	if f.appendInPlace(lhs, p, rhs, pos) || f.fmtAppendInPlace(lhs, p, rhs, pos) {
 		return
 	}
 	v := p.v

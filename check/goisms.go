@@ -15,13 +15,19 @@ var mapGrows = map[string]bool{"append": true, "extend": true, "insert": true}
 // mapListCall handles m[k].append(v): the list of k, empty if k is new, as
 // m[k] += v starts from zero.
 func (f *fn) mapListCall(x ast.Expr, name string, args []arg, pos ast.Pos) (*opd, bool) {
-	c := f.c
 	if !mapGrows[name] {
 		return nil, false
 	}
+	return f.withMapList(x, pos, nil, func(list *opd) *opd { return f.callMethod(list, name, args, nil, pos) })
+}
+
+// withMapList runs use on the list at m[k], where it is; a missing one starts
+// empty. It reports false if x is no such list, or not one of the type want.
+func (f *fn) withMapList(x ast.Expr, pos ast.Pos, want *types.Type, use func(list *opd) *opd) (*opd, bool) {
+	c := f.c
 	n := len(c.d.Diags)
 	m, k := f.mapIndex(x)
-	if m == nil || !c.isPrelude(m.t, "Map") || m.t.Named.Args[1].Kind != types.List {
+	if m == nil || !c.isPrelude(m.t, "Map") || m.t.Named.Args[1].Kind != types.List || want != nil && m.t.Named.Args[1] != want {
 		c.dropFnDiags(n)
 		return nil, false
 	}
@@ -36,13 +42,25 @@ func (f *fn) mapListCall(x ast.Expr, name string, args []arg, pos ast.Pos) (*opd
 		if r.isBad(c) {
 			return r
 		}
-		return f.callMethod(f.deref(f.hidden("e", r)), name, args, nil, pos)
+		return use(f.deref(f.hidden("e", r)))
 	}), true
 }
 
-// mapListAssign handles m[k] = append(m[k], v...).
+// mapListAssign handles m[k] = append(m[k], v...), and fmt.Append likewise.
 func (f *fn) mapListAssign(lhs ast.Expr, rhs arg, pos ast.Pos) bool {
 	call, ok := rhs.e.(*ast.Call)
+	if ok && repeatable(lhs) {
+		if name, ok := f.fmtAppendTo(lhs, call); ok {
+			o, ok := f.withMapList(lhs, pos, f.c.U.List(f.c.tByte), func(list *opd) *opd {
+				list.name = exprString(lhs)
+				return f.fmtInto(name, argsOf(call.Args[1:]), call.Fun.(*ast.Selector).X.Position(), list)
+			})
+			if ok {
+				f.emitOK(pos, o)
+			}
+			return ok
+		}
+	}
 	if !ok || len(call.Args) < 2 {
 		return false
 	}

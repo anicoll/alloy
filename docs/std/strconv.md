@@ -27,7 +27,7 @@ func FormatFloat(v float64, format byte, prec int, bits int) string
 
 FormatFloat formats v as Go does: format is 'f', 'e' or 'g' and friends,
 prec the number of digits (-1 for the fewest that read back the same), bits
-32 or 64.
+32 or 64. It panics if prec is over a million.
 
 ```
 func FormatInt(i int, base int) string

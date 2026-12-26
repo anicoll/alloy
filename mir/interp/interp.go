@@ -299,11 +299,18 @@ func (m *machine) placeLife(fr *frame, p mir.Place) (*cell, *life) {
 	for _, j := range p.Proj {
 		switch j.Kind {
 		case mir.ProjField:
-			a, ok := c.v.(*agg)
-			if !ok {
+			switch v := c.v.(type) {
+			case *agg:
+				c = v.c[j.N]
+			case header:
+				// The list that __fmt_on makes a __Fmt of: the struct is its
+				// one field.
+				if j.N != 0 {
+					m.fail("field %d of a list, in %s", j.N, m.name(fr, p))
+				}
+			default:
 				m.fail("field of %s, which has no value", m.name(fr, p))
 			}
-			c = a.c[j.N]
 		case mir.ProjVariant:
 			e, ok := c.v.(*enum)
 			if !ok {

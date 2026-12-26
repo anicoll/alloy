@@ -48,13 +48,20 @@ func FormatUint(i uint, base int) string {
 
 // FormatFloat formats v as Go does: format is 'f', 'e' or 'g' and friends,
 // prec the number of digits (-1 for the fewest that read back the same), bits
-// 32 or 64.
+// 32 or 64. It panics if prec is over a million.
 func FormatFloat(v float64, format byte, prec int, bits int) string {
 	f := __fmt_new()
-	var tmp [64]uint64
-	p := ptr_cast[byte](ptr_of(tmp))
-	n := rt_fmt_float(v, format, int32(min(prec, 100)), int32(bits), p)
-	f.__bytes(p, n)
+	if unlikely(prec > 100) { // may not fit
+		if prec > 1000000 {
+			panic("strconv: FormatFloat precision over 1000000")
+		}
+		f.__digits(v, format, prec, bits)
+	} else {
+		var tmp [64]uint64
+		p := ptr_cast[byte](ptr_of(tmp))
+		n := rt_fmt_float(v, format, int32(max(prec, -1)), int32(bits), p)
+		f.__bytes(p, n)
+	}
 	return __fmt_string(f)
 }
 

@@ -29,7 +29,7 @@ int32_t alloy_main(void) {
     } else {
       memcpy(&v, &u, 8);
     }
-    uint8_t buf[400];
+    static uint8_t buf[8192];  // prec + 320 at most
     int64_t n = rt_fmt_float(v, (uint8_t)verb, prec, bits, buf);
     fwrite(buf, 1, (size_t)n, stdout);
     putchar('\n');

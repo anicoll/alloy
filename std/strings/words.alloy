@@ -61,21 +61,45 @@ func __word_end(s string, i int) int {
 	p := str_ptr(s)
 	at := i
 	for at + 8 <= n {
-		// The lowest marked byte is the first one up to ' '. Those above it may
-		// be marked by a borrow.
+		// The lowest marked byte is the first one up to ' ' or beyond ASCII.
+		// Those above it may be marked by a borrow.
 		w := __load64(ptr_add(p, at))
-		m := (w - __ones8 * 33) & ^w & __high8
+		m := ((w - __ones8 * 33) | w) & __high8 // (x & ^w) | w is x | w
 		if m == 0 {
 			at += 8
 			continue
 		}
 		at += int(ctz(m)) >> 3
-		if likely(__is_space(ptr_load(ptr_add(p, at)))) {
+		c := ptr_load(ptr_add(p, at))
+		if likely(__is_space(c)) {
 			return at
+		}
+		if unlikely(c >= 128) {
+			return __word_end_wide(s, at)
 		}
 		at++
 	}
-	for at < n && !__is_space(ptr_load(ptr_add(p, at))) {
+	for at < n {
+		c := ptr_load(ptr_add(p, at))
+		if __is_space(c) {
+			break
+		}
+		if unlikely(c >= 128) {
+			return __word_end_wide(s, at)
+		}
+		at++
+	}
+	return at
+}
+
+// __word_end_wide is __word_end from a byte beyond ASCII on, a byte at a time.
+func __word_end_wide(s string, i int) int {
+	at := i
+	for at < len(s) {
+		c := s[at]
+		if __is_space(c) || c >= 128 && __wide_space(s, at) > 0 {
+			break
+		}
 		at++
 	}
 	return at

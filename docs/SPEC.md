@@ -451,7 +451,10 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   as values call the function of that name. `m[k].append(v)` and
   `m[k] = append(m[k], v)` on a map of lists start from an empty list. The
   `Result` of `fmt.Fprint*` may be discarded. `os.Exit` never returns, like
-  `panic`. `fmt.Fprintf(&b, ..)` writes to the builder `b`.
+  `panic`. `fmt.Fprintf(&b, ..)` writes to the builder `b`. `fmt.Append`,
+  `Appendf` and `Appendln` write at the end of a `[]byte` and give it back,
+  making no string on the way. They take the list over, as `append` does;
+  `b = fmt.Appendf(b, ..)` also works where `b` is only borrowed for writing.
 - `bufio.NewScanner`, `NewReader` and `NewWriter` borrow the file and keep a
   handle of their own (`File.Share`), so `defer f.Close()` still works.
 - Tests: `func TestX(t mut testing.T)` in `_test.alloy` files, run by
@@ -467,11 +470,20 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   from the optimiser. `b.StartTimer`, `StopTimer`, `ResetTimer`, `SetBytes`,
   `Errorf` and `Fatalf` work as in Go. There is no coverage report.
 
-`fmt.Println`, `Print`, `Printf`, `Sprintf`, `Eprintln`, `Eprintf` and `errorf` are
+`fmt.Println`, `Print`, `Printf`, `Sprintf`, `Appendf`, `Eprintln`, `Eprintf` and `errorf` are
 expanded at compile time from the static argument types. The format string
 must be a constant. Verbs: `%v %d %s %q %x %X %o %b %c %t %f %e %g %p %%` with width,
 precision, `-`, `0`, `+`. A `*` width or precision beyond a million is written as
-`%!(BADWIDTH)` or `%!(BADPREC)`. Structs, lists, maps, enums, Options print
+`%!(BADWIDTH)` or `%!(BADPREC)`. A float is written with as many decimals or
+digits as are asked for, as in Go; `strconv.FormatFloat` panics past a million.
+On a list or array of numbers, bools, strings or values with a `String` method
+(or lists of those), a verb other than a plain `%v` or `%s` applies to each
+element, as in Go (`%q` of `[]string` is `["a b"]`, `%3d` pads every number),
+except that `%x`, `%X` and `%q` take a `[]byte`, `[N]byte` or other list of a
+byte type as one string. Elements with a `String` method don't take `%x` or `%X`
+(except bytes). A width on a list of anything else, such as structs or maps,
+pads the whole list, not its fields.
+Structs, lists, maps, enums, Options print
 automatically with `%v`, in Go's style. Stdout is buffered and is flushed at
 exit, on panic, and before reading stdin when it is a terminal.
 

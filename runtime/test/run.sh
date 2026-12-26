@@ -104,9 +104,6 @@ func main() {
 			v = math.Float64frombits(u)
 		}
 		s := strconv.FormatFloat(v, verb, prec, bits)
-		if len(s) > 400 {
-			s = s[:400]
-		}
 		fmt.Fprintf(in, "%d %x %c %d\n", bits, u, verb, prec)
 		fmt.Fprintln(want, s)
 	}
@@ -130,6 +127,13 @@ func main() {
 		v, _ := strconv.ParseFloat("1e"+strconv.Itoa(i), 64)
 		specials = append(specials, v)
 	}
+	for _, v := range []float64{0.1, math.MaxFloat64, -math.MaxFloat64, math.SmallestNonzeroFloat64, 0x1.fffffffffffffp-1022, 0, 1e21} {
+		for _, vb := range verbs {
+			for _, p := range []int{100, 101, 120, 350, 400, 767, 800, 801, 1074, 1075, 5000} {
+				one(64, math.Float64bits(v), vb, p)
+			}
+		}
+	}
 	for _, v := range specials {
 		for _, vb := range verbs {
 			for _, p := range []int{-1, 0, 1, 3, 17} {
@@ -150,6 +154,11 @@ func main() {
 		one(32, uint64(r.Uint32()), verbs[(i/3)%3], -1)
 		if i%5 == 0 {
 			one(64, u, verbs[r.Intn(3)], r.Intn(20))
+		}
+		if i%200 == 0 {
+			// More digits than a double has, at sizes on both sides of them.
+			one(64, u, verbs[r.Intn(3)], []int{20, 100, 800, 1200}[r.Intn(4)]+r.Intn(400))
+			one(64, uint64(r.Intn(1000)+1), verbs[r.Intn(3)], 700+r.Intn(500)) // subnormal: the most digits
 		}
 		if i%3 == 0 {
 			v := math.Float64frombits(u)

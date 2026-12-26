@@ -62,6 +62,11 @@ RT_NOINLINE int64_t rt_pwrite(int32_t fd, const uint8_t *p, int64_t n, int64_t a
 
 RT_NOINLINE int64_t rt_fsync(int32_t fd) { RESULT(fsync(fd)); }
 
+#ifdef __APPLE__  // has no fdatasync that works
+#define fdatasync fsync
+#endif
+RT_NOINLINE int64_t rt_fdatasync(int32_t fd) { RESULT(fdatasync(fd)); }
+
 RT_NOINLINE int64_t rt_ftruncate(int32_t fd, int64_t size) { RESULT(ftruncate(fd, size)); }
 
 RT_NOINLINE int64_t rt_seek(int32_t fd, int64_t offset, int64_t whence) { RESULT(lseek(fd, offset, (int)whence)); }

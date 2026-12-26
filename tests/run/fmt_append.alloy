@@ -1,0 +1,61 @@
+package main
+
+import "fmt"
+
+type Point struct{ x, y int }
+
+type Log struct {
+	buf  []byte
+	name string
+}
+
+// A field and a mut parameter are written to where they are.
+func add(log mut Log, b mut []byte) {
+	log.buf = fmt.Appendf(log.buf, "%s@%d;", log.name, len(log.buf))
+	b = fmt.Appendf(b, "<%d,%d>", len(b), b[0])
+}
+
+func main() {
+	log := Log{name: "a"}
+	b := []byte("go")
+	add(log, b)
+	add(log, b)
+	fmt.Println(string(log.buf), string(b))
+
+	b = fmt.Append(b, "|", 1, 2, "x", 3.5)
+	b = fmt.Appendln(b, " y", 1, Point{2, 3}, []string{"z"})
+	b = fmt.Appendf(b, "%*d|%.3s|%x %q %6v|", 4, 7, "abcdef", []byte{1, 255}, []string{"q r"}, []int{5})
+	fmt.Println(string(b))
+
+	// The list is taken over, as by append.
+	c := fmt.Appendf(b[0:2].clone(), "%d", len(b))
+	d := fmt.Append([]byte{}, true)
+	fmt.Println(string(c), string(d))
+
+	n := []byte{}
+	for i := 0; i < 1000; i++ {
+		n = fmt.Appendf(n, "%d,", i)
+	}
+	fmt.Println(len(n), string(n[len(n) - 8:]))
+
+	// A list in a map, which starts empty.
+	m := map[string][]byte{}
+	for i := 0; i < 3; i++ {
+		m["k"] = fmt.Appendf(m["k"], "%d;", i)
+		m["k"] = fmt.Append(m["k"], "-")
+	}
+	if Some(k) := m["k"] {
+		fmt.Println(string(k))
+	}
+
+	w := []byte("ab")
+	index(w, []string{"w0", "w1"})
+	fmt.Println(string(w))
+}
+
+// What is read by way of an index into b is found before b is written to.
+func index(b mut []byte, two []string) {
+	words := []string{"one", "two", "three", "four", "five", "six"}
+	b = fmt.Appendf(b, "%s", words[len(b) - 1])
+	b = fmt.Appendf(b, " %s %s", two[len(b) % 2], words[int(b[0]) % 3])
+}
