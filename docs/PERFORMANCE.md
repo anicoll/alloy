@@ -196,7 +196,9 @@ defaults, so with gather instructions, which is why it loses fft: without them i
   inside `img.at(x, y)`. It now takes 25 ms where the compiler before took 46 and the C 43 (best of
   11, taking turns, another machine), and runs 55 % fewer instructions.
 - **fft** lost against the compiler before: its loop is now free of checks, so LLVM vectorises it,
-  which doesn't pay here; `clang -fno-vectorize` makes the C faster too.
+  which doesn't pay here; `clang -fno-vectorize` makes the C faster too. Alloy now asks for that
+  itself: 38.6 ms, where the compiler before took 49.2 and the C 41.9 (median of 61, taking
+  turns, another machine).
 - **matrix2d**: the same instructions, but its rows of 5600 bytes were given 6144. There are now eight
   size classes per power of two from 1 KiB on, not four, so they take 5632, and it is 0 to 4 % behind (5 to 11 % before).
 - **interp** isn't in this table: it was 7 to 13 % behind C and now takes about a quarter less time than C.
