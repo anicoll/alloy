@@ -601,7 +601,9 @@ func interrupt(t *testing.T, r runner, sig os.Signal) {
 		t.Fatal(err)
 	}
 	r.run(app, 0, args("mod init example.com/ann/app"))
-	cmd := exec.Command(r.alloyc, "get", "example.com/a/b")
+	// A downloaded copy with the package isn't used instead.
+	writeTree(t, moduleCache(t), map[string]string{"example.com/a/b@v1.0.0/sub/x.alloy": "package sub\n"})
+	cmd := exec.Command(r.alloyc, "get", "example.com/a/b/sub@v1.0.0")
 	var out strings.Builder
 	cmd.Dir, cmd.Stdout, cmd.Stderr = app, &out, &out
 	cmd.Env = append(os.Environ(), "TMPDIR="+tmp, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -727,4 +729,57 @@ func TestModulesTidyOutage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestModulesShared: projects share the cache, so a version that one of them has
+// fetched is there for the others when its repository is gone.
+func TestModulesShared(t *testing.T) {
+	f, r := newForge(t), newRunner(t)
+	publish(f)
+	cache := moduleCache(t)
+	const path = "example.com/bob/tables"
+	one, two, three := t.TempDir(), t.TempDir(), t.TempDir()
+	for _, dir := range []string{one, two, three} {
+		r.run(dir, 0, args("mod init example.com/ann/app"))
+	}
+	r.run(one, 0, args("get "+path+"@v1.0.0"))
+
+	// What is in the cache doesn't change which module a path is of.
+	mono := map[string]string{"alloy.mod": "module example.com/x/mono\n", "sub/s.alloy": "package sub\n"}
+	f.commit("example.com/x/mono", mono, "v1.0.0", "v1.1.0-RC1")
+	f.commit("example.com/x/mono", map[string]string{"sub/alloy.mod": "module example.com/x/mono/sub\n"}, "sub/v1.0.0")
+	r.run(three, 0, args("get example.com/x/mono@v1.0.0"))
+	r.run(three, 0, args("get example.com/x/mono@v1.1.0-RC1"))
+	r.run(three, 0, args("get example.com/x/mono/sub@v1.0.0"), "require example.com/x/mono/sub v1.0.0")
+
+	if err := os.RemoveAll(f.root); err != nil {
+		t.Fatal(err)
+	}
+	r.run(two, 0, args("get "+path+"@v1.0.0"), "alloyc: require "+path+" v1.0.0")
+	r.run(two, 0, args("mod verify"))
+	a, _ := os.ReadFile(filepath.Join(one, "alloy.sum"))
+	b, _ := os.ReadFile(filepath.Join(two, "alloy.sum"))
+	if len(a) == 0 || string(a) != string(b) {
+		t.Errorf("alloy.sum differs:\n%s\n%s", a, b)
+	}
+	// A clone of the first project, with only its alloy.mod.
+	mod, _ := os.ReadFile(filepath.Join(one, "alloy.mod"))
+	writeTree(t, three, map[string]string{"alloy.mod": string(mod)})
+	r.run(three, 0, args("mod download"))
+	// By the path of a package.
+	writeTree(t, three, map[string]string{"alloy.mod": "module example.com/ann/app\n"})
+	r.run(three, 0, args("get "+path+"/csv@v1.0.0"), "using the downloaded copy of "+path+" v1.0.0", "alloyc: require "+path+" v1.0.0")
+
+	// The latest version can't be known, nor one that was never fetched.
+	r.run(three, 1, args("get "+path), "This machine has v1.0.0 of it", path+"@v1.0.0")
+	r.run(three, 1, args("get example.com/x/mono"), "This machine has v1.0.0, v1.1.0-RC1 of it")
+	r.run(three, 1, args("get "+path+"@v1.0.1"), path+"@v1.0.1: ")
+	r.run(three, 1, args("get "+path+"/none@v1.0.0"))
+
+	// A copy that was changed is refused.
+	writable(cache)
+	writeTree(t, filepath.Join(cache, filepath.FromSlash(path)+"@v1.0.0"), map[string]string{"alloy.mod": "module " + path + "\n\n"})
+	writeTree(t, three, map[string]string{"alloy.mod": "module example.com/ann/app\n"})
+	os.Remove(filepath.Join(three, "alloy.sum"))
+	r.run(three, 1, args("get "+path+"@v1.0.0"), "checksum mismatch")
 }

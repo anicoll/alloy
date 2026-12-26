@@ -20,6 +20,7 @@ promises.
   and `alloy.sum`, `alloyc get` and `alloyc mod init`, `download`, `tidy` and
   `verify`. See [`docs/PACKAGES.md`](docs/PACKAGES.md). Programs without an
   `alloy.mod` build as before. A dependency can't declare `extern func`.
+  Projects share the downloaded versions, also when a repository is gone.
 - A dependency can use files, the network, other programs and so on only if an
   `allow` line in the program's `alloy.mod` says so. See
   [Permissions](docs/PACKAGES.md#permissions).
