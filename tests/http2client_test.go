@@ -422,6 +422,9 @@ func TestHTTP2Client(t *testing.T) {
 		add("chunked,"+size+","+u+"/echo", ok(data))
 		add("expect,"+size+","+u+"/echo", ok(data))
 	}
+	add("par=3", "")
+	add("get,0,"+u+"/big?n=12000000", ok(pattern(12000000)))
+	want = append(want[:len(want)-2], want[len(want)-1], want[len(want)-1], want[len(want)-1])
 	// A server that answers as it reads holds nothing up.
 	add("post,3000000,"+u+"/echo?duplex=1", ok(pattern(3000000)))
 	add("get,0,"+u+"/say?a=1", ok(nil))
@@ -612,6 +615,73 @@ func (c h2Client) frames(serve func(w *h2Conn)) string {
 		}
 	}()
 	return "https://" + l.Addr().String()
+}
+
+// A response that is held whole gets room for what it announces, in one update,
+// but never more than 4 MB ahead of what has come.
+func TestHTTP2ClientRoom(t *testing.T) {
+	c := h2DriverBuild(t)
+	for _, set := range []struct {
+		length  string
+		updates int
+		most    int
+	}{{"1000000", 1, 1000000}, {"60000000", 100, 4 << 20}, {"", 100, 4 << 20}} {
+		length, _ := strconv.Atoi(set.length)
+		size := length
+		if size == 0 {
+			size = 9000000
+		}
+		fault := make(chan string, 1)
+		u := c.frames(func(w *h2Conn) {
+			w.send(h2Settings, 0, 0, nil)
+			f, ok := w.request()
+			if !ok {
+				return
+			}
+			fields := []string{":status", "200"}
+			if set.length != "" {
+				fields = append(fields, "content-length", set.length)
+			}
+			w.reply(f.id, 0, fields...)
+			room, all, sent, updates := 262144, 4<<20, 0, 0 // as the client said before its request
+			for sent < size {
+				if k := min(16384, room, all, size-sent); k > 0 {
+					flags := byte(0)
+					if sent+k == size {
+						flags = 1
+					}
+					w.send(h2Data, flags, f.id, make([]byte, k))
+					room, all, sent = room-k, all-k, sent+k
+					continue
+				}
+				g, err := w.read()
+				if err != nil {
+					fault <- err.Error()
+					return
+				}
+				if g.kind == h2Window && g.id == 0 {
+					all += int(binary.BigEndian.Uint32(g.data))
+				} else if g.kind == h2Window {
+					room += int(binary.BigEndian.Uint32(g.data))
+					updates++
+				}
+				if room > set.most {
+					fault <- fmt.Sprintf("room for %d", room)
+					return
+				}
+			}
+			if updates > set.updates {
+				fault <- fmt.Sprintf("%d updates", updates)
+				return
+			}
+			fault <- ""
+			w.request()
+		})
+		c.want(c.run("get,0,"+u+"/"), h2Line(200, "HTTP/2.0", make([]byte, size)))
+		if got := <-fault; got != "" {
+			t.Errorf("length %q: %s", set.length, got)
+		}
+	}
 }
 
 // Malformed and hostile servers: each gives an error, in bounded time and space.
