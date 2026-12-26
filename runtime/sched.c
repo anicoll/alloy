@@ -183,6 +183,15 @@ static struct {
   int low;  // fewest in stacks since the last trim
 } gq;
 
+// Stacks past the cap, for the monitor to unmap in batches. Separate from
+// gq so the global queue keeps its layout; its lock is only taken on the
+// global path, after gq's pools are empty.
+static struct {
+  rt_spin lock;
+  uint8_t *head;
+  _Atomic int n;  // read lock-free by unmap_surplus
+} surplus_pool;
+
 static struct {
   rt_spin lock;
   rt_worker *head, *retired;
@@ -413,6 +422,17 @@ static uint8_t *stack_get(rt_worker *w) {
   } else if ((s = gq.cold)) {
     gq.cold = STACK_LINK(s);
     gq.ncold--;
+  } else {
+    rt_spin_unlock(&gq.lock);
+    rt_spin_lock(&surplus_pool.lock);
+    s = surplus_pool.head;
+    if (s) {
+      surplus_pool.head = STACK_LINK(s);
+      atomic_fetch_sub(&surplus_pool.n, 1);
+    }
+    rt_spin_unlock(&surplus_pool.lock);
+    if (s) return s;
+    return stack_new(w);
   }
   rt_spin_unlock(&gq.lock);
   if (s) return s;
@@ -465,10 +485,15 @@ static void stack_put(rt_worker *w, uint8_t *s) {
     gq.nstacks++;
   }
   rt_spin_unlock(&gq.lock);
-  if (!keep) {
-    if (munmap(s - STACK_SIZE - GUARD_SIZE, STACK_SIZE + GUARD_SIZE) == 0)
-      atomic_fetch_sub(&live_stacks, 1);
-  }
+  if (keep) return;
+  // One munmap per stack takes the process-wide memory lock and interrupts
+  // every CPU; at 100k tasks that dominates finishing them. Park it instead
+  // and let the monitor unmap neighbours together.
+  rt_spin_lock(&surplus_pool.lock);
+  STACK_LINK(s) = surplus_pool.head;
+  surplus_pool.head = s;
+  atomic_fetch_add(&surplus_pool.n, 1);
+  rt_spin_unlock(&surplus_pool.lock);
 }
 
 // Releases the pages of pooled stacks that sat unused since the last call. The
@@ -1481,6 +1506,7 @@ static void *monitor_main(void *arg) {
     if (due != NEVER) due += LATE_NS;
     if (now - trimmed >= TRIM_NS) {
       trim_stacks();
+      if (atomic_load(&surplus_pool.n) > 0) unmap_surplus(&surplus_pool.lock, &surplus_pool.head, &surplus_pool.n, &live_stacks, STACK_SIZE + GUARD_SIZE);
       trimmed = now;
     }
     uint32_t seq = atomic_load(&mon.word);
@@ -1489,6 +1515,7 @@ static void *monitor_main(void *arg) {
       // Everyone sleeps. Whoever wakes first wakes us.
       rt_spin_lock(&gq.lock);
       if (gq.nstacks > WARM_STACKS && now + TRIM_NS < due) due = now + TRIM_NS;
+      if (atomic_load(&surplus_pool.n) > 0 && now + TRIM_NS < due) due = now + TRIM_NS;
       rt_spin_unlock(&gq.lock);
       os_futex_wait(&mon.word, seq, due);
       atomic_store(&mon.asleep, false);
