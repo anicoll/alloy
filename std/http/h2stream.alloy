@@ -257,7 +257,12 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 		} else {
 			m.__answer(id, status)
 		}
-		if !m.__cost(10) {
+		// A list over the limit can take the most work to see through.
+		cost := 10
+		if fields.over {
+			cost = 100
+		}
+		if !m.__cost(cost) {
 			none.code = __eCalm
 		}
 		return none

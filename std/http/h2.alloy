@@ -379,6 +379,9 @@ func (m mut __Mux) __settings(id int, flags int, data []byte) int {
 		if len(data) != 0 {
 			return __eSize
 		}
+		if !m.__cost(1) {
+			return __eCalm
+		}
 		return __eNone
 	}
 	if len(data) % 6 != 0 {
