@@ -52,6 +52,7 @@ type Time struct {
 }
 
 // Now is the current time.
+// Uses: clock
 func Now() Time {
 	w := rt_now_ns()
 	return Time{sec: w / 1000000000 + __unix_abs, nsec: w % 1000000000, mono: rt_mono_ns(), loc: 1}
@@ -401,11 +402,13 @@ func (t Time) Sub(u Time) Duration {
 }
 
 // Since is the time passed since t.
+// Uses: clock
 func Since(t Time) Duration {
 	return Now().Sub(t)
 }
 
 // Until is the time left until t.
+// Uses: clock
 func Until(t Time) Duration {
 	return t.Sub(Now())
 }
@@ -487,6 +490,7 @@ func Sleep(d Duration) {
 
 // After returns a channel that yields the time once, after d. It costs one
 // allocation and no task.
+// Uses: clock
 func After(d Duration) chan Time {
 	return __chan_timer[Time](int(d))
 }
@@ -497,6 +501,7 @@ type Ticker struct {
 }
 
 // NewTicker is a Ticker with the period d. It panics if d <= 0.
+// Uses: clock
 func NewTicker(d Duration) Ticker {
 	return Ticker{C: __chan_ticker[Time](int(d))}
 }
@@ -507,6 +512,7 @@ func (t Ticker) Stop() {
 }
 
 // Tick is a ticker's channel, for a loop that never stops it.
+// Uses: clock
 func Tick(d Duration) chan Time {
 	return __chan_ticker[Time](int(d))
 }
@@ -520,6 +526,7 @@ func __signal[T any](f func() T, done chan bool) T {
 // WithTimeout runs f in a task. If d passes first, f is cancelled (its blocking
 // calls return early and cancelled() is true) and the result is an error, once f
 // has returned.
+// Uses: nothing
 func WithTimeout[T any](d Duration, f func() T) Result[T] {
 	done := make(chan bool, 1)
 	timer := After(d)

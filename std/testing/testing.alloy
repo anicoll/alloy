@@ -35,11 +35,13 @@ func (t mut T) __line(msg string) {
 }
 
 // Log prints msg.
+// Uses: stdio
 func (t mut T) Log(msg string) {
 	t.__line(msg)
 }
 
 // Error prints msg and marks the test as failed; the test goes on.
+// Uses: stdio
 func (t mut T) Error(msg string) {
 	t.__line(msg)
 	t.failed = true
@@ -51,12 +53,14 @@ func (t mut T) Fail() {
 }
 
 // Fatal prints msg and ends the test at once as failed.
+// Uses: stdio, process
 func (t mut T) Fatal(msg string) {
 	t.__line(msg)
 	os.Exit(1)
 }
 
 // FailNow ends the test at once as failed.
+// Uses: process
 func (t mut T) FailNow() {
 	os.Exit(1)
 }
@@ -85,6 +89,7 @@ type B struct {
 }
 
 // StartTimer counts the time from here. The timer runs when a benchmark starts.
+// Uses: clock
 func (b mut B) StartTimer() {
 	if !b.running {
 		b.running = true
@@ -93,6 +98,7 @@ func (b mut B) StartTimer() {
 }
 
 // StopTimer leaves what follows out of the time, such as making test data.
+// Uses: clock
 func (b mut B) StopTimer() {
 	if b.running {
 		b.spent += time.Since(b.since)
@@ -101,6 +107,7 @@ func (b mut B) StopTimer() {
 }
 
 // ResetTimer forgets the time counted so far.
+// Uses: clock
 func (b mut B) ResetTimer() {
 	b.spent = 0
 	b.since = time.Now()
@@ -112,17 +119,20 @@ func (b mut B) SetBytes(n int) {
 }
 
 // Log prints msg.
+// Uses: stdio
 func (b mut B) Log(msg string) {
 	_ = os.Stdout().WriteString("    " + msg + "\n")
 }
 
 // Error prints msg and marks the benchmark as failed; it goes on.
+// Uses: stdio
 func (b mut B) Error(msg string) {
 	b.Log(msg)
 	b.failed = true
 }
 
 // Fatal prints msg and ends the benchmark at once as failed.
+// Uses: stdio, process
 func (b mut B) Fatal(msg string) {
 	b.Log(msg)
 	os.Exit(1)
@@ -145,6 +155,7 @@ func Opaque(v int) int {
 
 // RunBenchmark is what "alloyc test" calls: it runs f with a growing N until a
 // run takes nanos nanoseconds, then prints the time of one round.
+// Uses: stdio, process
 func RunBenchmark(name string, nanos string, f func(mut B)) {
 	target := strconv.Atoi(nanos).unwrap()
 	n := 1

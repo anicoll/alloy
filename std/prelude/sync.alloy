@@ -26,16 +26,19 @@ func __chan_new[T any](cap int) Chan[T] {
 }
 
 // __chan_timer is time.After: a channel that yields once after ns nanoseconds.
+// Uses: clock
 func __chan_timer[T any](ns int) Chan[T] {
 	return Chan[T]{h: rt_chan_timer(ns)}
 }
 
 // __chan_ticker is a timer channel that yields again every ns nanoseconds.
+// Uses: clock
 func __chan_ticker[T any](ns int) Chan[T] {
 	return Chan[T]{h: rt_chan_ticker(ns)}
 }
 
 // __chan_signal receives the signals of the mask; T is os.Signal.
+// Uses: process
 func __chan_signal[T any](mask uint64) Chan[T] {
 	return Chan[T]{h: rt_chan_signal(mask)}
 }

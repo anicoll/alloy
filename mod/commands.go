@@ -169,24 +169,24 @@ func Download(dir string, log io.Writer) error {
 }
 
 // Get requires a module: arg is its path, or that of a package in it, with an
-// optional @version, tag, branch or commit.
-func Get(dir, arg string, log io.Writer) error {
+// optional @version, tag, branch or commit. It returns the path of the module.
+func Get(dir, arg string, log io.Writer) (string, error) {
 	p, sums, err := open(dir)
 	if err != nil {
-		return err
+		return "", err
 	}
 	path, query, _ := strings.Cut(arg, "@")
 	if err := CheckImportPath(path); err != nil {
-		return err
+		return "", err
 	}
 	// A repository can hold several modules: only what has no alloy.mod of its
 	// own is part of this one.
 	if sub, ok := within(path, p.Main.Path); ok && (sub == "" || ownPackage(p.Root, sub)) {
-		return fmt.Errorf("%s is part of this module", path)
+		return "", fmt.Errorf("%s is part of this module", path)
 	}
 	g, err := newFetcher()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer g.close()
 	var m *found
@@ -204,26 +204,26 @@ func Get(dir, arg string, log io.Writer) error {
 		}
 	}
 	if m == nil {
-		return fmt.Errorf("%s: %w", arg, first)
+		return "", fmt.Errorf("%s: %w", arg, first)
 	}
 	if err := p.store(m, sums); err != nil {
-		return err
+		return "", err
 	}
 	p.Main.File.setRequire(m.path, m.version)
 	if _, err := p.download(g, sums, log); err != nil {
-		return err
+		return "", err
 	}
 	if err := writeFile(filepath.Join(p.Root, FileName), p.Main.File.Format()); err != nil {
-		return err
+		return "", err
 	}
 	if err := saveSums(p.Root, sums); err != nil {
-		return err
+		return "", err
 	}
 	fmt.Fprintf(log, "alloyc: require %s %s\n", m.path, m.version)
 	if s := p.Modules[m.path]; s != nil && s.Version != m.version {
 		fmt.Fprintf(log, "alloyc: the build uses %s, which another module requires\n", s.Version)
 	}
-	return nil
+	return m.path, nil
 }
 
 func ownPackage(root, sub string) bool {
@@ -387,8 +387,8 @@ func (s Sums) newer(modules map[string]*Module) string {
 	return ""
 }
 
-// Tidy drops the requirements that nothing imports, and the lines of alloy.sum
-// that the build no longer needs.
+// Tidy drops the requirements that nothing imports, the allow lines of modules
+// that aren't in the build, and the lines of alloy.sum that it no longer needs.
 func Tidy(dir string, log io.Writer) error {
 	p, sums, err := open(dir)
 	if err != nil {
@@ -419,6 +419,12 @@ func Tidy(dir string, log io.Writer) error {
 	needed, err := p.download(g, sums, log)
 	if err != nil {
 		return err
+	}
+	for i := len(p.Main.File.Allow) - 1; i >= 0; i-- {
+		if a := p.Main.File.Allow[i]; p.Modules[a.Path] == nil {
+			p.Main.File.dropAllow(i)
+			fmt.Fprintf(log, "alloyc: dropped the allow line of %s, which isn't in the build\n", a.Path)
+		}
 	}
 	if err := writeFile(filepath.Join(p.Root, FileName), p.Main.File.Format()); err != nil {
 		return err

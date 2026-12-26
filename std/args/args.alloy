@@ -158,6 +158,7 @@ func (p Parser) __find(name string) int {
 
 // Parse reads the arguments that follow the program name. -h and --help print
 // the help and exit with status 0, unless the program declares those flags.
+// Uses: stdio, process
 func (p Parser) Parse(argv []string) Result[CommandLine] {
 	flags := p.flags.clone()
 	rest := []string{}
@@ -238,6 +239,7 @@ func (p Parser) Parse(argv []string) Result[CommandLine] {
 
 // MustParse parses os.Args(). On a mistake it prints the error to standard
 // error and exits with status 2.
+// Uses: stdio, process
 func (p Parser) MustParse() CommandLine {
 	all := os.Args()
 	match p.Parse(all[1:]) {

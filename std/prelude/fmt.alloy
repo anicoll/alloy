@@ -387,10 +387,12 @@ func (f mut __Fmt) rune(r rune, width int, flags int) {
 	f.__pad("", list_ptr(q.buf), len(q.buf), __rune_count(list_ptr(q.buf), len(q.buf)), width, flags)
 }
 
+// Uses: stdio
 func __fmt_stdout(f own __Fmt) {
 	rt_out_write(list_ptr(f.buf), len(f.buf))
 }
 
+// Uses: stdio
 func __fmt_stderr(f own __Fmt) {
 	rt_out_flush()
 	_ = rt_write(2, list_ptr(f.buf), len(f.buf))
