@@ -220,7 +220,9 @@ result, channel element and `own` parameter:
 6. A struct, enum, list, map or channel can't contain a borrow, except
    `Option`, `Result` and tuples used as results and locals. Storing a borrow
    is an error that suggests `.clone()`. A struct field or enum payload can't be
-   an `Option`, tuple or other type with a borrow in it either.
+   an `Option`, tuple or other type with a borrow in it either. A local list, map
+   or channel can hold an `Option` or tuple that borrows; it then borrows itself.
+   A func type may have borrows in its signature anywhere.
    A func value that is owned or stored (in a struct, list, map or `own`
    parameter) never borrows, whatever way it got there, so a function may keep
    what it takes with `own` anywhere. Inside a closure, a func value taken out

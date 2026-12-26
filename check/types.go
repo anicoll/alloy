@@ -473,8 +473,8 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 
 // borrowField refuses a field or variant payload of a user type that borrows,
 // also inside an Option, tuple, list or the like: the borrow checker doesn't
-// look into the fields of a struct or enum (SPEC 5.6). typeInst refuses type
-// arguments that borrow, so what is found in a declared type is written there.
+// look into the fields of a struct or enum (SPEC 5.6). In a type declared inside
+// a generic function the borrow can come from the function's type argument.
 func (c *checker) borrowField(p *pkg, what string, te ast.TypeExpr, t *types.Type) bool {
 	if p.kind != pkgUser || !holdsRef(t) {
 		return false
