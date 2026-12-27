@@ -69,9 +69,8 @@ func windows() {
 		w[1] = Some(b)
 	}
 	l, r := xs.split_at_mut(2)
-	l[0] = Some(b)
-	r[1] = Some(a)
-	swap(xs, 1, 2)
+	l[0] = r[1]
+	swap(l[1], r[0])
 	fmt.Println(xs)
 	ns := []int{1, 2, 3}
 	x, y := ns.split_at_mut(1)

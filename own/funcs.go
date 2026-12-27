@@ -44,7 +44,7 @@ func findChangers(p *mir.Program) *changers {
 		}
 		for i, l := range f.Locals {
 			// The env parameter of a closure stands for its captures.
-			if carriesFunc(l.Type, nil) || f.IsClosure && i == f.NParams {
+			if carriesFunc(l.Type) || f.IsClosure && i == f.NParams {
 				c.of[f] = make([]bool, len(f.Locals))
 				fs = append(fs, f)
 				break
@@ -60,32 +60,32 @@ func findChangers(p *mir.Program) *changers {
 	return c
 }
 
-// carriesFunc reports whether a func value can be reached through a t.
-func carriesFunc(t *types.Type, seen map[*types.Type]bool) bool {
+// carriesFunc reports whether a func value that may borrow can be reached
+// through a t. One that is stored in a list, box or struct itself never borrows
+// (stored.go), but a borrow of one that is kept there may be of one that does.
+func carriesFunc(t *types.Type) bool {
+	return carries(t, false, map[*types.Type]bool{})
+}
+
+func carries(t *types.Type, stored bool, seen map[*types.Type]bool) bool {
 	switch t.Kind {
 	case types.Func:
-		return true
-	case types.Ref, types.Box, types.List, types.Array, types.RawPtr:
-		return carriesFunc(t.Elem, seen)
+		return !stored
+	case types.Ref, types.RawPtr:
+		return carries(t.Elem, false, seen)
+	case types.Box, types.List:
+		return carries(t.Elem, true, seen)
+	case types.Array:
+		return carries(t.Elem, stored, seen)
 	case types.Tuple:
-		for _, e := range t.Elems {
-			if carriesFunc(e, seen) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(t.Elems, func(t *types.Type) bool { return carries(t, stored, seen) })
 	case types.Struct, types.Enum:
 		if seen[t] {
 			return false
 		}
-		if seen == nil {
-			seen = map[*types.Type]bool{}
-		}
 		seen[t] = true
-		for _, a := range t.Named.Args { // fields can't hold borrowing closures
-			if carriesFunc(a, seen) {
-				return true
-			}
-		}
+		stored = stored || t.Kind == types.Struct
+		return slices.ContainsFunc(t.Named.Args, func(t *types.Type) bool { return carries(t, stored, seen) }) // fields can't hold borrowing closures
 	}
 	return false
 }
@@ -94,15 +94,15 @@ func carriesFunc(t *types.Type, seen map[*types.Type]bool) bool {
 func takesFunc(t *types.Type) bool {
 	switch t.Kind {
 	case types.Ref:
-		return t.Mut && carriesFunc(t.Elem, nil)
+		return t.Mut && carriesFunc(t.Elem)
 	case types.RawPtr:
-		return carriesFunc(t.Elem, nil)
+		return carriesFunc(t.Elem)
 	case types.Array, types.List, types.Box:
 		return takesFunc(t.Elem)
 	case types.Tuple:
 		return slices.ContainsFunc(t.Elems, takesFunc)
 	case types.Struct, types.Enum:
-		return slices.ContainsFunc(t.Named.Args, takesFunc)
+		return windowType(t) && carriesFunc(t) || slices.ContainsFunc(t.Named.Args, takesFunc)
 	}
 	return false
 }
@@ -118,7 +118,7 @@ func (c *changers) scan(f *mir.Func) {
 	set := c.of[f]
 	has := func(o *mir.Operand) bool { return o.Kind != mir.OpConst && set[o.Place.Local] }
 	flow1 := func(dst mir.LocalID) {
-		if carriesFunc(f.Locals[dst].Type, nil) {
+		if carriesFunc(f.Locals[dst].Type) {
 			c.mark(f, dst)
 		}
 	}
@@ -129,6 +129,9 @@ func (c *changers) scan(f *mir.Func) {
 		}
 	}
 	task := false
+	for l := range f.Locals {
+		task = task || set[l] && f.Locals[l].Type.Kind == types.RawPtr // go in the library
+	}
 	for _, b := range f.Blocks {
 		for _, s := range b.Stmts {
 			switch s := s.(type) {
@@ -137,7 +140,7 @@ func (c *changers) scan(f *mir.Func) {
 				switch r := s.X.(type) {
 				case *mir.Ref:
 					from = set[r.Place.Local]
-					if r.Mut && set[s.Dst.Local] && takesFunc(f.Locals[s.Dst.Local].Type) && carriesFunc(f.PlaceType(r.Place), nil) {
+					if r.Mut && set[s.Dst.Local] && carriesFunc(f.PlaceType(r.Place)) {
 						c.mark(f, r.Place.Local)
 					}
 				case *mir.Window:
@@ -206,7 +209,7 @@ func (c *changers) scan(f *mir.Func) {
 }
 
 func (c *changers) argument(g *mir.Func, i int) {
-	if g != nil && !g.Extern && i < g.NParams && carriesFunc(g.Locals[i+1].Type, nil) {
+	if g != nil && !g.Extern && i < g.NParams && carriesFunc(g.Locals[i+1].Type) {
 		c.mark(g, mir.LocalID(i+1))
 	}
 }

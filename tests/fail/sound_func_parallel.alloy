@@ -1,0 +1,23 @@
+// error: cannot use "h" while "p" has exclusive access to it
+// parallel_mut starts tasks that reach the closure through the elements.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	xs := []string{str()}
+	f := func(g bool) &string {
+		if g {
+			xs = []string{str()}
+		}
+		return xs[0]
+	}
+	hs := [](int, &func(bool) &string){(1, &f)}
+	parallel_mut(hs, func(h) {
+		p := h.1(false)
+		q := h.1(true)
+		fmt.Println(p, q)
+	})
+}

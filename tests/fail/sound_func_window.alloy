@@ -1,0 +1,24 @@
+// error: cannot use "hs" while "p" has exclusive access to it
+// A window puts the borrow of the closure into its list.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	xs := []string{str()}
+	f := func(g bool) &string {
+		if g {
+			xs = []string{str()}
+		}
+		return xs[0]
+	}
+	g := func(b bool) &string { return "g" }
+	hs := [](&func(bool) &string, int){(g, 0), (g, 1)}
+	a, b := hs.split_at_mut(1)
+	a[0] = (f, len(b))
+	p := hs[0].0(false)
+	q := hs[0].0(true)
+	fmt.Println(p, q)
+}
