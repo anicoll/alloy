@@ -1,6 +1,8 @@
 package own
 
 import (
+	"slices"
+
 	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/mir"
 	"github.com/anicoll/alloy/own/flow"
@@ -70,11 +72,14 @@ func carriesFunc(t *types.Type, seen map[*types.Type]bool) bool {
 			seen = map[*types.Type]bool{}
 		}
 		seen[t] = true
-		for _, a := range t.Named.Args { // fields can't hold borrowing closures
-			if carriesFunc(a, seen) {
-				return true
-			}
+		any := func(ts []*types.Type) bool {
+			return slices.ContainsFunc(ts, func(t *types.Type) bool { return carriesFunc(t, seen) })
 		}
+		// A func in a field never borrows, a borrow of one may be of a closure
+		// that does.
+		return any(t.Named.Args) || t.Named.View &&
+			(slices.ContainsFunc(t.Named.Fields, func(f types.Field) bool { return carriesFunc(f.Type, seen) }) ||
+				slices.ContainsFunc(t.Named.Variants, func(v types.Variant) bool { return any(v.Types) }))
 	}
 	return false
 }

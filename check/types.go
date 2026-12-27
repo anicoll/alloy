@@ -435,7 +435,7 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 		return t
 	}
 	c.begin(t)
-	defer c.end(t, o.d.Pos)
+	defer c.end()
 	seen := map[string]bool{}
 	dup := func(n string, pos ast.Pos) {
 		if seen[n] && n != "_" {
@@ -536,9 +536,10 @@ func (c *checker) begin(t *types.Type) {
 	c.depth++
 }
 
-func (c *checker) end(t *types.Type, pos ast.Pos) {
-	c.depth--
-	if c.depth > 0 {
+// end closes what c.depth++ opened. After the outermost, every type made since
+// is complete.
+func (c *checker) end() {
+	if c.depth--; c.depth > 0 {
 		return
 	}
 	fresh := c.fresh
@@ -620,14 +621,7 @@ func (c *checker) otherType(o *typeObj, s *tscope, name string, args []*types.Ty
 	}
 	c.depth++
 	u := c.resolve(s, o.d.Type)
-	if c.depth--; c.depth == 0 {
-		fresh := c.fresh
-		c.fresh = nil
-		clear(c.incomplete)
-		for _, t := range fresh {
-			c.breakCycle(t, fresh)
-		}
-	}
+	c.end()
 	switch u.Kind {
 	case types.Struct, types.Enum, types.Tuple, types.Ref, types.RawPtr, types.Box, types.Void, types.Never:
 		return u
