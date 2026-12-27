@@ -1,0 +1,18 @@
+// error: cannot change "s" while "xs" still refers to it
+// So does each window of chunks_mut.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	xs := []Option[&string]{None, None}
+	{
+		s := str()
+		for w := range xs.chunks_mut(1) {
+			w[0] = Some(s)
+		}
+	}
+	fmt.Println(xs[0].unwrap(), str())
+}

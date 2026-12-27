@@ -1,0 +1,18 @@
+// error: "s" does not live long enough: "xs" still refers to it after it is gone
+// replace writes through the window.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	xs := []Option[&string]{None, None}
+	{
+		s := str()
+		a, b := xs.split_at_mut(1)
+		_ = replace(a[0], Some(s))
+		fmt.Println(len(b))
+	}
+	fmt.Println(xs[0].unwrap(), str())
+}
