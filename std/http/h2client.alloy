@@ -977,7 +977,7 @@ func __pick(pool mut __Pool, key string, spare mut []shared[__H2Conn]) __Pick {
 		} else if Some(d) := host.dial {
 			out.wait = Some(__Dial{over: d.over.clone(), why: d.why.clone()})
 		} else {
-			d := __Dial{over: make(chan bool), why: shared(mutex(None))}
+			d := __Dial{over: make(chan bool), why: shared(mutex[Option[error]](None))}
 			host.dial = Some(__Dial{over: d.over.clone(), why: d.why.clone()})
 			out.dial = Some(d)
 		}
