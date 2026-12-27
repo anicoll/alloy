@@ -2,6 +2,7 @@ package own
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/hir"
@@ -17,6 +18,7 @@ type loan struct {
 	mut   bool
 	pos   ast.Pos
 	param int         // origin loan of this parameter, else -1
+	inner bool        // with param: what the parameter's referent borrows, not the referent
 	temp  mir.LocalID // two-phase: the temp that only feeds one call, else 0
 	view  *types.Type // the interface a value is lent as: a borrow of a hidden slot of this frame, not of place
 }
@@ -30,16 +32,24 @@ type borrows struct {
 	env    []bool               // raw pointers that turn back into something checked (trackRaw)
 	sticky []bool               // Hold holders: assignment never clears them
 	in     map[*mir.Block]*lstate
+	// finding: this is findLent at work, found that it added something.
+	finding, found bool
+	why            map[int]string // per loan: a note for errors about it
 }
 
 // lstate maps each local to the set of loans it carries.
-type lstate struct{ of []flow.Bits }
+// at holds, for a local of reference type, the part of of that says where the
+// reference itself points; the rest is what the values there borrow. nil: all.
+type lstate struct{ of, at []flow.Bits }
 
 func (s *lstate) clone() *lstate {
-	n := &lstate{make([]flow.Bits, len(s.of))}
+	n := &lstate{make([]flow.Bits, len(s.of)), make([]flow.Bits, len(s.at))}
 	for i, b := range s.of {
 		if b != nil {
 			n.of[i] = b.Clone()
+		}
+		if s.at[i] != nil {
+			n.at[i] = s.at[i].Clone()
 		}
 	}
 	return n
@@ -51,6 +61,9 @@ func (s *lstate) merge(o *lstate) bool {
 		if b != nil && s.of[i].Or(b) {
 			grew = true
 		}
+		if o.at[i] != nil && s.at[i].Or(o.at[i]) {
+			grew = true
+		}
 	}
 	return grew
 }
@@ -59,7 +72,7 @@ func newBorrows(c *checker) *borrows {
 	f := c.f
 	b := &borrows{checker: c, site: map[*mir.Assign]int{}, relent: map[*mir.Operand]int{},
 		holds: make([]bool, len(f.Locals)), env: make([]bool, len(f.Locals)), sticky: make([]bool, len(f.Locals)),
-		in: map[*mir.Block]*lstate{}}
+		in: map[*mir.Block]*lstate{}, why: map[int]string{}}
 	for i, l := range f.Locals {
 		b.holds[i] = l.Type.HoldsBorrow()
 	}
@@ -67,6 +80,9 @@ func newBorrows(c *checker) *borrows {
 	for i := 1; i <= f.NParams; i++ {
 		if b.holds[i] && !ownsFuncs(f.Locals[i].Type) {
 			b.loans = append(b.loans, loan{place: mir.L(mir.LocalID(i)), param: i, pos: f.Locals[i].Pos})
+			if t := f.Locals[i].Type; t.Kind == types.Ref && hasRef(t.Elem) {
+				b.loans = append(b.loans, loan{place: mir.L(mir.LocalID(i)), param: i, inner: true, pos: f.Locals[i].Pos})
+			}
 		}
 	}
 	other := otherUses(c.g, len(f.Locals))
@@ -261,7 +277,14 @@ func (b *borrows) loaded(s *lstate, o *mir.Operand) flow.Bits {
 	set.Each(func(i int) {
 		l := &b.loans[i]
 		if l.param >= 0 {
+			if !l.inner && i+1 < len(b.loans) && b.loans[i+1].param == l.param {
+				i++
+			}
 			out.Set(i)
+			return
+		}
+		if t := b.f.Locals[l.place.Local].Type; t.Kind == types.Ref && s.at[l.place.Local] != nil && b.throughRef(l.place, 0) {
+			or(out, b.within(s, l.place.Local))
 			return
 		}
 		or(out, s.of[l.place.Local])
@@ -306,15 +329,21 @@ func windowHeader(in *mir.Intrinsic) bool {
 func (b *borrows) set() flow.Bits { return flow.NewBits(len(b.loans)) }
 
 func (b *borrows) entry() *lstate {
-	s := &lstate{make([]flow.Bits, len(b.f.Locals))}
+	s := &lstate{make([]flow.Bits, len(b.f.Locals)), make([]flow.Bits, len(b.f.Locals))}
 	for i, h := range b.holds {
 		if h {
 			s.of[i] = b.set()
+			if b.f.Locals[i].Type.Kind == types.Ref {
+				s.at[i] = b.set()
+			}
 		}
 	}
 	for i, l := range b.loans {
 		if l.param >= 0 {
 			s.of[l.param].Set(i)
+			if s.at[l.param] != nil && !l.inner {
+				s.at[l.param].Set(i)
+			}
 		}
 	}
 	return s
@@ -339,7 +368,98 @@ func (b *borrows) operand(s *lstate, o *mir.Operand) flow.Bits {
 		n.Set(i)
 		return n
 	}
+	if t := b.f.Locals[l].Type; len(o.Place.Proj) > 0 && t.Kind == types.Ref && s.at[l] != nil && hasRef(b.f.PlaceType(o.Place)) {
+		return b.within(s, l)
+	}
 	return s.of[l]
+}
+
+// within returns what the values that the reference r points to borrow,
+// without the loans of those values themselves.
+func (b *borrows) within(s *lstate, r mir.LocalID) flow.Bits {
+	out := b.set()
+	s.of[r].Each(func(i int) {
+		if !s.at[r].Has(i) {
+			out.Set(i)
+		}
+	})
+	s.at[r].Each(func(i int) {
+		l := &b.loans[i]
+		switch {
+		case l.param >= 0:
+			if !l.inner && i+1 < len(b.loans) && b.loans[i+1].param == l.param {
+				out.Set(i + 1)
+			} else if t := b.f.Locals[l.param].Type; t.Kind != types.Ref || l.inner {
+				out.Set(i)
+			}
+		case l.view != nil:
+			out.Set(i)
+		case !b.throughRef(l.place, 0):
+			or(out, s.of[l.place.Local])
+		}
+	})
+	return out
+}
+
+// shared returns the index of the last projection of p that goes through a
+// shared reference kept in a value (not in a local on its own), or -1. What is
+// behind it stays put whatever happens to the place the reference was read from.
+func (b *borrows) shared(p mir.Place) int {
+	t, at := b.f.Locals[p.Local].Type, -1
+	for i, j := range p.Proj {
+		if j.Kind == mir.ProjDeref && t.Kind == types.Ref && !t.Mut {
+			at = i
+		}
+		t = j.Type
+	}
+	return at
+}
+
+// points returns where the reference made by x points.
+func (b *borrows) points(s *lstate, a *mir.Assign, v flow.Bits) flow.Bits {
+	ref := func(p mir.Place) flow.Bits {
+		if i := b.shared(p); i >= 0 && b.f.PlaceType(p).Kind != types.Func {
+			if i == 0 && s.at[p.Local] != nil {
+				return s.at[p.Local]
+			}
+			return v
+		}
+		out := b.set()
+		if i, ok := b.site[a]; ok {
+			out.Set(i)
+		}
+		t, n := b.f.Locals[p.Local].Type, 0
+		for i, j := range p.Proj {
+			if j.Kind == mir.ProjDeref && (t.Kind == types.Ref || t.Kind == types.RawPtr) {
+				if i > 0 || t.Kind == types.RawPtr {
+					return v
+				}
+				n++
+			}
+			t = j.Type
+		}
+		if n > 0 {
+			if s.at[p.Local] == nil {
+				return v
+			}
+			or(out, s.at[p.Local])
+		}
+		return out
+	}
+	switch r := a.X.(type) {
+	case *mir.Ref:
+		return ref(r.Place)
+	case *mir.Window:
+		return ref(r.Place)
+	case *mir.Use:
+		if r.X.Kind != mir.OpConst && len(r.X.Place.Proj) == 0 && s.at[r.X.Place.Local] != nil {
+			if _, ok := b.relent[&r.X]; ok {
+				return v
+			}
+			return s.at[r.X.Place.Local]
+		}
+	}
+	return v
 }
 
 func or(dst, src flow.Bits) {
@@ -353,9 +473,15 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 	out := b.set()
 	switch r := a.X.(type) {
 	case *mir.Ref:
+		if b.reborrow(s, r.Place, out) {
+			break
+		}
 		out.Set(b.site[a])
 		or(out, s.of[r.Place.Local])
 	case *mir.Window:
+		if b.reborrow(s, r.Place, out) {
+			break
+		}
 		out.Set(b.site[a])
 		or(out, s.of[r.Place.Local])
 	case *mir.Intrinsic:
@@ -402,14 +528,28 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 	return out
 }
 
+// reborrow handles a borrow of something behind a shared reference that is
+// stored in a value, such as p.src[n:]: it borrows what p.src does, not p.
+func (b *borrows) reborrow(s *lstate, p mir.Place, out flow.Bits) bool {
+	i := b.shared(p)
+	if i < 0 || i == 0 && !b.holds[p.Local] || b.f.PlaceType(p).Kind == types.Func {
+		return false
+	}
+	or(out, b.operand(s, &mir.Operand{Kind: mir.OpCopy, Place: mir.Place{Local: p.Local, Proj: p.Proj[:i]}}))
+	return true
+}
+
 // kill forgets the loans of places reached through the reference in l, which
 // is about to point somewhere else. The loans on what it pointed to stay.
 func (b *borrows) kill(s *lstate, l mir.LocalID, in flow.Bits) {
 	for i := range b.loans {
 		if b.loans[i].param < 0 && b.loans[i].place.Local == l && b.throughRef(b.loans[i].place, 0) {
-			for _, set := range s.of {
+			for j, set := range s.of {
 				if set != nil {
 					set.Clear(i)
+				}
+				if s.at[j] != nil {
+					s.at[j].Clear(i)
 				}
 			}
 			if in != nil {
@@ -433,10 +573,19 @@ func (b *borrows) throughRef(p mir.Place, n int) bool {
 }
 
 // store moves incoming loans into dst.
-func (b *borrows) store(s *lstate, dst mir.Place, in flow.Bits, pos ast.Pos) {
+func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos) {
 	l := dst.Local
 	if len(dst.Proj) == 0 {
+		at = at.Clone()
 		b.kill(s, l, in)
+		if s.at[l] != nil {
+			s.at[l] = b.set()
+			at.Each(func(i int) {
+				if in.Has(i) {
+					s.at[l].Set(i)
+				}
+			})
+		}
 		if b.holds[l] {
 			if b.sticky[l] {
 				or(s.of[l], in)
@@ -462,7 +611,7 @@ func (b *borrows) store(s *lstate, dst mir.Place, in flow.Bits, pos ast.Pos) {
 // selfBorrow refuses a value that borrows from itself: it could be moved, and
 // the borrow would point to where it was.
 func (b *borrows) selfBorrow(l mir.LocalID, in flow.Bits, pos ast.Pos) {
-	if !hasRef(b.f.Locals[l].Type) || b.sticky[l] {
+	if t := b.f.Locals[l].Type; !hasRef(t) || b.sticky[l] {
 		return
 	}
 	in.Each(func(i int) {
@@ -481,8 +630,16 @@ func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.P
 	}
 	external := -1
 	var roots []mir.LocalID
-	s.of[r].Each(func(i int) {
+	at := s.at[r]
+	if at == nil {
+		at = s.of[r]
+	}
+	at.Each(func(i int) {
 		if p := b.loans[i].param; p >= 0 {
+			if b.handsOver(p, in) {
+				or(s.of[p], in)
+				return
+			}
 			external = p
 		} else if b.loans[i].view == nil {
 			roots = append(roots, b.loans[i].place.Local)
@@ -497,6 +654,11 @@ func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.P
 			"store a copy instead, using .clone()")
 		return
 	}
+	in.Each(func(i int) {
+		if k := &b.loans[i]; k.param < 0 && k.view == nil && k.place.Local == r && b.throughRef(k.place, 0) && len(roots) > 0 && hasRef(b.f.Locals[r].Type) {
+			b.report(pos, "a value can't hold a borrow of itself", "store a copy made with .clone()")
+		}
+	})
 	for _, t := range roots {
 		if b.holds[t] {
 			b.selfBorrow(t, in, pos)
@@ -540,21 +702,30 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 		if u, ok := st.X.(*mir.Use); ok && b.intoStorage(st.Dst) {
 			b.keeps(s, &u.X, st.Pos)
 		}
-		b.store(s, st.Dst, b.value(s, st), st.Pos)
+		v := b.value(s, st)
+		b.store(s, st.Dst, v, b.points(s, st, v), st.Pos)
 	case *mir.Call:
 		for i := range st.Args {
 			b.keeps(s, &st.Args[i], st.Pos)
 		}
 		ops := callOperands(st)
 		all := b.set()
-		for _, o := range ops {
-			or(all, b.operand(s, o))
+		to := b.callee(st)
+		for i, o := range ops {
+			if to == nil {
+				or(all, b.operand(s, o))
+				continue
+			}
+			or(all, b.lent(s, o, to.Lends.Result[i]))
+			if to.Lends.Result[i]&hir.Itself != 0 {
+				b.explain(s, to, i, o)
+			}
 		}
 		// A callee may store one argument's borrow into what another argument
 		// points to.
 		for i, o := range ops {
 			t := b.opType(o)
-			if t == nil || t.Kind != types.Ref || !t.Elem.HoldsBorrow() || !(t.Mut || t.Elem.Kind == types.Struct) {
+			if t == nil || t.Kind != types.Ref || !t.Elem.HoldsBorrow() || !(t.Mut || changesShared(t.Elem)) {
 				continue
 			}
 			if ownsFuncs(t.Elem) && storage(t.Elem) {
@@ -564,6 +735,8 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			for j, q := range ops {
 				switch {
 				case j == i:
+				case to != nil:
+					or(others, b.lent(s, q, to.Lends.Store[i][j]))
 				case ownsFuncs(t.Elem):
 					or(others, b.contents(s, q))
 				default:
@@ -597,17 +770,39 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 				all = b.set()
 				or(all, b.operand(s, ops[0]))
 			}
-			b.store(s, st.Dst, all, st.Pos)
+			b.store(s, st.Dst, all, all, st.Pos)
 		}
 	case *mir.Hold:
 		for i := range st.Args {
 			or(s.of[st.Holder], b.operand(s, &st.Args[i]))
+			// The task or deferred call may store one argument's borrow in another.
+			o := &st.Args[i]
+			if t := b.opType(o); t != nil && t.Kind == types.Ref && t.Mut && hasRef(t.Elem) {
+				in := b.set()
+				for j := range st.Args {
+					if j != i {
+						or(in, b.operand(s, &st.Args[j]))
+					}
+				}
+				if !in.Empty() {
+					b.storeThrough(s, o.Place.Local, in, st.Pos)
+				}
+			}
 		}
 	case *mir.StorageDead:
 		b.drop(s, st.Local)
 	case *mir.Forget:
 		b.drop(s, st.Local)
 	}
+}
+
+// inside returns the loans of what o refers to, or of o itself if it is no
+// reference.
+func (b *borrows) inside(s *lstate, o *mir.Operand) flow.Bits {
+	if o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && s.at[o.Place.Local] != nil {
+		return b.within(s, o.Place.Local)
+	}
+	return b.operand(s, o)
 }
 
 // carried returns the loans that the local o refers to holds, without the loan
@@ -632,6 +827,12 @@ func (b *borrows) drop(s *lstate, l mir.LocalID) {
 	if b.holds[l] {
 		s.of[l] = b.set()
 	}
+}
+
+// changesShared reports a type that can be given a new value through a shared
+// borrow: channels and the like. A map can't.
+func changesShared(t *types.Type) bool {
+	return t.Kind == types.Struct && !strings.HasPrefix(t.Named.Name, "Map[")
 }
 
 // hasRef reports whether a value of t can contain a reference outside of a
@@ -682,7 +883,7 @@ func (b *borrows) opType(o *mir.Operand) *types.Type {
 func (b *borrows) solve() {
 	b.in[b.g.Order[0]] = b.entry()
 	real := b.checker
-	b.checker = &checker{f: b.f, g: b.g, d: discard(), seen: map[string]bool{}}
+	b.checker = &checker{p: b.p, f: b.f, g: b.g, d: discard(), seen: map[string]bool{}}
 	for changed := true; changed; {
 		changed = false
 		for _, bl := range b.g.Order {

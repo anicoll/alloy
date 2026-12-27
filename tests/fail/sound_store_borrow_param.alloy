@@ -1,4 +1,4 @@
-// error: cannot store a borrowed value through "m", which outlives this function
+// error: cannot change "s" while "o" still refers to it
 package main
 import "fmt"
 func put[T any](m mut Option[T], v own T) { m = Some(v) }

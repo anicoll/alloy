@@ -59,9 +59,40 @@ type Func struct {
 	// Detached: the result carries what the first argument's referent borrows,
 	// but doesn't borrow the referent itself (next of chunks_mut).
 	Detached bool
-	HasGo    bool // contains a task scope of its own (SPEC 8)
-	Inline   bool // small prelude function: always inline
-	Cold     bool
+	// Lends is set for library functions, whose bodies work through raw pointers.
+	// The checks work it out for the others.
+	Lends  *Lends
+	HasGo  bool // contains a task scope of its own (SPEC 8)
+	Inline bool // small prelude function: always inline
+	Cold   bool
+}
+
+// Lends says what a call hands on of its arguments (SPEC 5.7). Parameters count
+// from 0, receiver first.
+type Lends struct {
+	Result []Part   // what of each parameter the result may borrow
+	Store  [][]Part // Store[i][j]: what of j may be stored in what i refers to
+	// Written: taken from the signature, not found in the body.
+	Written bool
+	// Where has the place in the body that hands back each parameter itself.
+	Where []ast.Pos
+}
+
+// Part is a set of the two things that a borrow of an argument can be.
+type Part uint8
+
+const (
+	Itself Part = 1 << iota // the argument, such as p in p.buf
+	Inside                  // what the argument borrows, such as p.src
+)
+
+// NewLends returns Lends for n parameters that hands on nothing.
+func NewLends(n int) *Lends {
+	l := &Lends{Result: make([]Part, n), Store: make([][]Part, n), Where: make([]ast.Pos, n)}
+	for i := range l.Store {
+		l.Store[i] = make([]Part, n)
+	}
+	return l
 }
 
 type Local struct {

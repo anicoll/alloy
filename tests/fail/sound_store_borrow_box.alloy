@@ -1,4 +1,4 @@
-// error: cannot store a borrowed value through "b", which outlives this function
+// error: cannot change "k" while "o" still refers to it
 package main
 import "fmt"
 func f(a string, b mut Option[&string]) { b = Some(a) }

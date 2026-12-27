@@ -1,0 +1,158 @@
+package tests
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/anicoll/alloy/driver"
+)
+
+// Programs where a call hands on a borrow that its signature doesn't show.
+// Each could read memory that was freed or moved, and is refused with the given
+// error first.
+//
+// P borrows a text, .0 and the list .3, and also owns one, .2.
+const lendDecls = `
+type P = (Option[&string], int, string, []Option[&string])
+
+func mk(s string) P { return (Some(s), 0, "b" + fmt.Sprint(1), []Option[&string]{}) }
+
+func text(o Option[&string]) &string { return match o { Some(s) => s, None => "" } }
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+`
+
+var lendMistakes = []struct{ name, src, want string }{
+
+	// The result borrows from the argument itself.
+	{"own_buffer", `func key(p P) &string { return p.2 }
+func main() { p := mk("x"); k := key(p); p.2 = str(); fmt.Println(k) }`,
+		`cannot change "p" while "k" still refers to it`},
+	{"own_buffer_option", `func key(p P) Option[&string] { return Some(p.2[1:]) }
+func main() { p := mk("x"); k := key(p); p.2 = str(); fmt.Println(k) }`,
+		`cannot change "p" while "k" still refers to it`},
+	{"element", `func first(p P) &Option[&string] { return p.3[0] }
+func main() { s := str(); p := mk(s); p.3.append(Some(s)); k := first(p); p.3.clear(); fmt.Println(k) }`,
+		`cannot change "p" while "k" still refers to it`},
+	{"text_too", `func get(p P, own_ bool) &string { if own_ { return p.2 }; return text(p.0) }
+func main() { s := str(); p := mk(s); k := get(p, false); s += "x"; fmt.Println(k) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"through_a_call", `func key(p P) &string { return p.2 }
+func key2(p P) &string { return key(p) }
+func main() { p := mk("x"); k := key2(p); p.2 = str(); fmt.Println(k) }`,
+		`cannot change "p" while "k" still refers to it`},
+	{"recursion", `func f(p P, n int) &string { if n == 0 { return p.2 }; if n == 1 { return text(p.0) }; return f(p, n - 1) }
+func main() { p := mk("x"); k := f(p, 5); p.2 = str(); fmt.Println(k) }`,
+		`cannot change "p" while "k" still refers to it`},
+	{"two_functions", `func a(x string, y string, n int) &string { if n == 0 { return x }; return b(y, x, n - 1) }
+func b(x string, y string, n int) &string { return a(x, y, n) }
+func main() { x := str(); y := str(); k := a(x, y, 1); y = "z" + str(); fmt.Println(k) }`,
+		`cannot change "y" while "k" still refers to it`},
+	{"generic", `func at[T any](xs []T) &T { return xs[0] }
+func main() { p := mk(""); p.3.append(None); k := at(p.3); p.3.clear(); fmt.Println(k) }`,
+		`cannot change "p" while "k" still refers to it`},
+
+	// The result borrows what the argument does.
+	{"text", `func get(p P) &string { return text(p.0) }
+func main() { s := str(); p := mk(s); k := get(p); s += "x"; fmt.Println(k) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"text_after_parser", `func get(p P) &string { return text(p.0) }
+func main() { k := ""[:]; { s := str(); p := mk(s); k = get(p) }; fmt.Println(k) }`,
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
+	{"popped", `func last(p mut P) Option[&string] { return p.3.pop().unwrap() }
+func f() Option[&string] { s := str(); p := mk(s); p.3.append(Some(s)); return last(p) }
+func main() { fmt.Println(f(), str()) }`,
+		`cannot return a reference to local variable "s"`},
+
+	// A call stores what it is given.
+	{"store", `func reset(p mut P, s string) { p.0 = Some(s) }
+func main() { p := mk("x"); { s := str(); reset(p, s) }; fmt.Println(p.0, str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"store_changed", `func reset(p mut P, s string) { p.0 = Some(s) }
+func main() { p := mk("x"); s := str(); reset(p, s); s += "x"; fmt.Println(p.0) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"store_contents", `func take(p mut P, q P) { p.0 = q.0 }
+func main() { p := mk("x"); { s := str(); q := mk(s); take(p, q) }; fmt.Println(p.0, str()) }`,
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
+	{"store_buffer", `func take(p mut P, q P) { p.0 = Some(q.2) }
+func main() { p := mk("x"); q := mk("y"); take(p, q); q.2 = str(); fmt.Println(p.0) }`,
+		`cannot change "q" while "p" still refers to it`},
+	{"store_in_list", `func add(ts mut []Option[&string], s string) { ts.append(Some(s)) }
+func main() { ts := []Option[&string]{}; { s := str(); add(ts, s) }; fmt.Println(ts, str()) }`,
+		`cannot change "s" while "ts" still refers to it`},
+	{"store_recursion", `func f(p mut P, s string, n int) { if n > 0 { g(s, p, n) } }
+func g(s string, p mut P, n int) { if n == 1 { p.0 = Some(s) } else { f(p, s, n - 1) } }
+func main() { p := mk("x"); { s := str(); f(p, s, 3) }; fmt.Println(p.0, str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"store_swap", `func sw(p mut P, q mut P) { swap(p, q) }
+func main() { p := mk("x"); { s := str(); q := mk(s); sw(p, q) }; fmt.Println(p.0) }`,
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
+	{"store_local", `func bad(p mut P) { s := str(); p.0 = Some(s) }
+func main() { p := mk("x"); bad(p); fmt.Println(p.0) }`,
+		`cannot store a borrowed value through "p", which outlives this function`},
+	{"store_owned", `func bad(p mut P, s own string) { p.0 = Some(s) }
+func main() { p := mk("x"); bad(p, str()); fmt.Println(p.0) }`,
+		`cannot store a borrowed value through "p", which outlives this function`},
+	{"store_itself", `func link(p mut P) { p.0 = Some(p.2) }
+func main() { p := mk("x"); link(p); q := p; q.2 = str(); fmt.Println(q.0) }`,
+		`cannot store a borrowed value through "p", which outlives this function`},
+
+	// Later, or by a function that isn't known.
+	{"task", `func reset(p mut P, s string) { p.0 = Some(s) }
+func main() { p := mk("x"); { s := str(); scope { go reset(p, s) } }; fmt.Println(p.0, str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"deferred", `func reset(p mut P, s string) { p.0 = Some(s) }
+func g(p mut P) { s := str(); defer reset(p, s) }
+func main() { p := mk("x"); g(p); fmt.Println(p.0) }`,
+		`cannot store a borrowed value through "p", which outlives this function`},
+	{"func_value", `func reset(p mut P, s string) { p.0 = Some(s) }
+func main() { p := mk("x"); f := reset; { s := str(); f(p, s) }; fmt.Println(p.0, str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"func_value_result", `func key(p P) &string { return p.2 }
+func main() { p := mk("x"); f := key; k := f(p); p.2 = str(); fmt.Println(k) }`,
+		`cannot change "p" while "k" still refers to it`},
+	{"func_argument", `func ap(f func(mut P, string), p mut P, s string) { f(p, s) }
+func main() { p := mk("x"); s := str(); ap(func(q, t) { q.0 = Some(t) }, p, s); s += "x"; fmt.Println(p.0) }`,
+		`cannot change "this value" while "p" still refers to it`},
+	{"interface", `type R interface { fill(p mut P, s string) }
+type A struct { n int }
+func (a A) fill(p mut P, s string) { p.0 = Some(s) }
+func main() { rs := []R{A{n: 1}}; p := mk("x"); { s := str(); rs[0].fill(p, s) }; fmt.Println(p.0, str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"interface_result", `type R interface { get(s string) &string }
+type A struct { b string }
+func (a A) get(s string) &string { return a.b }
+func main() { rs := []R{A{b: str()}}; k := rs[0].get("x"); rs.clear(); fmt.Println(k) }`,
+		`cannot change "rs" while "k" still refers to it`},
+	{"closure", `func reset(p mut P, s string) { p.0 = Some(s) }
+func main() { p := mk("x"); f := func(s string) { reset(p, s) }; { s := str(); f(s) }; fmt.Println(p.0) }`,
+		`cannot store a borrowed value into a captured variable, which outlives this function`},
+	{"changed_capture", `func ap(f func(bool) &string, g bool) &string { return f(g) }
+func main() { xs := []string{str()}; f := func(g bool) &string { if g { xs = []string{str()} }; return xs[0] }; a := ap(f, false); b := ap(f, true); fmt.Println(a, b) }`,
+		`cannot use "f" while "a" has exclusive access to it`}}
+
+func TestLendMistakes(t *testing.T) {
+	dir := t.TempDir()
+	for _, m := range lendMistakes {
+		firstError(t, dir, m.name, "package main\n\nimport \"fmt\"\n"+lendDecls+m.src+"\n", m.want)
+	}
+}
+
+// firstError checks that src is refused, with want at the start of the first
+// error.
+func firstError(t *testing.T, dir, name, src, want string) {
+	t.Helper()
+	file := filepath.Join(dir, name+".alloy")
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	err := driver.Check(driver.Options{Input: file, Stdout: &out, Stderr: &out})
+	_, first, _ := strings.Cut(out.String(), ": error: ")
+	if err == nil || !strings.HasPrefix(first, want) {
+		t.Errorf("%s: want %q first, got %v\n%s", name, want, err, out.String())
+	}
+}
