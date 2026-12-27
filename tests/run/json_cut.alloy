@@ -1,0 +1,43 @@
+// Decoding says EOF for a text that ended too early, and only for that.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"json"
+)
+
+type P struct{ Name string; Tags []string; On bool; X float64; C Color }
+type Color enum{ Red; Mix(int, int) }
+
+func main() {
+	// Every proper prefix ends too early, but for those that end inside a
+	// number, which are whole.
+	whole := "{\"Name\":\"a\\n\\ud83d\\ude00b\",\"Tags\":[\"x\",\"y\"],\"On\":true,\"other\":[null,-1.5e+3,{\"z\":false}],\"X\":-2.5e1,\"C\":{\"Mix\":[1,2]}}"
+	fmt.Println(json.Decode[P](whole).is_ok())
+	for i := 0; i < len(whole); i++ {
+		match json.Decode[P](whole[:i]) {
+			Ok(_) => fmt.Println(i, "decoded")
+			Err(e) => {
+				if !errors.Is(e, EOF) {
+					fmt.Println(whole[:i], "=>", e)
+				}
+			}
+		}
+		match json.Parse(whole[:i]) {
+			Ok(_) => fmt.Println(i, "parsed")
+			Err(e) => {
+				if !errors.Is(e, EOF) {
+					fmt.Println(whole[:i], "=>", e)
+				}
+			}
+		}
+	}
+	for _, t := range []string{"\"Green\"", "{\"Mix\":[1]}", "{\"Mix\":1}", "\"Red", "\"Red\" x", "truex", "\"\\q\"", "\"\\u12g", "[1}", "\x00"} {
+		if Err(e) := json.Decode[Color](t) {
+			fmt.Printf("%q %v %v\n", t, errors.Is(e, EOF), e)
+		}
+	}
+	if Err(e) := json.Decode[int]("99999999999999999999999") { fmt.Println(errors.Is(e, EOF), e) }
+	if Err(e) := json.Decode[int]("1.5") { fmt.Println(errors.Is(e, EOF), e) }
+}

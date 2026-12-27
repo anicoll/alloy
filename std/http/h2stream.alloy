@@ -289,7 +289,7 @@ func (m mut __Mux) __headers(id int, most int) __Step {
 	length = parsed.length
 	rd := make(chan bool, 1)
 	wr := make(chan bool, 1)
-	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, lent: ptr_null[byte](), left: 0, window: m.initial, fin: false, done: false, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false, whole: -1}))
+	m.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __streamWindow, used: 0, got: 0, length: max(length, -1), ended: m.ends, send: []byte{}, sent: 0, lent: ptr_null[byte](), left: 0, window: m.initial, fin: false, done: false, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: None, broke: false, waiting: false, whole: -1}))
 	none.start = id
 	none.req = Some(box(parsed))
 	return none

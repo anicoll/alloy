@@ -39,6 +39,7 @@ type Error struct {
 	Op   string
 	Path string // empty if it was about an open file
 	Code int
+	open bool // it was about an open file
 }
 
 // Error is the text of the error.
@@ -47,9 +48,9 @@ func (e Error) Error() string {
 	p := ptr_cast[byte](ptr_of(buf))
 	n := rt_strerror(int32(e.Code), p, 256)
 	msg := __str_copy(p, n)
-	path := match len(e.Path) {
-		0 => "file"
-		_ => e.Path[:]
+	path := match e.open {
+		true => "file"
+		false => e.Path[:]
 	}
 	return e.Op + " " + path + ": " + msg
 }
@@ -60,7 +61,12 @@ func (e Error) Kind() errors.Kind {
 }
 
 func __os_error(op string, path string, code int) error {
-	return Error{Op: op.clone(), Path: path.clone(), Code: -code}
+	return Error{Op: op.clone(), Path: path.clone(), Code: -code, open: false}
+}
+
+// __file_error is the error of an operation on an open file.
+func __file_error(op string, code int) error {
+	return Error{Op: op.clone(), Path: "", Code: -code, open: true}
 }
 
 // ---- files ----
@@ -158,7 +164,7 @@ func (f File) ReadInto(p rawptr[byte], n int) int {
 func (f File) Read(buf mut []byte) Result[int] {
 	n := f.__read(list_ptr(buf), len(buf))
 	if n < 0 {
-		return Err(__os_error("read", "", n))
+		return Err(__file_error("read", n))
 	}
 	return Ok(n)
 }
@@ -174,7 +180,7 @@ func (f File) __write(p rawptr[byte], n int) Result[int] {
 	}
 	w := rt_write(f.fd, p, n)
 	if w < 0 {
-		return Err(__os_error("write", "", w))
+		return Err(__file_error("write", w))
 	}
 	return Ok(w)
 }
@@ -199,7 +205,7 @@ func (f mut File) Close() Result[void] {
 	r := rt_close(f.fd)
 	f.fd = -1
 	if r < 0 {
-		return Err(__os_error("close", "", int(r)))
+		return Err(__file_error("close", int(r)))
 	}
 	return Ok()
 }
@@ -220,7 +226,7 @@ func (f File) ReadAll() Result[[]byte] {
 		p := list_ptr(out)
 		got := f.__read(ptr_add(p, n), list_cap(out) - n)
 		if got < 0 {
-			return Err(__os_error("read", "", got))
+			return Err(__file_error("read", got))
 		}
 		if got == 0 {
 			return Ok(out)

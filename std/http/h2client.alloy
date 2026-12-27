@@ -57,14 +57,14 @@ type __H2State struct {
 	undrained bool    // the TLS connection may hold some of it
 	reading   bool
 	writing   bool
-	mute      bool   // a write failed: what the server sent can still be read
-	kicked    bool   // the reader is to look up from its read
-	greeted   bool   // the server's SETTINGS have come
-	closing   bool   // no new streams
-	suspect   bool   // a request timed out in silence: no new ones until heard
-	limit     int    // of streams at once
-	heard     int    // when the server was last heard from
-	why       string // the connection is no use
+	mute      bool          // a write failed: what the server sent can still be read
+	kicked    bool          // the reader is to look up from its read
+	greeted   bool          // the server's SETTINGS have come
+	closing   bool          // no new streams
+	suspect   bool          // a request timed out in silence: no new ones until heard
+	limit     int           // of streams at once
+	heard     int           // when the server was last heard from
+	why       Option[error] // the connection is no use
 }
 
 // Nobody is left to wait for a server that takes nothing: what can't go at once
@@ -123,7 +123,7 @@ func __h2_connect(conn own tls.Conn) shared[__H2Conn] {
 	m.back = __clientRoom / 8
 	m.room = __clientRoom
 	m.__note(__fWindow, 0, __clientRoom - 65535)
-	st := __H2State{mux: m, in: __Input{buf: make([]byte, 65536), pos: 0, end: 0}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: ""}
+	st := __H2State{mux: m, in: __Input{buf: make([]byte, 65536), pos: 0, end: 0, over: false}, out: []byte{}, sent: 0, undrained: false, reading: false, writing: false, mute: false, kicked: false, greeted: false, closing: false, suspect: false, limit: __maxStreams, heard: __now(), why: None}
 	return shared(__H2Conn{conn: conn, st: mutex(st)})
 }
 
@@ -198,18 +198,18 @@ func (h shared[__H2Conn]) __flush(at int) {
 }
 
 // __die ends the connection. What has all arrived stays good.
-func (s mut __H2State) __die(h shared[__H2Conn], why string) {
+func (s mut __H2State) __die(h shared[__H2Conn], why error) {
 	s.closing = true
 	if s.mux.dead {
 		return
 	}
 	s.mux.dead = true
-	s.why = why.clone()
+	s.why = Some(why.clone())
 	for i := 0; i < len(s.mux.streams); i++ {
 		if s.mux.streams[i].ended {
 			s.mux.__stop_sending(i)
 		} else if !s.mux.streams[i].reset {
-			s.mux.streams[i].why = why.clone()
+			s.mux.streams[i].why = Some(why.clone())
 			s.mux.__kill(i)
 		}
 	}
@@ -252,11 +252,11 @@ func __whole(in __Input) bool {
 // __read takes what the server sends, waiting until the time at for some of it.
 // The caller has set reading, which this clears. It says how much came.
 func (h shared[__H2Conn]) __read(at int) int {
-	in := __Input{buf: []byte{}, pos: 0, end: 0}
+	in := __Input{buf: []byte{}, pos: 0, end: 0, over: false}
 	h.get().st.with(func(s mut __H2State) {
 		swap(s.in, in)
 	})
-	why := ""
+	var why Option[error]
 	came := 0
 	quiet := false
 	if !__whole(in) {
@@ -266,14 +266,14 @@ func (h shared[__H2Conn]) __read(at int) int {
 				in.end += n
 				came = n
 				if n == 0 {
-					why = "http: the server closed the connection"
+					why = Some(errors.NewOf(EOF, "http: the server closed the connection"))
 				}
 			}
 			Err(e) => {
 				if net.IsTimeout(e) || net.IsCancelled(e) {
 					quiet = true
 				} else {
-					why = fmt.Sprintf("http: %v", e)
+					why = Some(e.context("http"))
 				}
 			}
 		}
@@ -308,16 +308,16 @@ func (h shared[__H2Conn]) __read(at int) int {
 	})
 	if code != 0 {
 		h.__flush(rt_net_deadline(100000000))
-		why = "http: the server broke the HTTP/2 protocol"
+		why = Some(errorf("http: the server broke the HTTP/2 protocol"))
 		if code == __eCalm {
-			why = "http: the server sent too much that does nothing"
+			why = Some(errorf("http: the server sent too much that does nothing"))
 		}
 	}
 	h.get().st.with(func(s mut __H2State) {
 		swap(s.in, in)
 		s.reading = false
-		if len(why) > 0 {
-			s.__die(h, why)
+		if Some(e) := why {
+			s.__die(h, e)
 		}
 	})
 	return came
@@ -348,10 +348,11 @@ func (s mut __H2State) __frame(kind int, flags int, id int, data []byte) int {
 		code := s.mux.__data(id, flags, data)
 		i = s.mux.__find(id)
 		if i >= 0 && early {
-			s.mux.streams[i].why = "http: a response body without a header"
+			s.mux.streams[i].why = Some(errorf("http: a response body without a header"))
 			s.mux.__abandon(id, __eProtocol)
-		} else if i >= 0 && s.mux.streams[i].reset && s.mux.streams[i].why == __badStream {
-			s.mux.streams[i].why = "http: the response body doesn't match its Content-Length or overran its window"
+		} else if i >= 0 && s.mux.streams[i].reset && s.mux.streams[i].broke {
+			s.mux.streams[i].why = Some(errorf("http: the response body doesn't match its Content-Length or overran its window"))
+			s.mux.streams[i].broke = false
 		}
 		return code
 	case __fSettings:
@@ -393,7 +394,7 @@ func (s mut __H2State) __reset(id int, data []byte) int {
 	}
 	code := __get32(data, 0)
 	s.mux.streams[i].refused = code == __eRefused && s.mux.streams[i].status == 0
-	s.mux.streams[i].why = fmt.Sprintf("http: the server reset the stream (error %d)", code)
+	s.mux.streams[i].why = Some(errorf("http: the server reset the stream (error %d)", code))
 	s.mux.__kill(i)
 	return __eNone
 }
@@ -413,7 +414,7 @@ func (s mut __H2State) __goaway(id int, data []byte) int {
 	for i := 0; i < len(s.mux.streams); i++ {
 		if s.mux.streams[i].id > last && !s.mux.streams[i].reset && !s.mux.streams[i].ended {
 			s.mux.streams[i].refused = s.mux.streams[i].status == 0
-			s.mux.streams[i].why = fmt.Sprintf("http: the server closed the connection before the request (GOAWAY %d)", __get32(data, 4))
+			s.mux.streams[i].why = Some(errors.NewOf(Closed, fmt.Sprintf("http: the server closed the connection before the request (GOAWAY %d)", __get32(data, 4))))
 			s.mux.__kill(i)
 		}
 	}
@@ -484,7 +485,7 @@ func (s mut __H2State) __response(id int) int {
 	}
 	interim := !trailers && status < 200
 	if fields.over {
-		s.mux.streams[i].why = "http: response header too large"
+		s.mux.streams[i].why = Some(errors.NewOf(TooLarge, "http: response header too large"))
 		s.mux.__abandon(id, __eCancel)
 		return __eNone
 	}
@@ -523,7 +524,7 @@ func (s mut __H2State) __response(id int) int {
 		s.mux.streams[i].ended = !bad
 	}
 	if bad {
-		s.mux.streams[i].why = "http: malformed response header, or a body that doesn't match its Content-Length"
+		s.mux.streams[i].why = Some(errorf("http: malformed response header, or a body that doesn't match its Content-Length"))
 		return s.mux.__blame(id, __eProtocol)
 	}
 	__nudge(s.mux.streams[i].rd)
@@ -581,16 +582,16 @@ func (r __H2Request) __until(want int, at int, begun int) Result[void] {
 		step := r.h.get().st.with(func(s mut __H2State) __H2Step {
 			i := s.mux.__find(id)
 			if i < 0 {
-				return __H2Step{over: true, why: Some(errorf("http: the stream is closed")), lead: false, wait: None}
+				return __H2Step{over: true, why: Some(errors.NewOf(Closed, "http: the stream is closed")), lead: false, wait: None}
 			}
 			if s.mux.streams[i].reset && !(want == __wHead && s.mux.streams[i].status != 0) && !(want == __wSettings && s.greeted) {
-				return __H2Step{over: true, why: Some(errors.New(s.mux.streams[i].why)), lead: false, wait: None}
+				return __H2Step{over: true, why: s.mux.streams[i].why.clone(), lead: false, wait: None}
 			}
 			if s.__ready(i, want) {
 				return __H2Step{over: true, why: None, lead: false, wait: None}
 			}
 			if s.mux.dead {
-				return __H2Step{over: true, why: Some(errors.New(s.why)), lead: false, wait: None}
+				return __H2Step{over: true, why: s.why.clone(), lead: false, wait: None}
 			}
 			if cancelled() {
 				return __H2Step{over: true, why: Some(errors.NewOf(Cancelled, "http: operation cancelled")), lead: false, wait: None}
@@ -647,7 +648,7 @@ type __Took struct {
 	n    int
 	over bool
 	want int
-	why  string
+	why  Option[error]
 }
 
 // __Tail is what is left of a request's body after a whole response. A server
@@ -661,7 +662,7 @@ type __Tail struct {
 // __whole_body puts the body of a response that is collected whole in out. False
 // if it hasn't all come; from then on it may have limit bytes at most.
 func (r __H2Request) __whole_body(out mut []byte, limit int) Result[bool] {
-	why := ""
+	var why Option[error]
 	done := r.h.get().st.with(func(s mut __H2State) bool {
 		i := s.mux.__find(r.id)
 		s.mux.streams[i].whole = limit
@@ -678,8 +679,8 @@ func (r __H2Request) __whole_body(out mut []byte, limit int) Result[bool] {
 		}
 		return false
 	})
-	if len(why) > 0 {
-		return Err(errorf("%s", why))
+	if Some(e) := why {
+		return Err(e.clone())
 	}
 	return Ok(done)
 }
@@ -703,14 +704,14 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int) Result[boo
 				return __Took{n: 0, over: true, want: 0, why: s.mux.streams[i].why.clone()}
 			}
 			if s.__answered(i) {
-				return __Took{n: 0, over: true, want: 0, why: ""}
+				return __Took{n: 0, over: true, want: 0, why: None}
 			}
 			off += s.mux.__queue(i, data[off:])
 			want := __wRoom
 			late := false
 			if off == len(data) {
 				if !end {
-					return __Took{n: 1, over: true, want: 0, why: ""}
+					return __Took{n: 1, over: true, want: 0, why: None}
 				}
 				s.mux.streams[i].fin = true
 				want = __wSent
@@ -723,10 +724,10 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int) Result[boo
 				}
 				want += __wTail
 			}
-			return __Took{n: 1, over: late, want: want, why: ""}
+			return __Took{n: 1, over: late, want: want, why: None}
 		})
-		if len(t.why) > 0 {
-			return Err(errorf("%s", t.why))
+		if Some(e) := t.why {
+			return Err(e.clone())
 		}
 		if t.over {
 			r.h.__flush(at)
@@ -766,10 +767,10 @@ func (r mut __H2Request) __read(buf mut []byte, per time.Duration) Result[int] {
 			if n > 0 {
 				s.mux.__give(i)
 			}
-			return __Took{n: n, over: n > 0 || s.mux.streams[i].ended, want: 0, why: ""}
+			return __Took{n: n, over: n > 0 || s.mux.streams[i].ended, want: 0, why: None}
 		})
-		if len(t.why) > 0 {
-			return Err(errorf("%s", t.why))
+		if Some(e) := t.why {
+			return Err(e.clone())
 		}
 		if t.over {
 			if t.n > 0 {
@@ -854,7 +855,7 @@ func (h shared[__H2Conn]) __open(block []byte, end bool, bodyless bool, whole in
 		}
 		rd := make(chan bool, 1)
 		wr := rd.clone()
-		s.mux.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __clientWindow, used: 0, got: 0, length: length, ended: false, send: []byte{}, sent: 0, lent: ptr_null[byte](), left: 0, window: s.mux.initial, fin: false, done: end, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: "", waiting: false, whole: whole}))
+		s.mux.streams.append(box(__H2Stream{id: id, recv: []byte{}, pos: 0, room: __clientWindow, used: 0, got: 0, length: length, ended: false, send: []byte{}, sent: 0, lent: ptr_null[byte](), left: 0, window: s.mux.initial, fin: false, done: end, reset: false, quit: false, begun: false, collect: false, kept: 0, deaf: false, owner: ptr_null[byte](), rd: rd, wr: wr, status: 0, head: "", proceed: false, refused: false, why: None, broke: false, waiting: false, whole: whole}))
 		return id
 	})
 }
@@ -1236,7 +1237,7 @@ func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source m
 	}
 	var wire Option[__Wire] = None
 	if !empty {
-		wire = Some(__Wire{h2: Some(q.__hand_over()), conn: None, in: __Input{buf: []byte{}, pos: 0, end: 0}, frame: __framing(-2), per: per, reuse: false, pool: c.pool.clone(), key: "", gen: 0, most: 0})
+		wire = Some(__Wire{h2: Some(q.__hand_over()), conn: None, in: __Input{buf: []byte{}, pos: 0, end: 0, over: false}, frame: __framing(-2), per: per, reuse: false, pool: c.pool.clone(), key: "", gen: 0, most: 0})
 	}
 	return Ok(StreamResponse{Status: res.Status, Proto: "HTTP/2.0", URL: "", head: answer, wire: wire, unzip: None, packed: packed, failed: None})
 }
