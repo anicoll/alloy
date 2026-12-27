@@ -169,8 +169,9 @@ func mixes(t *types.Type) bool {
 
 // handsOver reports whether borrows may be stored through parameter p: what
 // comes from the other parameters, which the callers then know of, and what p
-// borrows already.
-func (b *borrows) handsOver(p int, in flow.Bits) bool {
+// borrows already. A borrow of something behind a &mut in p may be of the very
+// value that it is stored in.
+func (b *borrows) handsOver(s *lstate, p int, in flow.Bits) bool {
 	env := b.f.NParams // of a closure
 	ok := !b.f.IsClosure || p != env
 	if t := b.f.Locals[p].Type; t.Kind == types.Ref && ownsFuncs(t.Elem) {
@@ -181,7 +182,7 @@ func (b *borrows) handsOver(p int, in flow.Bits) bool {
 		case b.f.IsClosure && l.param == env, l.view != nil:
 			ok = false
 		case l.param < 0:
-			ok = ok && b.far(l)
+			ok = ok && b.far(l) && !(mixes(b.f.Locals[p].Type) && b.path(s, k)[mir.LocalID(p)])
 		case l.param == p && b.part(l) == hir.Itself:
 			ok = false // itself
 		}

@@ -2,6 +2,7 @@ package own
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -696,7 +697,7 @@ func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos)
 	}
 	if b.holds[l] {
 		b.selfBorrow(l, in, pos)
-		if on := b.lentOn(s, l, in, false); on != nil {
+		if on := b.lentOn(s, l, false); on != nil {
 			b.reach(s, on, in, pos, false, map[mir.LocalID]bool{l: true})
 		}
 		s.of[l].Or(in)
@@ -762,10 +763,10 @@ func (b *borrows) targets(s *lstate, r mir.LocalID) flow.Bits {
 func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, seen map[mir.LocalID]bool) {
 	external := -1
 	var roots []mir.LocalID
-	var behind []flow.Bits // a &mut stored behind a parameter
+	var behind []flow.Bits // of a &mut stored behind a parameter
 	loans.Each(func(i int) {
 		if p := b.loans[i].param; p >= 0 {
-			if b.handsOver(p, in) {
+			if b.handsOver(s, p, in) {
 				set := b.beyond(s, p)
 				if set == nil || seen[-mir.LocalID(p)] {
 					return
@@ -776,7 +777,7 @@ func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, 
 					t = t.Elem
 				}
 				if lendsOn(t, deep) {
-					behind = append(behind, b.writable(set, in))
+					behind = append(behind, b.writable(set))
 				}
 				set.Or(in)
 				s.of[p].Or(in)
@@ -799,39 +800,62 @@ func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, 
 	}
 	for _, t := range roots {
 		b.selfBorrow(t, in, pos)
-		on := b.lentOn(s, t, in, deep)
+		on := b.lentOn(s, t, deep)
 		s.of[t].Or(in)
-		if on != nil {
+		switch {
+		case on == nil:
+		case b.window[t]:
 			b.reach(s, on, in, pos, deep, seen)
+		default:
+			b.through(s, on, in, pos, deep, seen)
 		}
 	}
 	for _, on := range behind {
-		b.reach(s, on, in, pos, deep, seen)
+		b.through(s, on, in, pos, deep, seen)
 	}
+}
+
+// through stores in through each &mut that the loans in on are of. What is
+// stored may have come along with the &mut, whose own loans are no part of it.
+func (b *borrows) through(s *lstate, on, in flow.Bits, pos ast.Pos, deep bool, seen map[mir.LocalID]bool) {
+	on.Clone().Each(func(i int) {
+		rest, path := in.Clone(), b.path(s, i)
+		in.Each(func(j int) {
+			for l := range b.path(s, j) {
+				if path[l] {
+					rest.Clear(j)
+				}
+			}
+		})
+		if !rest.Empty() {
+			one := b.set()
+			one.Set(i)
+			b.reach(s, one, rest, pos, deep, maps.Clone(seen))
+		}
+	})
 }
 
 // lentOn returns the loans that a store into the local l goes on to: those of
 // the list that l is a window of, and with deep of what a &mut in l refers to.
-func (b *borrows) lentOn(s *lstate, l mir.LocalID, in flow.Bits, deep bool) flow.Bits {
+func (b *borrows) lentOn(s *lstate, l mir.LocalID, deep bool) flow.Bits {
 	t := b.f.Locals[l].Type
 	switch {
 	case t.Kind == types.Ref:
 	case b.window[l]:
-		return b.writable(s.at[l], b.set())
+		return b.writable(s.at[l])
 	case lendsOn(t, deep):
-		return b.writable(s.of[l], in)
+		return b.writable(s.of[l])
 	}
 	return nil
 }
 
 // writable returns those of the loans in set that something can be stored
-// through: exclusive ones, and those of parameters that can be changed. What is
-// being stored, in, isn't yet there to go through.
-func (b *borrows) writable(set, in flow.Bits) flow.Bits {
+// through: exclusive ones, and those of parameters that can be changed.
+func (b *borrows) writable(set flow.Bits) flow.Bits {
 	out := b.set()
 	set.Each(func(i int) {
 		k := &b.loans[i]
-		if k.param < 0 && k.mut && !in.Has(i) {
+		if k.param < 0 && k.mut {
 			out.Set(i)
 		}
 		if k.param >= 0 {
@@ -844,46 +868,31 @@ func (b *borrows) writable(set, in flow.Bits) flow.Bits {
 	return out
 }
 
-// path collects the local that loan i is of, and those that the reference it
-// goes through was taken of.
-func (b *borrows) path(s *lstate, i int, seen map[mir.LocalID]bool) {
-	l := &b.loans[i]
-	if seen[l.place.Local] {
-		return
+// path returns the local that loan i is of, and those that the reference it goes
+// through was taken of.
+func (b *borrows) path(s *lstate, i int) map[mir.LocalID]bool {
+	seen := map[mir.LocalID]bool{}
+	var walk func(i int)
+	walk = func(i int) {
+		l := &b.loans[i]
+		if seen[l.place.Local] {
+			return
+		}
+		seen[l.place.Local] = true
+		if at := s.at[l.place.Local]; at != nil && l.param < 0 && b.far(l) {
+			at.Each(walk)
+		}
 	}
-	seen[l.place.Local] = true
-	if at := s.at[l.place.Local]; at != nil && l.param < 0 && b.far(l) {
-		at.Each(func(j int) { b.path(s, j, seen) })
-	}
+	walk(i)
+	return seen
 }
 
 // mix handles a call that may store what the argument o holds through a &mut
 // that o holds as well.
 func (b *borrows) mix(s *lstate, o *mir.Operand, pos ast.Pos) {
-	held := b.inside(s, o)
-	if held == nil {
-		return
+	if held := b.inside(s, o); held != nil {
+		b.through(s, b.writable(held), held.Clone(), pos, true, map[mir.LocalID]bool{})
 	}
-	b.writable(held, b.set()).Each(func(i int) {
-		// Without the loans that make up this &mut: of its target, and of the
-		// references it was taken through.
-		in, path := held.Clone(), map[mir.LocalID]bool{}
-		b.path(s, i, path)
-		held.Each(func(j int) {
-			other := map[mir.LocalID]bool{}
-			b.path(s, j, other)
-			for l := range other {
-				if path[l] {
-					in.Clear(j)
-				}
-			}
-		})
-		if !in.Empty() {
-			on := b.set()
-			on.Set(i)
-			b.reach(s, on, in, pos, true, map[mir.LocalID]bool{})
-		}
-	})
 }
 
 // lendsOn reports whether t has a window in it of a list that can hold borrows

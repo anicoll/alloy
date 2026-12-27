@@ -229,6 +229,15 @@ func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), s
 func f(x mut (&mut Option[&string], int), y mut Option[&string], s string) { x = (ref(y), 1); x.0 = Some(s) }
 func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(text(b), str()) }`,
 		`cannot change "s" while "b" still refers to it`},
+	{"stored_behind_a_swapped_mut", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
+func set(x mut Option[&mut Option[&string]], s string) { if Some(t) := x { t = Some(s) } }
+func f(x mut Option[&mut Option[&string]], y mut Option[&mut Option[&string]], s string) { swap(x, y); set(x, s) }
+func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); var o Option[&mut Option[&string]] = Some(ref(a)); var q Option[&mut Option[&string]] = Some(ref(b)); f(o, q, s) }; fmt.Println(text(b), str()) }`,
+		`cannot change "s" while "b" still refers to it`},
+	{"stored_in_what_it_borrows", `func ref(t mut (Option[&string], string)) &mut (Option[&string], string) { return t }
+func g(o own Option[&mut (Option[&string], string)]) { if Some(t) := o { t.0 = Some(t.1) } }
+func main() { x := (Some(""[:]), str()); g(Some(ref(x))); y := x; y.1 = str(); fmt.Println(text(y.0), str()) }`,
+		`cannot store a borrowed value through "o", which outlives this function`},
 	{"stored_behind_a_stored_mut_by_calls", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
 func link(x mut (&mut Option[&string], int), y mut Option[&string]) { x = (ref(y), 1) }
 func set(x mut (&mut Option[&string], int), s string) { x.0 = Some(s) }
