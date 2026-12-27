@@ -56,7 +56,7 @@ func main() {
 	fmt.Println(first(errs), first([]Option[error]{None}))
 	e := errors.Wrap(errorf("in"), "out")
 	c := e.clone()
-	fmt.Println(e, c, errors.Is(e, c))
+	fmt.Println(e, c, errors.Is(e, Other))
 	rs := []Result[int]{Ok(1), Err(errorf("x")), Ok(3)}
 	vals, bad := rs.partition()
 	fmt.Println(vals, bad)

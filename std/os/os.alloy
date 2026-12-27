@@ -1,6 +1,8 @@
 // Package os: arguments, environment, files and directories.
 package os
 
+import "errors"
+
 // Args is the command line, the program's own name first.
 // Uses: process
 func Args() []string {
@@ -31,12 +33,30 @@ func Getenv(name string) Option[string] {
 	return Some(__str_copy(p, n))
 }
 
-func __os_error(op string, path string, code int) error {
+// Error is a failure the system reported: what was done, to which file, and the
+// system's error number.
+type Error struct {
+	Op   string
+	Path string
+	Code int
+}
+
+// Error is the text of the error.
+func (e Error) Error() string {
 	var buf [32]uint64
 	p := ptr_cast[byte](ptr_of(buf))
-	n := rt_strerror(int32(-code), p, 256)
+	n := rt_strerror(int32(e.Code), p, 256)
 	msg := __str_copy(p, n)
-	return errorf("%s %s: %s", op, path, msg)
+	return e.Op + " " + e.Path + ": " + msg
+}
+
+// Kind is NotFound, Denied, Exists, or Other.
+func (e Error) Kind() errors.Kind {
+	return errors.__of_code(-e.Code)
+}
+
+func __os_error(op string, path string, code int) error {
+	return Error{Op: op.clone(), Path: path.clone(), Code: -code}
 }
 
 // ---- files ----

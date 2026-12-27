@@ -10,7 +10,11 @@
 //	sc := bufio.NewScanner(p.Stdout)
 package exec
 
-import "os"
+import (
+	"errors"
+	"os"
+	"strconv"
+)
 
 extern func rt_spawn(argv rawptr[byte], argvLen int, env rawptr[byte], envLen int, dir rawptr[byte], dirLen int, flags int, fds rawptr[int32]) int
 extern func rt_communicate(pid int, fds rawptr[int32], input rawptr[byte], inputLen int, out mut rawptr[byte], outLen mut int, outCap mut int, err mut rawptr[byte], errLen mut int, errCap mut int) bool
@@ -156,7 +160,7 @@ func (c Cmd) Run() Result[Output] {
 	sig := 0
 	code := rt_wait(pid, sig)
 	if !done {
-		return Err(errorf("exec: %q: cancelled", c.Path))
+		return Err(Cancelled{Path: c.Path.clone()})
 	}
 	if code < 0 {
 		return Err(c.__fail(-code))
@@ -299,4 +303,19 @@ func __executable(path string) bool {
 		Ok(i) => return !i.IsDir
 		Err(_) => return false
 	}
+}
+
+// Cancelled is the error of a program whose task was cancelled.
+type Cancelled struct {
+	Path string
+}
+
+// Error is the text of the error.
+func (c Cancelled) Error() string {
+	return "exec: " + strconv.Quote(c.Path) + ": cancelled"
+}
+
+// Kind says what sort of failure it is, for errors.Is.
+func (c Cancelled) Kind() errors.Kind {
+	return errors.Kind.Cancelled
 }

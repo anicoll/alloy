@@ -66,6 +66,26 @@ Uses: net
 
 ## Types
 
+### Closed
+
+```
+type Closed struct {}
+```
+
+Closed is the error of Accept after Shutdown.
+
+```
+func (c Closed) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (c Closed) Kind() errors.Kind
+```
+
+Kind says what sort of failure it is, for errors.Is.
+
 ### Conn
 
 ```
@@ -162,6 +182,30 @@ func (c Conn) WriteString(s string) Result[int]
 
 WriteString sends all of s. It blocks, and returns Err on failure or when
 the write timeout passes.
+
+### Error
+
+```
+type Error struct {
+	Op string
+	Addr string
+	// unexported fields
+}
+```
+
+Error is a failure of a network call.
+
+```
+func (e Error) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (e Error) Kind() errors.Kind
+```
+
+Kind says what sort of failure it is, for errors.Is.
 
 ### Listener
 

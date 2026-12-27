@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"crypto/tls"
 	"io"
 	"net"
@@ -558,7 +559,7 @@ func (s __H2State) __ready(i int, want int) bool {
 
 type __H2Step struct {
 	over bool
-	why  string
+	why  Option[error]
 	lead bool
 	wait Option[chan bool]
 }
@@ -579,42 +580,42 @@ func (r __H2Request) __until(want int, at int, begun int) Result[void] {
 		step := r.h.get().st.with(func(s mut __H2State) __H2Step {
 			i := s.mux.__find(id)
 			if i < 0 {
-				return __H2Step{over: true, why: "http: the stream is closed", lead: false, wait: None}
+				return __H2Step{over: true, why: Some(errorf("http: the stream is closed")), lead: false, wait: None}
 			}
 			if s.mux.streams[i].reset && !(want == __wHead && s.mux.streams[i].status != 0) && !(want == __wSettings && s.greeted) {
-				return __H2Step{over: true, why: s.mux.streams[i].why.clone(), lead: false, wait: None}
+				return __H2Step{over: true, why: Some(errors.New(s.mux.streams[i].why)), lead: false, wait: None}
 			}
 			if s.__ready(i, want) {
-				return __H2Step{over: true, why: "", lead: false, wait: None}
+				return __H2Step{over: true, why: None, lead: false, wait: None}
 			}
 			if s.mux.dead {
-				return __H2Step{over: true, why: s.why.clone(), lead: false, wait: None}
+				return __H2Step{over: true, why: Some(errors.New(s.why)), lead: false, wait: None}
 			}
 			if cancelled() {
-				return __H2Step{over: true, why: "http: operation cancelled", lead: false, wait: None}
+				return __H2Step{over: true, why: Some(errors.NewOf(Cancelled, "http: operation cancelled")), lead: false, wait: None}
 			}
 			if at != 0 && __now() >= at {
 				// A connection that says nothing at all may be dead.
 				if want != __wProceed && want < __wTail && __now() - s.heard >= (__now() - begun) / 2 {
 					s.suspect = true
 				}
-				return __H2Step{over: true, why: "http: i/o timeout", lead: false, wait: None}
+				return __H2Step{over: true, why: Some(errors.NewOf(Timeout, "http: i/o timeout")), lead: false, wait: None}
 			}
 			// What a writer will take is waited for, not read.
 			taken := s.writing && want >= __wRoom && s.mux.streams[i].sent < len(s.mux.streams[i].send) && s.mux.streams[i].window > 0 && s.mux.window > 0
 			if !s.reading && !taken && len(s.mux.ctl) < __queuedMost {
 				s.reading = true
-				return __H2Step{over: false, why: "", lead: true, wait: None}
+				return __H2Step{over: false, why: None, lead: true, wait: None}
 			}
 			s.mux.streams[i].waiting = true
-			return __H2Step{over: false, why: "", lead: false, wait: Some(s.mux.streams[i].rd.clone())}
+			return __H2Step{over: false, why: None, lead: false, wait: Some(s.mux.streams[i].rd.clone())}
 		})
 		if step.over {
 			r.h.get().st.with(func(s mut __H2State) {
 				s.__pass(id)
 			})
-			if len(step.why) > 0 {
-				return Err(errorf("%s", step.why))
+			if Some(e) := step.why {
+				return Err(e.clone())
 			}
 			return Ok()
 		}
@@ -736,7 +737,7 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int) Result[boo
 		}
 		if Err(e) := r.__until(t.want, until, begun) {
 			if tail.until == 0 || !net.IsTimeout(e) {
-				return Err(errorf("%s", e.message()))
+				return Err(e.clone())
 			}
 		}
 	}
@@ -744,7 +745,7 @@ func (r __H2Request) __send(data []byte, end bool, at int, begun int) Result[boo
 
 func __in_time(at int) Result[void] {
 	if at != 0 && __now() >= at {
-		return Err(errorf("http: i/o timeout"))
+		return Err(errors.NewOf(Timeout, "http: i/o timeout"))
 	}
 	return Ok()
 }
@@ -1017,7 +1018,7 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 	for {
 		left := c.__left(started)?
 		if cancelled() {
-			return Err(errorf("http: operation cancelled"))
+			return Err(errors.NewOf(Cancelled, "http: operation cancelled"))
 		}
 		spare := []shared[__H2Conn]{}
 		pick := c.pool.get().with(func(p mut __Pool) __Pick {
@@ -1085,7 +1086,7 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 					c.__dialed(key, pick.gen, d, why)
 				}
 				if Err(e) := greeted {
-					return Err(errorf("%s", e.message()))
+					return Err(e.clone())
 				}
 				return Ok(__H2Got{request: Some(q), plain: None, gen: pick.gen, reused: false})
 			}
@@ -1177,7 +1178,7 @@ func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source m
 				Ok(_) => send = q.__response_head()?.Status == 0
 				Err(e) => {
 					if !net.IsTimeout(e) {
-						return Err(errorf("%s", e.message()))
+						return Err(e.clone())
 					}
 				}
 			}
@@ -1237,7 +1238,7 @@ func [R io.Reader] (c Client) __h2_open(q mut __H2Request, body []byte, source m
 	if !empty {
 		wire = Some(__Wire{h2: Some(q.__hand_over()), conn: None, in: __Input{buf: []byte{}, pos: 0, end: 0}, frame: __framing(-2), per: per, reuse: false, pool: c.pool.clone(), key: "", gen: 0, most: 0})
 	}
-	return Ok(StreamResponse{Status: res.Status, Proto: "HTTP/2.0", URL: "", head: answer, wire: wire, unzip: None, packed: packed, failed: ""})
+	return Ok(StreamResponse{Status: res.Status, Proto: "HTTP/2.0", URL: "", head: answer, wire: wire, unzip: None, packed: packed, failed: None})
 }
 
 // __h2_again reports whether a request that failed with e may be sent again. It

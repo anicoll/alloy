@@ -9,6 +9,7 @@
 package tls
 
 import (
+	"errors"
 	"net"
 	"slices"
 	"strings"
@@ -309,7 +310,7 @@ func (c Conn) __text(what int) string {
 
 func (c Conn) __error(op string, code int) error {
 	if ptr_is_null(c.h) {
-		return errorf("tls: %s: the connection is closed", op)
+		return errors.NewOf(Closed, "tls: " + op + ": the connection is closed")
 	}
 	if code == -200000 {
 		return errorf("tls: %s: %s", op, c.__text(0))
@@ -320,7 +321,7 @@ func (c Conn) __error(op string, code int) error {
 	var buf [64]uint64
 	p := ptr_cast[byte](ptr_of(buf))
 	n := rt_net_strerror(int32(code), p, 512)
-	return errorf("tls: %s: %s", op, __str_copy(p, n))
+	return errors.NewOf(errors.__of_code(code), "tls: " + op + ": " + __str_copy(p, n))
 }
 
 // Handshake agrees on keys and, for a client, checks the server's certificate.
