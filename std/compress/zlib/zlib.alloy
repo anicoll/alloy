@@ -8,6 +8,7 @@
 package zlib
 
 import (
+	"errors"
 	"compress/flate"
 	"io"
 )
@@ -72,7 +73,7 @@ func __next(d mut flate.__Decoder) Result[byte] {
 	if Some(b) := d.__byte()? {
 		return Ok(b)
 	}
-	return Err(errorf("zlib: unexpected end of input"))
+	return Err(errors.NewOf(EOF, "zlib: unexpected end of input"))
 }
 
 func __readHeader(d mut flate.__Decoder) Result[void] {
@@ -129,7 +130,7 @@ type Reader struct {
 	d    flate.__Decoder
 	sum  uint32
 	done bool
-	err  string // why it failed
+	err  Option[error] // why it failed
 }
 
 // NewReader decompresses what comes from r, which it keeps. It reads the
@@ -137,7 +138,7 @@ type Reader struct {
 func NewReader(r own io.Reader) Result[Reader] {
 	d := flate.__newDecoder(r)
 	__readHeader(d)?
-	return Ok(Reader{d: d, sum: 1, done: false, err: ""})
+	return Ok(Reader{d: d, sum: 1, done: false, err: None})
 }
 
 func (z mut Reader) __read(buf mut []byte) Result[int] {
@@ -159,8 +160,8 @@ func (z mut Reader) __read(buf mut []byte) Result[int] {
 // wrong. After an Err every Read gives the same one. Nothing limits the total:
 // count it, if the source isn't trusted.
 func (z mut Reader) Read(buf mut []byte) Result[int] {
-	if len(z.err) > 0 {
-		return Err(errorf("%s", z.err))
+	if Some(e) := z.err {
+		return Err(e.clone())
 	}
 	if len(buf) == 0 {
 		return Ok(0)
@@ -168,7 +169,7 @@ func (z mut Reader) Read(buf mut []byte) Result[int] {
 	match z.__read(buf) {
 		Ok(n) => return Ok(n)
 		Err(e) => {
-			z.err = e.message().clone()
+			z.err = Some(e.clone())
 			return Err(e)
 		}
 	}

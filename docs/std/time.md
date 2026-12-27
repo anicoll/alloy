@@ -761,6 +761,28 @@ func (t Time) Zone() (string, int)
 Zone is the abbreviation of the zone in effect and its offset in seconds east
 of UTC.
 
+### TimedOut
+
+```
+type TimedOut struct {
+	After Duration
+}
+```
+
+TimedOut is the error of WithTimeout.
+
+```
+func (t TimedOut) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (t TimedOut) Kind() errors.Kind
+```
+
+Kind says what sort of failure it is, for errors.Is.
+
 ### Weekday
 
 ```

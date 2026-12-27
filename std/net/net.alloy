@@ -4,8 +4,8 @@
 package net
 
 import (
+	"errors"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -26,25 +26,55 @@ extern func rt_net_sendto(fd int32, p rawptr[byte], n int, addr rawptr[byte], an
 extern func rt_net_lookup(host rawptr[byte], n int, out rawptr[byte], cap int, deadline int) int
 extern func rt_net_strerror(err int32, buf rawptr[byte], cap int) int
 
-func __error(op string, what string, code int) error {
+// Error is a failure of a network call.
+type Error struct {
+	Op   string
+	Addr string // may be empty
+	code int
+}
+
+// Error is the text of the error.
+func (e Error) Error() string {
 	var buf [32]uint64
 	p := ptr_cast[byte](ptr_of(buf))
-	n := rt_net_strerror(int32(code), p, 256)
+	n := rt_net_strerror(int32(e.code), p, 256)
 	msg := __str_copy(p, n)
-	if len(what) == 0 {
-		return errorf("%s: %s", op, msg)
+	if len(e.Addr) == 0 {
+		return e.Op + ": " + msg
 	}
-	return errorf("%s %s: %s", op, what, msg)
+	return e.Op + " " + e.Addr + ": " + msg
+}
+
+// Kind says what sort of failure it is, for errors.Is.
+func (e Error) Kind() errors.Kind {
+	return errors.__of_code(e.code)
+}
+
+// Closed is the error of Accept after Shutdown.
+type Closed struct{}
+
+// Error is the text of the error.
+func (c Closed) Error() string {
+	return "accept: listener closed"
+}
+
+// Kind says what sort of failure it is, for errors.Is.
+func (c Closed) Kind() errors.Kind {
+	return errors.Kind.Closed
+}
+
+func __error(op string, what string, code int) error {
+	return Error{Op: op.clone(), Addr: what.clone(), code: code}
 }
 
 // IsTimeout reports whether an error came from a deadline passing.
 func IsTimeout(e error) bool {
-	return strings.HasSuffix(e.message(), "i/o timeout")
+	return errors.Is(e, Timeout)
 }
 
 // IsCancelled reports whether the task's scope was cancelled.
 func IsCancelled(e error) bool {
-	return strings.HasSuffix(e.message(), "operation cancelled")
+	return errors.Is(e, Cancelled)
 }
 
 // __at turns a timeout from now into a deadline; 0 or less is none.
@@ -268,7 +298,7 @@ func (l Listener) Accept() Result[Conn] {
 	if fd < 0 {
 		// EINVAL: the listener was shut down.
 		if fd == -22 {
-			return Err(errorf("accept: listener closed"))
+			return Err(Closed{})
 		}
 		return Err(__error("accept", "", int(fd)))
 	}

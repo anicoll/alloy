@@ -531,6 +531,32 @@ func (e DirEntry) IsSymlink() bool
 
 IsSymlink reports whether the entry is a symbolic link.
 
+### Error
+
+```
+type Error struct {
+	Op string
+	Path string
+	Code int
+	// unexported fields
+}
+```
+
+Error is a failure the system reported: what was done, to which file, and the
+system's error number.
+
+```
+func (e Error) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (e Error) Kind() errors.Kind
+```
+
+Kind is NotFound, Denied, Exists, or Other.
+
 ### File
 
 ```

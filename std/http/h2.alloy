@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"time"
 )
 
@@ -58,7 +59,6 @@ const __maxFrame = 16384
 const __dataFrame = 16375 // of DATA: with its header it fills one TLS record
 const __streamWindow = 65535
 const __connWindow = 1048576
-const __badStream = "http: the server broke the HTTP/2 protocol on the stream"
 const __aheadMost = 4194304 // of a response that a client holds whole
 const __windowStep = 32768  // a server gives a window back in these
 const __sendMost = 65536    // of a response, waiting in its stream
@@ -78,27 +78,28 @@ type __H2Stream struct {
 	ended   bool   // the peer has sent all
 	send    []byte // the response body that waits for the writer
 	sent    int
-	lent    rawptr[byte] // after send, bytes of a writer that waits until they are gone
-	left    int          // of lent
-	window  int          // what may still be sent
-	fin     bool         // the response ends with send
-	done    bool         // END_STREAM is queued
-	reset   bool         // by either side: nothing more goes or comes
-	quit    bool         // the client reset it, so may send nothing more
-	begun   bool         // the response's HEADERS are queued
-	collect bool         // a Handle route is reading the body
-	kept    int          // of held, its part
-	deaf    bool         // the handler has returned: what comes is thrown away
-	owner   rawptr[byte] // of the handler's task, to cancel
-	rd      chan bool    // something to read, or never will be
-	wr      chan bool    // room to write, or never will be
-	status  int          // the rest is a client's: the response's, 0 before it
-	head    string       // and its header lines
-	proceed bool         // "100 Continue" has come
-	refused bool         // not processed: the request may be sent again
-	why     string       // the stream failed
-	waiting bool         // its task waits on rd for another to read
-	whole   int          // recv is to hold all of the body, up to this much; -1: it is read as it comes
+	lent    rawptr[byte]  // after send, bytes of a writer that waits until they are gone
+	left    int           // of lent
+	window  int           // what may still be sent
+	fin     bool          // the response ends with send
+	done    bool          // END_STREAM is queued
+	reset   bool          // by either side: nothing more goes or comes
+	quit    bool          // the client reset it, so may send nothing more
+	begun   bool          // the response's HEADERS are queued
+	collect bool          // a Handle route is reading the body
+	kept    int           // of held, its part
+	deaf    bool          // the handler has returned: what comes is thrown away
+	owner   rawptr[byte]  // of the handler's task, to cancel
+	rd      chan bool     // something to read, or never will be
+	wr      chan bool     // room to write, or never will be
+	status  int           // the rest is a client's: the response's, 0 before it
+	head    string        // and its header lines
+	proceed bool          // "100 Continue" has come
+	refused bool          // not processed: the request may be sent again
+	why     Option[error] // the stream failed
+	broke   bool          // and why only says that it broke the protocol
+	waiting bool          // its task waits on rd for another to read
+	whole   int           // recv is to hold all of the body, up to this much; -1: it is read as it comes
 }
 
 type __Mux struct {
@@ -220,8 +221,9 @@ func (m mut __Mux) __forget(id int) {
 // cancelled.
 func (m mut __Mux) __kill(i int) {
 	m.streams[i].reset = true
-	if len(m.streams[i].why) == 0 {
-		m.streams[i].why = __badStream // or it would pass for an end
+	if m.streams[i].why.is_none() { // or it would pass for an end
+		m.streams[i].why = Some(errorf("http: the server broke the HTTP/2 protocol on the stream"))
+		m.streams[i].broke = true
 	}
 	m.streams[i].send.clear()
 	m.streams[i].sent = 0
@@ -345,7 +347,7 @@ func (m mut __Mux) __hold(i int) {
 }
 
 func (m mut __Mux) __too_large(i int) {
-	m.streams[i].why = "http: response body too large"
+	m.streams[i].why = Some(errors.NewOf(TooLarge, "http: response body too large"))
 	m.__abandon(m.streams[i].id, __eCancel)
 }
 

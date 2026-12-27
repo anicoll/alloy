@@ -490,5 +490,5 @@ func __fmt_string(f own __Fmt) string {
 }
 
 func __fmt_error(f own __Fmt) error {
-	return error{msg: box(__fmt_string(f))}
+	return error{body: box(__ErrorBody{text: __fmt_string(f), inner: __Plain{}})}
 }

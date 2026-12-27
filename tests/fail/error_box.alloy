@@ -1,0 +1,10 @@
+// error: a *Bad can't be used as an error, which has a box of its own
+package main
+
+type Bad struct{ n int }
+
+func (b Bad) Error() string { return "x" }
+
+func f() Result[int] { return Err(&Bad{1}) }
+
+func main() { _ = f() }

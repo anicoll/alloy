@@ -842,10 +842,22 @@ func (f *fn) use(o *opd, want *types.Type, what string) hir.Expr {
 	if o.t != nil && o.t.Kind == types.Never {
 		return o.x
 	}
+	if x := f.toError(o, want, what); x != nil {
+		return x
+	}
 	if c.isIface(want) && (o.cv != nil || !f.same(o.t, want)) {
 		if x := f.toIface(o, want, what); x != nil {
 			return x
 		}
+	}
+	if want.Kind == types.Ref && !want.Mut && !o.place { // a temporary for f(e error)
+		if x := f.toError(o, want.Elem, what); x != nil {
+			return f.borrow(val(x, x.Type(), o.pos), false)
+		}
+	}
+	if want.Kind == types.Ref && want.Mut && c.isPrelude(want.Elem, "error") && o.t != nil && !c.isPrelude(f.noRef0(o.t), "error") && c.anyMethod(f.noRef0(o.t), "Error").obj != nil {
+		f.errf(o.pos, "%s may replace the value, so it needs a variable of type error, not %s", what, c.ts(o.t))
+		return c.badOpd(o.pos).x
 	}
 	if want.Kind == types.Ref && c.isIface(want.Elem) {
 		if x, ok := f.lendIface(o, want, what); ok {
@@ -885,6 +897,30 @@ func (f *fn) use(o *opd, want *types.Type, what string) hir.Expr {
 	}
 	f.mismatch(o, want, what)
 	return c.badOpd(o.pos).x
+}
+
+// toError turns a value of a type with the method Error() string into an error.
+// It returns nil if o isn't one.
+func (f *fn) toError(o *opd, want *types.Type, what string) hir.Expr {
+	c := f.c
+	if !c.isPrelude(want, "error") || o.t == nil || o.t.Kind == types.Ref || c.isPrelude(o.t, "error") {
+		return nil
+	}
+	if c.anyMethod(o.t, "Error").obj == nil {
+		return nil // reported as a mismatch
+	}
+	if o.t.Kind == types.Box {
+		f.errf(o.pos, "a %s can't be used as an error, which has a box of its own", c.ts(o.t)).Help = "give it the value itself, without the &"
+		return c.badOpd(o.pos).x
+	}
+	x := f.toIface(o, c.failure(want), what)
+	if x == nil {
+		x = f.use(o, o.t, what)
+	}
+	if x.Type() == c.bad {
+		return x
+	}
+	return f.toValue(f.preludeCall(o.pos, "__error_of", val(x, x.Type(), o.pos)))
 }
 
 func copiesOnly(cl *hir.Closure) bool {
@@ -1007,6 +1043,14 @@ func (f *fn) mismatch(o *opd, want *types.Type, what string) {
 		}
 	case t.Kind == types.String && c.isPrelude(w, "error"):
 		h.Help = "make an error: errorf(\"..\")"
+	case c.isPrelude(w, "error") && c.anyMethod(t, "Error").obj != nil && what != "":
+		name := orDefault(o.name, "x")
+		if d, ok := o.x.(*hir.Deref); f.noRef0(o.t).Kind == types.Box || ok && d.X.Type().Kind == types.Box {
+			name = "(*" + name + ")"
+		}
+		h.Help = "an error owns its value; make a copy: " + name + ".clone()"
+	case c.isPrelude(w, "error") && t.Named != nil:
+		h.Help = "a type with a method Error() string can be an error"
 	case t.Kind == types.List && w.Kind == types.String && t.Elem == c.tByte:
 		h.Help = "convert it: string(..)"
 	}

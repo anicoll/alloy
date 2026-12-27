@@ -1,0 +1,34 @@
+// An error that is only a text matches no interface pattern.
+package main
+
+import "fmt"
+
+type HasText interface{ Error() string }
+
+type N struct{ p int }
+
+func (n N) Error() string { return "n" }
+
+func show(e error) {
+	if h HasText := e {
+		fmt.Println("holds a value:", h.Error())
+	} else {
+		fmt.Println("text only:", e)
+	}
+}
+
+func main() {
+	show(errorf("abc"))
+	show(errorf("abc").context("x"))
+	show(N{1})
+	var e error = N{2}
+	show(e.clone().context("x"))
+	match move(e) {
+		h HasText => fmt.Println(h.Error())
+		_ => fmt.Println("no")
+	}
+	match errorf("q") {
+		h HasText => fmt.Println("no", h.Error())
+		other => fmt.Println("ok", other)
+	}
+}

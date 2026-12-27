@@ -1,0 +1,142 @@
+// Errors and interfaces: a value of one becomes the other, and an interface
+// with a method that changes its value can be found in an error.
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+type Retryable interface {
+	Error() string
+	Retry() bool
+	clone() Retryable
+}
+
+type Slow struct {
+	name string
+}
+
+func (s Slow) Error() string {
+	return s.name.clone()
+}
+
+func (s Slow) Retry() bool {
+	return true
+}
+
+func (s Slow) clone() Slow {
+	return Slow{name: s.name + "'"}
+}
+
+func (s mut Slow) drop() {
+	fmt.Println("drop", s.name)
+}
+
+// Its clone is already the interface.
+type Gone struct {
+	name string
+	n    int
+}
+
+func (g Gone) Error() string {
+	return fmt.Sprintf("%s %d", g.name, g.n)
+}
+
+func (g Gone) Retry() bool {
+	return false
+}
+
+func (g Gone) clone() Retryable {
+	return Gone{name: g.name + "*", n: g.n}
+}
+
+type Counter interface {
+	mut Add(n int)
+}
+
+func (g mut Gone) Add(n int) {
+	g.n += n
+}
+
+type Plain struct{}
+
+func (p Plain) Error() string {
+	return "plain"
+}
+
+func show(e error) string {
+	return match e {
+		s Slow => "slow " + s.name
+		g Gone => "gone " + g.name
+		_ => "neither"
+	}
+}
+
+func fail(r own Retryable) Result[int] {
+	return Err(r)
+}
+
+func convert() {
+	var r Retryable = Slow{name: "a"}
+	var e error = r.clone()
+	fmt.Println(e, show(e), show(e.clone()))
+	if x Retryable := e {
+		fmt.Println(x.Retry(), x.clone().Error())
+	}
+	c := e.context("up")
+	match move(c) {
+		x Retryable => {
+			var back error = x
+			fmt.Println(back, show(back))
+			r = Gone{name: "g", n: 1}
+		}
+		_ => fmt.Println("lost")
+	}
+	var g error = move(r)
+	w := errorf("w: %w", g)
+	fmt.Println(w, show(w), show(w.clone()))
+	if Err(e) := fail(Gone{name: "f", n: 2}) {
+		fmt.Println(e, show(e))
+	}
+	var p error = Plain{}
+	if x Retryable := p {
+		fmt.Println("wrong", x.Retry())
+	}
+}
+
+func change() {
+	var e error = Gone{name: "c", n: 1}
+	e = e.context("in")
+	if c Counter := e {
+		c.Add(4)
+	}
+	fmt.Println(e)
+	match e {
+		c Counter => c.Add(10)
+		_ => fmt.Println("no counter")
+	}
+	fmt.Println(e)
+	match move(e) {
+		c Counter => {
+			x := c
+			x.Add(1)
+		}
+		_ => fmt.Println("no counter")
+	}
+}
+
+// Empty texts keep their place.
+func empty() {
+	for _, e := range []error{errorf(""), errorf("t"), errors.New("")} {
+		fmt.Printf("[%v] [%v] [%v]\n", e, e.clone().context("a"), errors.Wrap(e, ""))
+	}
+	var g error = Slow{name: ""}
+	fmt.Printf("[%v] [%v]\n", g, errorf("x: %w", g))
+}
+
+func main() {
+	convert()
+	change()
+	empty()
+}

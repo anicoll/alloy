@@ -209,6 +209,52 @@ f is declared twice in this package`},
 	fmt.Println(x, -1 << 2, uint8(256))`,
 		`constant 1180591620717411303424 overflows int
 constant 256 overflows byte`},
+	{`type Bad struct { s string }
+func (b Bad) Error() string { return b.s.clone() }
+type M struct { s string }
+func (m mut M) Error() string { return m.s.clone() }
+type Retry interface { Error() string; Retry() bool }
+func f(e error) {}
+func g(e mut error) {}
+func h(e own error) {}
+func (b Bad) Retry() bool { return true }
+func main() {
+	b := Bad{"b"}
+	p := &Bad{"p"}
+	f(b)
+	f(p)
+	g(b)
+	h(M{"m"})
+	var e error = Bad{"e"}
+	if x *Bad := e { fmt.Println(x.s) }
+	if Some(x Bad) := Some(move(e)) { fmt.Println(x.s) }
+	var r Retry = Bad{"r"}
+	h(move(r))
+}`,
+		`cannot use b (type Bad) as error in argument 1 of f
+cannot use p (type *Bad) as error in argument 1 of f
+argument 1 of g may replace the value, so it needs a variable of type error, not Bad
+M can't be used as an error: its method Error changes the receiver; declare it as func (x M) Error() string
+an error never holds a *Bad
+a type pattern can't be inside another pattern; bind the part to a name and match on that
+Retry can't be used as an error: it has no method clone`},
+	{`type A struct { s string }
+func (a A) Error() string { return a.s.clone() }
+func (a A) clone(n int) A { return A{s: a.s.clone()} }
+type B struct { s string }
+func (b B) Error() string { return b.s.clone() }
+func (b own B) clone() B { return b }
+type C struct { s string }
+func (c C) Error() string { return c.s.clone() }
+func (c C) clone() int { return 1 }
+type Shape interface { Area() int; clone() Shape }
+func (c C) Area() int { return 1 }
+func dup(s Shape) int { return s.clone().Area() }
+func main() { xs := []error{A{"a"}, B{"b"}, C{"c"}}; fmt.Println(xs, dup(C{"c"})) }`,
+		`A can't be used as an error: its method clone must be declared as func (x A) clone() A
+B can't be used as an error: its method clone must be declared as func (x B) clone() B
+C can't be used as an error: its method clone must be declared as func (x C) clone() C
+C can't be used here, dup needs a type that is Shape: its method clone must be declared as func (x C) clone() C`},
 }
 
 // accepts holds the counterparts: code that looks similar and is fine.
@@ -253,6 +299,11 @@ func main() { e := E.B(1); match e { A => {}, B(1) => {}, B(n) if n > 3 => {}, B
 	`func f() int { for { } }
 func g(n int) int { switch { case n > 1: return 1; default: panic("x") } }
 func main() { fmt.Println(g(2)); if false { f() } }`,
+	`type Shape interface { Area() int; clone() Shape }
+type Sq struct { n int }
+func (s Sq) Area() int { return s.n }
+func dup(s Shape) Shape { return s.clone() }
+func main() { var s Shape = Sq{1}; fmt.Println(dup(s).Area(), dup(Sq{2}).Area()) }`,
 	`	var a float64 = 1
 	b := 2
 	fmt.Println(a*float64(b), 1<<3, uint8(255), 7/2, 7/2.0)`,
