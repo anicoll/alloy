@@ -735,6 +735,9 @@ func (c *checker) whyNotComparable(t *types.Type) string {
 			}
 		}
 	case types.Struct, types.Enum:
+		if c.isPrelude(t, "error") {
+			return "errors can't be compared; a type pattern tells what one is"
+		}
 		if t.Named.DropFn != "" {
 			return c.ts(t) + " values can't be compared"
 		}
@@ -1195,6 +1198,8 @@ func (c *checker) ts(t *types.Type) string {
 				return "chan " + c.ts(as[0])
 			case "Shared":
 				return "shared[" + c.ts(as[0]) + "]"
+			case "__Failure":
+				return "error"
 			case "__Window":
 				return "window of []" + c.ts(as[0])
 			case "__Chunks":

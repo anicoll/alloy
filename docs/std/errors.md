@@ -25,4 +25,4 @@ New returns an error with the given message.
 func Wrap(e error, msg string) error
 ```
 
-Wrap puts context in front of an error's message.
+Wrap puts context in front of an error's text. What it is stays the same.

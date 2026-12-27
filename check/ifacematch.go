@@ -1,6 +1,8 @@
 package check
 
 import (
+	"strings"
+
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/types"
@@ -38,6 +40,14 @@ type typeArm struct {
 	body  func(hir.Expr) hir.Expr // adds the binding to the body
 }
 
+// an is a type's name with a or an in front.
+func an(name string) string {
+	if strings.IndexByte("aeio", name[0]) >= 0 {
+		return "an " + name
+	}
+	return "a " + name
+}
+
 func (f *fn) notIface(t *types.Type) string {
 	if f.c.isIface(t) {
 		return "a type pattern can't be inside another pattern; bind the part to a name and match on that"
@@ -70,7 +80,7 @@ func (f *fn) typeMatcher(x hir.Expr, t *types.Type, src matchSrc, pats []ast.Pat
 		return nil
 	}
 	static := false
-	if !c.isIface(t) {
+	if !c.isIface(t) && !c.isPrelude(t, "error") {
 		for _, a := range f.env {
 			static = static || a == t
 		}
@@ -167,7 +177,7 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 		case *ast.WildPat, *ast.BindPat:
 			te, b = nil, p
 		default:
-			return m.fail(p, "a %s is matched by type: write c Circle, or _", c.ts(m.t))
+			return m.fail(p, "%s is matched by type: write c Circle, or _", an(c.ts(m.t)))
 		}
 	}
 	ct := m.t
@@ -185,11 +195,11 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 	switch {
 	case ct == m.t:
 		a.any = true
-	case c.isIface(ct) && c.narrows(m.t, ct) == "": // every value has it
+	case c.isIface(ct) && c.isIface(m.t) && c.narrows(m.t, ct) == "": // every value has it
 		a.any = true
 	case c.isIface(ct):
 		a.test = func() hir.Expr {
-			vt := f.callHIR(m.ref.Pos, c.convTable(m.t, ct), m.reborrow(false))
+			vt := f.callHIR(m.ref.Pos, c.convTable(c.failure(m.t), ct), m.inner(false))
 			null := &hir.Repeat{T: ht(vt.Type(), m.ref.Pos)}
 			return &hir.Binary{T: ht(c.tBool, m.ref.Pos), Op: "!=", X: vt, Y: null}
 		}
@@ -206,8 +216,8 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 
 func (m *typeMatch) idPattern(p ast.Pattern, ct *types.Type) hir.Pat {
 	c := m.f.c
-	if _, why := c.vtable(m.t, ct, p.Position()); why != "" {
-		m.fail(p, "a %s never holds a %s: %s", c.ts(m.t), c.ts(ct), why)
+	if _, why := c.vtable(c.failure(m.t), ct, p.Position()); why != "" {
+		m.fail(p, "%s never holds %s: %s", an(c.ts(m.t)), an(c.ts(ct)), why)
 		return nil
 	}
 	return &hir.ConstPat{Value: &hir.Const{T: ht(c.tInt, p.Position()), V: int64(ct.ID())}}
@@ -221,6 +231,43 @@ func (m *typeMatch) reborrow(mut bool) hir.Expr {
 		t = u.RefMut(m.t)
 	}
 	return &hir.Borrow{T: ht(t, pos), Mut: mut, Place: &hir.Deref{T: ht(m.t, pos), X: &hir.Var{T: ht(m.ref.Type, pos), Local: m.ref}}}
+}
+
+// failure is the interface whose value an error holds; other interfaces are
+// their own.
+func (c *checker) failure(t *types.Type) *types.Type {
+	if c.isPrelude(t, "error") {
+		return c.preludeType(ast.Pos{}, "__Failure")
+	}
+	return t
+}
+
+// inner borrows the interface value that is looked at: the matched value, or
+// what the matched error holds.
+func (m *typeMatch) inner(mut bool) hir.Expr {
+	f, c := m.f, m.f.c
+	if !c.isPrelude(m.t, "error") {
+		return m.reborrow(mut)
+	}
+	it, name := c.failure(m.t), "__failure"
+	from, to := c.U.Ref(m.t), c.U.Ref(it)
+	if mut {
+		from, to, name = c.U.RefMut(m.t), c.U.RefMut(it), "__failure_mut"
+	}
+	h := c.make1(name, from, to, func(f *fn, self *opd) hir.Expr {
+		body := f.deref(f.field(self, 0))
+		return f.borrow(f.field(body, 1), mut)
+	})
+	return f.callHIR(m.ref.Pos, h, m.reborrow(mut))
+}
+
+// takeInner takes the interface value out, dropping the context of an error.
+func (m *typeMatch) takeInner() hir.Expr {
+	if !m.f.c.isPrelude(m.t, "error") {
+		return m.takeOwned()
+	}
+	pos := m.ref.Pos
+	return m.f.toValue(m.f.preludeCall(pos, "__take_failure", val(m.takeOwned(), m.t, pos)))
 }
 
 func (m *typeMatch) takeOwned() hir.Expr {
@@ -250,16 +297,16 @@ func (m *typeMatch) bind(a *typeArm, b *ast.BindPat, ct *types.Type) {
 		case h.Mode == hir.BindMove && ct == m.t:
 			init = m.takeOwned()
 		case h.Mode == hir.BindMove && iface:
-			init = f.callHIR(pos, c.convOwned(m.t, ct), m.takeOwned())
+			init = f.callHIR(pos, c.convOwned(c.failure(m.t), ct), m.takeInner())
 		case h.Mode == hir.BindMove:
-			init = f.callHIR(pos, c.takeConcrete(m.t, ct), m.takeOwned())
+			init = f.callHIR(pos, c.takeConcrete(c.failure(m.t), ct), m.takeInner())
 		case ct == m.t:
 			init = m.reborrow(mut)
 		case iface:
-			vt := f.callHIR(pos, c.convTable(m.t, ct), m.reborrow(false))
-			init = &hir.Intrinsic{T: ht(h.Local.Type, pos), Op: hir.IfaceRecast, Args: []hir.Expr{m.reborrow(mut), vt}}
+			vt := f.callHIR(pos, c.convTable(c.failure(m.t), ct), m.inner(false))
+			init = &hir.Intrinsic{T: ht(h.Local.Type, pos), Op: hir.IfaceRecast, Args: []hir.Expr{m.inner(mut), vt}}
 		default:
-			init = f.callHIR(pos, c.asConcrete(m.t, ct, mut), m.reborrow(mut))
+			init = f.callHIR(pos, c.asConcrete(c.failure(m.t), ct, mut), m.inner(mut))
 			if h.Mode == hir.BindCopy {
 				init = &hir.Copy{T: ht(ct, pos), Place: &hir.Deref{T: ht(ct, pos), X: init}}
 			}
@@ -343,7 +390,7 @@ func (m *typeMatch) finish(h *hir.Match) {
 	}
 	f.emit(&hir.Let{Local: m.ref, Init: &hir.Borrow{T: ht(m.ref.Type, pos), Place: m.x, Mut: m.mut}, Pos: pos, Extend: true})
 	id := &hir.Local{Name: "type", Type: c.tInt, Pos: pos}
-	f.emit(&hir.Let{Local: id, Init: intr(c.tInt, pos, hir.IfaceTypeID, m.reborrow(false)), Pos: pos})
+	f.emit(&hir.Let{Local: id, Init: intr(c.tInt, pos, hir.IfaceTypeID, m.inner(false)), Pos: pos})
 	h.X, h.ByMove = &hir.Var{T: ht(c.tInt, pos), Local: id}, false
 	for i, a := range h.Arms {
 		ta := &m.arms[i]
@@ -476,7 +523,7 @@ func (c *checker) finishConvs() {
 		id := f.hidden("id", val(intr(c.tInt, pos, hir.IfaceTypeID, f.readLocal(cv.fn.Params[0], pos)), c.tInt, pos))
 		m := &hir.Match{T: ht(raw, pos), X: id.x, Exhaustive: true}
 		for _, v := range c.vtables {
-			if v.Iface != cv.from {
+			if v.Iface != cv.from || c.isPrelude(v.Concrete, "__Plain") { // a text is no value to ask
 				continue
 			}
 			i, why := c.vtable(cv.to, v.Concrete, pos)

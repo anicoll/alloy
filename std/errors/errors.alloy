@@ -6,9 +6,9 @@ func New(msg string) error {
 	return errorf("%s", msg)
 }
 
-// Wrap puts context in front of an error's message.
+// Wrap puts context in front of an error's text. What it is stays the same.
 func Wrap(e error, msg string) error {
-	return errorf("%s: %s", msg, e.message())
+	return e.clone().context(msg)
 }
 
 // Is reports whether two errors have the same message.

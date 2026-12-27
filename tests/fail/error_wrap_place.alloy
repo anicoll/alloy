@@ -1,0 +1,7 @@
+// error: %w can only be the last thing in the format, after a colon and a space
+package main
+
+func main() {
+	e := errorf("a")
+	_ = errorf("%w again", e)
+}

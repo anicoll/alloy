@@ -1,0 +1,10 @@
+// error: Bad can't be used as error: a func value can't be cloned
+package main
+
+type Bad struct{ f func() string }
+
+func (b Bad) Error() string { return "x" }
+
+func f() Result[int] { return Err(Bad{f: own func() string { return "a" }}) }
+
+func main() { _ = f() }

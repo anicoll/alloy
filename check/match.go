@@ -121,7 +121,7 @@ func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 	}
 	if tm != nil && !bad {
 		if !tm.exhaustive() {
-			f.errf(e.Pos, "match is not exhaustive: a %s can hold a value of another type", c.ts(t)).Help = "add an arm _ => .. for everything else"
+			f.errf(e.Pos, "match is not exhaustive: %s can hold a value of another type", an(c.ts(t))).Help = "add an arm _ => .. for everything else"
 			bad = true
 		}
 	} else if t != c.bad && !bad {
