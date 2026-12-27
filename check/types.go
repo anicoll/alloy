@@ -1195,6 +1195,8 @@ func (c *checker) ts(t *types.Type) string {
 				return "chan " + c.ts(as[0])
 			case "Shared":
 				return "shared[" + c.ts(as[0]) + "]"
+			case "__Failure":
+				return "error"
 			case "__Window":
 				return "window of []" + c.ts(as[0])
 			case "__Chunks":

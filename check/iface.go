@@ -153,6 +153,14 @@ func (c *checker) vtable(it, t *types.Type, pos ast.Pos) (int, string) {
 		if m.Name == "drop" {
 			return 0, "the interface is not valid"
 		}
+		if why, own := c.clones(t, it, m, b.scope); own {
+			if why != "" {
+				return 0, why
+			}
+			stub := c.ifaceMethod(it, m.Name)
+			es = append(es, entry{stub.obj.insts[""], nil, false})
+			continue
+		}
 		if why := c.hasMethod(t, m, b.scope); why != "" {
 			return 0, why
 		}
@@ -184,13 +192,31 @@ func (c *checker) vtable(it, t *types.Type, pos ast.Pos) (int, string) {
 	return i, ""
 }
 
+// clones handles an interface I that asks for clone() I: a type that can be
+// cloned has it, with the clone turned into an I.
+func (c *checker) clones(t, it *types.Type, m *ast.FuncDecl, s *tscope) (why string, ok bool) {
+	if m.Name != "clone" || len(m.Params) > 0 || c.resolve(s, m.Result) != it {
+		return "", false
+	}
+	if hit := c.method(t, "clone"); hit.obj != nil {
+		if in := c.instantiate(hit.obj, hit.env, m.Pos); in.result == it {
+			return "", false
+		}
+	}
+	return c.whyNoClone(t, map[*types.Type]bool{}), true
+}
+
 // thunk is the vtable entry for one method: (args..., self).
 func (c *checker) thunk(it, t *types.Type, stub *inst, hit *methodHit, mut bool) *hir.Func {
-	pos := hit.obj.d.Pos
-	name := hit.obj.d.Name
+	pos, name := stub.hf.Pos, "clone"
+	if hit != nil {
+		pos, name = hit.obj.d.Pos, hit.obj.d.Name
+	}
 	hf := &hir.Func{Sym: "thunk$" + it.String() + "$" + t.String() + "." + name, Pos: pos, Result: stub.result}
 	f := c.synth(hf, pos)
-	f.pkg, f.file = hit.obj.pkg, hit.obj.file
+	if hit != nil {
+		f.pkg, f.file = hit.obj.pkg, hit.obj.file
+	}
 	param := func(n string, p *types.Type) *opd {
 		l := &hir.Local{Name: n, Type: p, Pos: pos}
 		hf.Params = append(hf.Params, l)

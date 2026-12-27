@@ -2,6 +2,8 @@
 // the location it is shown in.
 package time
 
+import "errors"
+
 // Duration is a length of time in nanoseconds.
 type Duration int
 
@@ -523,6 +525,21 @@ func __signal[T any](f func() T, done chan bool) T {
 	return v
 }
 
+// TimedOut is the error of WithTimeout.
+type TimedOut struct {
+	After Duration
+}
+
+// Error is the text of the error.
+func (t TimedOut) Error() string {
+	return "timed out after " + t.After.String()
+}
+
+// Kind says what sort of failure it is, for errors.Is.
+func (t TimedOut) Kind() errors.Kind {
+	return Timeout
+}
+
 // WithTimeout runs f in a task. If d passes first, f is cancelled (its blocking
 // calls return early and cancelled() is true) and the result is an error, once f
 // has returned.
@@ -539,5 +556,5 @@ func WithTimeout[T any](d Duration, f func() T) Result[T] {
 			rt_scope_cancel(scope_current())
 		}
 	}
-	return Err(errorf("timed out after %v", d))
+	return Err(TimedOut{After: d})
 }

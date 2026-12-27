@@ -1,0 +1,9 @@
+// error: an error never holds a Bad: it has no method Error
+package main
+
+type Bad struct{ n int }
+
+func main() {
+	e := errorf("a")
+	if b Bad := e { _ = b.n }
+}

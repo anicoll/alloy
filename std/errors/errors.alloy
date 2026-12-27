@@ -1,17 +1,85 @@
-// Package errors.
+// Package errors says what sort of failure an error is, whatever its type.
 package errors
+
+// Kind is what sort of failure an error is.
+type Kind enum {
+	Other
+	NotFound
+	Denied
+	Exists
+	Timeout
+	Cancelled
+	Closed
+	TooLarge
+	EOF
+}
+
+type __Kinded interface {
+	Kind() Kind
+}
 
 // New returns an error with the given message.
 func New(msg string) error {
 	return errorf("%s", msg)
 }
 
-// Wrap puts context in front of an error's message.
+// Wrap puts context in front of an error's text. What it is stays the same.
 func Wrap(e error, msg string) error {
-	return errorf("%s: %s", msg, e.message())
+	return e.clone().context(msg)
 }
 
-// Is reports whether two errors have the same message.
-func Is(e error, target error) bool {
-	return e.message() == target.message()
+// Of is the kind of an error: what its type's method Kind() errors.Kind says,
+// and Other without one.
+func Of(e error) Kind {
+	if k __Kinded := e {
+		return k.Kind()
+	}
+	return Kind.Other
+}
+
+// Has reports whether an error is a T, as if _ T := e does, for use inside a
+// longer condition. This one is a trial.
+func Has[T any](e error) bool {
+	if _ T := e {
+		return true
+	}
+	return false
+}
+
+// Is reports whether an error is of a kind.
+func Is(e error, kind Kind) bool {
+	return Of(e) == kind
+}
+
+extern func rt_error_kind(err int32) int32
+
+// __of_code is the kind of a negative errno.
+func __of_code(code int) Kind {
+	return match rt_error_kind(int32(code)) {
+		1 => Kind.NotFound
+		2 => Kind.Denied
+		3 => Kind.Exists
+		4 => Kind.Timeout
+		5 => Kind.Cancelled
+		_ => Kind.Other
+	}
+}
+
+// __Marked is a text with a kind.
+type __Marked struct {
+	kind Kind
+	msg  string
+}
+
+func (m __Marked) Error() string {
+	return m.msg.clone()
+}
+
+func (m __Marked) Kind() Kind {
+	return m.kind
+}
+
+// NewOf returns an error with the given kind and message.
+func NewOf(kind Kind, msg string) error {
+	return __Marked{kind: kind, msg: msg.clone()}
 }

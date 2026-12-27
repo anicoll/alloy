@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"compress/gzip"
 	"fmt"
 	"strings"
@@ -547,9 +548,9 @@ func __wait_turn(n int, ch own chan bool) __Turn {
 
 func __stall(op string) error {
 	if cancelled() {
-		return errorf("%s: operation cancelled", op)
+		return errors.NewOf(Cancelled, op + ": operation cancelled")
 	}
-	return errorf("%s: i/o timeout", op)
+	return errors.NewOf(Timeout, op + ": i/o timeout")
 }
 
 // __pull takes what has arrived of a stream's body into buf, and counts it as
@@ -1092,7 +1093,7 @@ func (s Server) __h2_streamed(route int, parsed mut __Parsed, mux shared[Mutex[_
 	}
 	in := __new_input()
 	flags := shared(__Flags{gate: atomic(ask), done: atomic(done), stop: atomic(0), busy: atomic(0)})
-	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), flags: flags.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: ""}))
+	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), flags: flags.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: None}))
 	w.flags = Some(flags.clone())
 	w.per = s.WriteTimeout
 	w.c.SetReadTimeout(s.ReadTimeout)

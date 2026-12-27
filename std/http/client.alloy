@@ -3,6 +3,7 @@ package http
 import (
 	"compress/gzip"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -270,7 +271,7 @@ func (c Client) __left(started time.Time) Result[time.Duration] {
 	}
 	left := c.Timeout - time.Since(started)
 	if int(left) <= 0 {
-		return Err(errorf("http: i/o timeout"))
+		return Err(errors.NewOf(Timeout, "http: i/o timeout"))
 	}
 	return Ok(left)
 }
@@ -380,7 +381,7 @@ func (c Client) __unpack(res mut Response) Result[void] {
 	match gzip.Decompress(res.Body, c.MaxBodyBytes) {
 		Ok(plain) => res.Body = plain
 		Err(e) => {
-			if strings.Contains(e.message(), "larger than the limit") {
+			if errors.Is(e, TooLarge) {
 				return Err(errorf("http: response body too large"))
 			}
 			return Err(errorf("http: gzip response body: %s", e.message()))
@@ -787,7 +788,7 @@ func [R io.Reader] __transfer(conn mut __Stream, head []byte, body []byte, sourc
 			}
 			Err(e) => {
 				if !net.IsTimeout(e) {
-					return Err(errorf("%s", e.message()))
+					return Err(e.clone())
 				}
 			}
 		}
@@ -799,13 +800,13 @@ func [R io.Reader] __transfer(conn mut __Stream, head []byte, body []byte, sourc
 	conn.SetReadTimeout(per)
 	if Err(e) := sent {
 		if from_source {
-			return Err(errorf("%s", e.message()))
+			return Err(e.clone())
 		}
 		// The server may have answered and stopped reading.
 		conn.SetReadTimeout(time.Second)
 		match __read_response(conn, in, got_any, false) {
 			Ok(res) => return Ok(__Sent{res: res, in: in, whole: false})
-			Err(_) => return Err(errorf("%s", e.message()))
+			Err(_) => return Err(e.clone())
 		}
 	}
 	res := __read_response(conn, in, got_any, false)?
@@ -890,7 +891,7 @@ func [R io.Reader] (c Client) __open(u __URL, head []byte, body []byte, source m
 				if size == 0 {
 					wire.__release()
 				}
-				return Ok(StreamResponse{Status: status, Proto: proto, URL: "", head: answer, wire: Some(wire), unzip: None, packed: packed, failed: ""})
+				return Ok(StreamResponse{Status: status, Proto: proto, URL: "", head: answer, wire: Some(wire), unzip: None, packed: packed, failed: None})
 			}
 			Err(e) => {
 				// Not once the source has been read from: it can't be read again.

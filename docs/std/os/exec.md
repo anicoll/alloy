@@ -51,6 +51,28 @@ Uses: exec
 
 ## Types
 
+### Cancelled
+
+```
+type Cancelled struct {
+	Path string
+}
+```
+
+Cancelled is the error of a program whose task was cancelled.
+
+```
+func (c Cancelled) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (c Cancelled) Kind() errors.Kind
+```
+
+Kind says what sort of failure it is, for errors.Is.
+
 ### Cmd
 
 ```

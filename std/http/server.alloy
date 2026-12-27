@@ -3,6 +3,7 @@ package http
 import (
 	"compress/gzip"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -1493,7 +1494,7 @@ func (s Server) __serve_stream(route int, parsed mut __Parsed, remote string, in
 		done = 1
 	}
 	flags := shared(__Flags{gate: atomic(ask), done: atomic(done), stop: atomic(0), busy: atomic(0)})
-	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), flags: flags.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: ""}))
+	body := shared(mutex(__Body{conn: ptr_of(w.c), in: ptr_of(in), flags: flags.clone(), frame: __framing(parsed.length), limit: s.MaxBodyBytes, per: s.ReadTimeout, write: s.WriteTimeout, failed: None}))
 	w.flags = Some(flags.clone())
 	w.per = s.WriteTimeout
 	// Nothing is left of the header's time limit, also where there is none now.
@@ -1754,7 +1755,7 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 							break
 						}
 						m := e.message().clone()
-						if strings.HasSuffix(m, "listener closed") || net.IsTimeout(e) {
+						if errors.Is(e, Closed) || net.IsTimeout(e) {
 							failed = m
 							break
 						}

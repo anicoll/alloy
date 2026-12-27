@@ -842,6 +842,9 @@ func (f *fn) use(o *opd, want *types.Type, what string) hir.Expr {
 	if o.t != nil && o.t.Kind == types.Never {
 		return o.x
 	}
+	if x := f.toError(o, want, what); x != nil {
+		return x
+	}
 	if c.isIface(want) && (o.cv != nil || !f.same(o.t, want)) {
 		if x := f.toIface(o, want, what); x != nil {
 			return x
@@ -885,6 +888,26 @@ func (f *fn) use(o *opd, want *types.Type, what string) hir.Expr {
 	}
 	f.mismatch(o, want, what)
 	return c.badOpd(o.pos).x
+}
+
+// toError turns a value of a type with the method Error() string into an error.
+// It returns nil if o isn't one.
+func (f *fn) toError(o *opd, want *types.Type, what string) hir.Expr {
+	c := f.c
+	if !c.isPrelude(want, "error") || o.t == nil || o.t.Kind == types.Ref || c.isPrelude(o.t, "error") {
+		return nil
+	}
+	if c.anyMethod(o.t, "Error").obj == nil {
+		return nil // reported as a mismatch
+	}
+	x := f.toIface(o, c.failure(want), what)
+	if x == nil {
+		x = f.use(o, o.t, what)
+	}
+	if x.Type() == c.bad {
+		return x
+	}
+	return f.toValue(f.preludeCall(o.pos, "__error_of", val(x, x.Type(), o.pos)))
 }
 
 func copiesOnly(cl *hir.Closure) bool {

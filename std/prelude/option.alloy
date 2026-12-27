@@ -13,15 +13,66 @@ type Result[T any] enum {
 	Err(error)
 }
 
-// An error is one pointer, so that a Result is as small as its value allows.
-// error is a failure described by a message.
+// error is a failure: a text, or a value of any type with a method
+// Error() string, and the context added on the way. It is one pointer, so that
+// a Result is as small as its value allows.
 type error struct {
-	msg *string
+	body *__ErrorBody
 }
 
-// message is the text of the error.
-func (e error) message() &string {
-	return *e.msg
+type __ErrorBody struct {
+	text  string // the whole text of a plain error, else only the context
+	inner __Failure
+}
+
+// What an error can hold. Every type that has Error and can be cloned fits.
+type __Failure interface {
+	Error() string
+	clone() __Failure
+}
+
+// __Plain is inside an error that is only a text.
+type __Plain struct{}
+
+func (p __Plain) Error() string {
+	return ""
+}
+
+func __error_of(v own __Failure) error {
+	return error{body: box(__ErrorBody{text: "", inner: v})}
+}
+
+func __take_failure(e own error) __Failure {
+	b := move(e.body)
+	return replace(b.inner, __Plain{})
+}
+
+// message is the text of the error, with its context in front.
+func (e error) message() string {
+	s := e.body.inner.Error()
+	if len(s) == 0 {
+		return e.body.text.clone()
+	}
+	if len(e.body.text) == 0 {
+		return s
+	}
+	return e.body.text + ": " + s
+}
+
+// Error is message.
+func (e error) Error() string {
+	return e.message()
+}
+
+// context puts msg in front of the error's text. What it is stays the same.
+func (e own error) context(msg string) error {
+	x := e
+	if len(x.body.text) == 0 {
+		x.body.text = msg.clone()
+	} else {
+		x.body.text = msg + ": " + x.body.text
+	}
+	return x
 }
 
 // ---- Option ----
@@ -206,7 +257,7 @@ func (r own Result[T]) recover(f func(error) T) Result[T] {
 func (r own Result[T]) context(msg string) Result[T] {
 	return match move(r) {
 		Ok(v) => Ok(v)
-		Err(e) => Err(errorf("%s: %s", msg, e.message()))
+		Err(e) => Err(e.context(msg))
 	}
 }
 

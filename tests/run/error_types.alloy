@@ -1,0 +1,47 @@
+// Errors of any type: copied, sent between tasks, taken out, nested.
+package main
+import ("fmt")
+
+type Busy struct{ n Atomic; tag string }
+func (b Busy) Error() string { b.n.add(1); return fmt.Sprintf("%s busy %d", b.tag, b.n.load()) }
+func (b Busy) clone() Busy { return Busy{n: atomic(b.n.load()), tag: b.tag.clone()} }
+
+type Outer struct{ file string; cause error }
+func (o Outer) Error() string { return o.file + ": " + o.cause.message() }
+
+type Code int
+func (c Code) Error() string { return "code " + fmt.Sprint(int(c)) }
+
+type Many enum{ A(string); B }
+func (m Many) Error() string { return match m { A(s) => "a " + s
+	B => "b" } }
+
+func f(i int) Result[int] {
+	if i == 0 { return Err(Busy{n: atomic(0), tag: "t"}) }
+	if i == 1 { return Err(Outer{file: "x", cause: ok_err(f(0).context("c").map_err(func(e error) error { return e.clone() }))}) }
+	if i == 2 { return Err(Code(7)) }
+	if i == 3 { return Err(Many.A("z")) }
+	if i == 4 { return Err(Many.B) }
+	return Err(errorf("t%d", i))
+}
+func ok_err(r own Result[int]) error { return match move(r) { Ok(_) => errorf("?")
+	Err(e) => e } }
+func main() {
+	ts := []Task[Result[int]]{}
+	for i := 0; i < 6; i++ { ts.append(go f(i)) }
+	for _, t := range move(ts) {
+		x := t
+		if Err(e) := x.wait() {
+			fmt.Println(e, e, "|", e.clone())
+			match e {
+				b Busy => fmt.Println("busy", b.tag, b.n.load())
+				o Outer => { if b Busy := o.cause { fmt.Println("inner busy", b.tag) } }
+				c Code => fmt.Println("code", int(c))
+				m Many => fmt.Println(m)
+				other => fmt.Println("other", other)
+			}
+			match move(e) { o Outer => { c := move(o.cause); fmt.Println("took", c) }
+				_ => {} }
+		}
+	}
+}

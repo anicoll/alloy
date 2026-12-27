@@ -1,0 +1,113 @@
+// Errors that code can tell apart: a type of your own, a file error, and the
+// ways to ask which one it is. Give it files to check, or none for a demo.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+// BadLine is a line of a settings file that isn't name=value.
+type BadLine struct {
+	File string
+	Line int
+}
+
+func (b BadLine) Error() string {
+	return fmt.Sprintf("%s:%d: not a setting", b.File, b.Line)
+}
+
+// Empty is an error without data.
+type Empty struct{}
+
+func (e Empty) Error() string {
+	return "the file is empty"
+}
+
+func parse(file string, text string) Result[int] {
+	if len(text) == 0 {
+		return Err(Empty{})
+	}
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		n++
+		if len(line) > 0 && !strings.Contains(line, "=") {
+			return Err(BadLine{File: file.clone(), Line: n})
+		}
+	}
+	return Ok(n)
+}
+
+// read adds context twice on the way out. The error stays what it was.
+func read(file string) Result[int] {
+	text := os.ReadTextFile(file).context("read")?
+	return parse(file, text).context("parse")
+}
+
+func with_match(r Result[int]) string {
+	return match r {
+		Ok(n) => fmt.Sprintf("%d lines", n)
+		Err(e) => match e {
+			b BadLine => fmt.Sprintf("fix line %d", b.Line)
+			x os.Error if errors.Is(e, NotFound) => "create " + x.Path
+			os.Error | Empty => "skip it"
+			_ => "give up: " + e.message()
+		}
+	}
+}
+
+func with_if(r Result[int]) string {
+	if Err(e) := r {
+		if b BadLine := e {
+			return fmt.Sprintf("bad line in %s", b.File)
+		} else if _ Empty := e {
+			return "empty"
+		} else if errors.Has[os.Error](e) && !errors.Is(e, Denied) {
+			return "a file error, but not about permission"
+		}
+		return "something else"
+	}
+	return "fine"
+}
+
+func with_switch(r Result[int]) string {
+	if Err(e) := r {
+		switch errors.Of(e) {
+		case NotFound:
+			return "kind: not found"
+		case Denied, Exists:
+			return "kind: denied or exists"
+		case Timeout, Cancelled:
+			return "kind: worth another try"
+		default:
+			return "kind: other"
+		}
+	}
+	return "no error"
+}
+
+func show(name string, r Result[int]) {
+	fmt.Println(name)
+	fmt.Println("  text:  ", r)
+	fmt.Println("  match: ", with_match(r))
+	fmt.Println("  if:    ", with_if(r))
+	fmt.Println("  switch:", with_switch(r))
+}
+
+func main() {
+	files := os.Args()[1:]
+	if len(files) > 0 {
+		for _, f := range files {
+			show(f, read(f))
+		}
+		return
+	}
+	show("good.conf", parse("good.conf", "a=1\nb=2"))
+	show("bad.conf", parse("bad.conf", "a=1\noops").context("parse"))
+	show("empty.conf", parse("empty.conf", "").context("parse"))
+	show("/no/such/file", read("/no/such/file"))
+	show("plain text", Err(errorf("no luck today")))
+	show("a slow server", Err(errors.NewOf(Timeout, "no answer")))
+}

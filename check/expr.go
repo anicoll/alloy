@@ -394,8 +394,10 @@ func (f *fn) inferVariant(en *typeObj, name string, args []ast.Expr, want *types
 				f.use(o, x.Type(), name+"(..)")
 			}
 			if !c.unify(s, v.Types[j], x.Type(), tps, env) {
-				f.use(o, c.resolve(en.scope(env), v.Types[j]), name+"(..)")
-				return c.badOpd(pos)
+				// A value that turns into the type wanted, such as an error.
+				if x = f.use(o, c.resolve(en.scope(env), v.Types[j]), name+"(..)"); x.Type() == c.bad {
+					return c.badOpd(pos)
+				}
 			}
 			lit.Args = append(lit.Args, x)
 		}
