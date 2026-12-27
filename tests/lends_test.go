@@ -206,6 +206,32 @@ func main() { f := func() int { return 1 }; { s := str(); g := func() int { retu
 func main() { f := func() int { return 1 }; { s := str(); g(f, s) }; fmt.Println(f(), str()) }`,
 		`cannot store a borrowed value through "a", which outlives this function`},
 
+	// Through a &mut that is in an argument, or was put there.
+	{"stored_beside", `func put(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
+func do(t mut Option[&string], s string) { put((t, s)) }
+func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), str()) }`,
+		`cannot change "s" while "b" still refers to it`},
+	{"stored_beside_by_a_closure", `func do(t mut Option[&string], s string) {
+	put := func(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
+	put((t, s))
+}
+func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), str()) }`,
+		`cannot change "s" while "b" still refers to it`},
+	{"stored_beside_by_a_task", `func put(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
+func do(t mut Option[&string], s string) { scope { go put((t, s)) } }
+func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), str()) }`,
+		`cannot change "s" while "b" still refers to it`},
+	{"stored_behind_a_stored_mut", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
+func f(x mut (&mut Option[&string], int), y mut Option[&string], s string) { x = (ref(y), 1); x.0 = Some(s) }
+func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(text(b), str()) }`,
+		`cannot change "s" while "b" still refers to it`},
+	{"stored_behind_a_stored_mut_by_calls", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
+func link(x mut (&mut Option[&string], int), y mut Option[&string]) { x = (ref(y), 1) }
+func set(x mut (&mut Option[&string], int), s string) { x.0 = Some(s) }
+func f(x mut (&mut Option[&string], int), y mut Option[&string], s string) { link(x, y); set(x, s) }
+func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(text(b), str()) }`,
+		`cannot change "s" while "b" still refers to it`},
+
 	// Copies and what a func gives back.
 	{"copied_list", `func main() { k := []Option[&string]{}; { s := str(); ts := []Option[&string]{Some(s)}; k = ts.clone() }; fmt.Println(k[0].unwrap(), str()) }`,
 		`"s" does not live long enough: "k" still refers to it after it is gone`},

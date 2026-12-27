@@ -1,0 +1,33 @@
+// error: cannot use "f" while "a" has exclusive access to it
+// The closure is an argument of an interface method.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+type Runner interface {
+	twice(n int, f func(bool) &string)
+}
+
+type X struct {
+	n int
+}
+
+func (x X) twice(n int, f func(bool) &string) {
+	a := f(false)
+	b := f(true)
+	fmt.Println(a, b)
+}
+
+func main() {
+	xs := []string{str()}
+	f := func(g bool) &string {
+		if g {
+			xs = []string{str()}
+		}
+		return xs[0]
+	}
+	rs := []Runner{X{n: 1}}
+	rs[0].twice(1, f)
+}

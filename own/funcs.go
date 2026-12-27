@@ -20,14 +20,23 @@ import (
 // Own funcs that change their captures are not included: they can be stored
 // anywhere, so they carry a busy word that is tested at run time
 // (hir.Func.Guarded).
+//
+// A call or a store can put such a closure where a &mut points, so a marked &mut
+// also marks what it was taken of.
 type changers struct {
 	p     *mir.Program
+	thunk map[string]bool // methods called through an interface value
 	of    map[*mir.Func][]bool
 	again bool
 }
 
 func findChangers(p *mir.Program) *changers {
-	c := &changers{p: p, of: map[*mir.Func][]bool{}}
+	c := &changers{p: p, thunk: map[string]bool{}, of: map[*mir.Func][]bool{}}
+	for _, v := range p.VTables {
+		for _, sym := range v.Methods {
+			c.thunk[sym] = true
+		}
+	}
 	var fs []*mir.Func
 	for _, f := range p.Funcs {
 		if f.Extern || len(f.Blocks) == 0 {
@@ -84,6 +93,23 @@ func carriesFunc(t *types.Type, seen map[*types.Type]bool) bool {
 	return false
 }
 
+// takesFunc reports whether a func value can be stored through a t.
+func takesFunc(t *types.Type) bool {
+	switch t.Kind {
+	case types.Ref:
+		return t.Mut && carriesFunc(t.Elem, nil)
+	case types.RawPtr:
+		return carriesFunc(t.Elem, nil)
+	case types.Array, types.List, types.Box:
+		return takesFunc(t.Elem)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, takesFunc)
+	case types.Struct, types.Enum:
+		return slices.ContainsFunc(t.Named.Args, takesFunc)
+	}
+	return false
+}
+
 func (c *changers) mark(f *mir.Func, l mir.LocalID) {
 	if set := c.of[f]; set != nil && !set[l] {
 		set[l] = true
@@ -99,6 +125,12 @@ func (c *changers) scan(f *mir.Func) {
 			c.mark(f, dst)
 		}
 	}
+	// back marks what a &mut in a marked local refers to.
+	back := func(dst mir.LocalID, o *mir.Operand) {
+		if o.Kind != mir.OpConst && set[dst] && takesFunc(f.Locals[dst].Type) && takesFunc(f.Locals[o.Place.Local].Type) {
+			c.mark(f, o.Place.Local)
+		}
+	}
 	task := false
 	for _, b := range f.Blocks {
 		for _, s := range b.Stmts {
@@ -108,6 +140,9 @@ func (c *changers) scan(f *mir.Func) {
 				switch r := s.X.(type) {
 				case *mir.Ref:
 					from = set[r.Place.Local]
+					if r.Mut && set[s.Dst.Local] && takesFunc(f.Locals[s.Dst.Local].Type) && carriesFunc(f.PlaceType(r.Place), nil) {
+						c.mark(f, r.Place.Local)
+					}
 				case *mir.Window:
 					from = set[r.Place.Local]
 				case *mir.FuncVal:
@@ -118,7 +153,10 @@ func (c *changers) scan(f *mir.Func) {
 						}
 					}
 				default:
-					flow.RvalueOperands(r, func(o *mir.Operand) { from = from || has(o) })
+					flow.RvalueOperands(r, func(o *mir.Operand) {
+						from = from || has(o)
+						back(s.Dst.Local, o)
+					})
 				}
 				if from {
 					flow1(s.Dst.Local)
@@ -148,13 +186,18 @@ func (c *changers) scan(f *mir.Func) {
 					}
 					// Any func value of this shape may be the one called.
 					for _, g := range c.p.Funcs {
-						if g.IsClosure && i+1 < g.NParams && g.Locals[i+1].Type == f.PlaceType(o.Place) {
+						if (g.IsClosure || c.thunk[g.Sym]) && i+1 < g.NParams && g.Locals[i+1].Type == f.PlaceType(o.Place) {
 							c.argument(g, i)
 						}
 					}
 				}
 				if from {
 					flow1(s.Dst.Local)
+				}
+				for i := range s.Args {
+					if o := &s.Args[i]; o.Kind != mir.OpConst && (from || set[s.Dst.Local] && takesFunc(f.Locals[s.Dst.Local].Type)) && takesFunc(f.PlaceType(o.Place)) {
+						c.mark(f, o.Place.Local)
+					}
 				}
 			case *mir.Hold:
 				for i := range s.Args {

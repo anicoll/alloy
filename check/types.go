@@ -1236,6 +1236,15 @@ func (c *checker) writtenLends(fo *funcObj, in *inst) *hir.Lends {
 			}
 		}
 	}
+	for _, p := range fo.params {
+		if _, ok := p.Type.(*ast.FuncType); !ok {
+			continue
+		}
+		// It may store part of what it is lent through a &mut that is there too.
+		for i := range l.Store {
+			l.Store[i][i] |= hir.Inside
+		}
+	}
 	return l
 }
 

@@ -1,0 +1,22 @@
+// error: cannot use "hs" while "a" has exclusive access to it
+// append puts the borrow of the closure into the list.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	xs := []string{str()}
+	f := func(g bool) &string {
+		if g {
+			xs = []string{str()}
+		}
+		return xs[0]
+	}
+	hs := [](&func(bool) &string, int){}
+	hs.append((f, 1))
+	a := hs[0].0(false)
+	b := hs[0].0(true)
+	fmt.Println(a, b)
+}
