@@ -164,6 +164,8 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 	case hir.Forget:
 	case hir.MemAlloc:
 		set(e.val("call ptr %s(i64 %s)", g.rt("rt_alloc"), allocSize(a[0], g.size(targ()))))
+	case hir.MemAllocZero:
+		set(e.val("call ptr %s(i64 %s)", g.rt("rt_alloc_zeroed"), allocSize(a[0], g.size(targ()))))
 	case hir.MemFree:
 		p := e.operand(a[0])
 		e.ins("call void %s(ptr %s, i64 %s)", g.rt("rt_free"), p, bytes(a[1], g.size(elem())))

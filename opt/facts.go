@@ -142,6 +142,20 @@ func (s facts) nonNeg(t term) bool {
 	return s[fact{kind: fNonNeg, a: t}] || t.kind == tLocal && s.less(konst(0), t, false)
 }
 
+// bounded reports t <= 1<<47: at most a list length (maxListLen in check is
+// 1<<47), so sums and differences of bounded values cannot wrap.
+func (s facts) bounded(t term) bool {
+	if t.kind == tLen || s.less(t, konst(1<<47), false) {
+		return true
+	}
+	for k := range s {
+		if (k.kind == fLT || k.kind == fLE) && k.b.kind == tLen && s.less(t, k.b, false) {
+			return true
+		}
+	}
+	return false
+}
+
 // eliminate forgets a value that is gone but keeps what followed through it:
 // x <= t <= y still says x <= y.
 func (s facts) eliminate(t term) {

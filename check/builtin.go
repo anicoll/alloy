@@ -466,10 +466,19 @@ func biMake(f *fn, b *bcall) *opd {
 		if k, isConst := cp.x.(*hir.Const); !isConst || k.V.(int64) > maxListLen {
 			f.panicIf(&hir.Binary{T: ht(c.tBool, b.pos), Op: ">", X: f.take(cp, ""), Y: f.intConst(maxListLen, b.pos)}, "make: length out of range", b.pos)
 		}
-		p := f.hidden("p", val(&hir.Intrinsic{T: ht(pt, b.pos), Op: hir.MemAlloc, TArgs: []*types.Type{t.Elem}, Args: []hir.Expr{f.take(cp, "")}}, pt, b.pos))
+		// With no capacity argument the allocation is the length, so a
+		// zeroed allocation replaces alloc + MemZero: large blocks then
+		// come from calloc, whose fresh pages need no eager zeroing.
+		allocOp := hir.MemAlloc
+		if len(b.args) == 2 && c.zeroBytes(t.Elem) {
+			allocOp = hir.MemAllocZero
+		}
+		p := f.hidden("p", val(&hir.Intrinsic{T: ht(pt, b.pos), Op: allocOp, TArgs: []*types.Type{t.Elem}, Args: []hir.Expr{f.take(cp, "")}}, pt, b.pos))
 		if !isZero(n) {
 			if c.zeroBytes(t.Elem) {
-				f.emit(&hir.ExprStmt{Pos: b.pos, X: intr(c.tVoid, b.pos, hir.MemZero, f.take(p, ""), f.take(ln, ""))})
+				if allocOp == hir.MemAlloc {
+					f.emit(&hir.ExprStmt{Pos: b.pos, X: intr(c.tVoid, b.pos, hir.MemZero, f.take(p, ""), f.take(ln, ""))})
+				}
 			} else {
 				z := f.zero(t.Elem, b.pos, "every element")
 				if z.isBad(c) {

@@ -142,7 +142,7 @@ func opsString(os []Operand) string {
 }
 
 var opNames = []string{"invalid", "ptr_load", "ptr_store", "ptr_add", "ptr_sub", "ptr_of", "size_of", "align_of",
-	"needs_drop", "drop_at", "drop_fn", "forget", "mem_alloc", "mem_free", "mem_realloc", "mem_copy", "mem_move",
+	"needs_drop", "drop_at", "drop_fn", "forget", "mem_alloc", "mem_alloc_zero", "mem_free", "mem_realloc", "mem_copy", "mem_move",
 	"mem_zero", "list_ptr", "list_cap", "list_from_raw", "list_set", "window_from_raw", "str_ptr", "str_cap",
 	"str_from_raw", "str_window", "str_set", "len", "likely", "unlikely", "panic", "ref_from_ptr",
 	"ref_mut_from_ptr", "sqrt", "floor", "ceil", "trunc", "fabs", "fma", "popcount", "clz", "ctz", "bswap", "rotl",

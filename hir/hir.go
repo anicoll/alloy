@@ -344,6 +344,7 @@ const (
 	DropFn           // TArgs[0]; RawPtr[byte] to func(*T), null if nothing to drop
 	Forget           // (v) no drop
 	MemAlloc         // TArgs[0] (n) RawPtr[T]
+	MemAllocZero     // TArgs[0] (n) RawPtr[T], zeroed
 	MemFree          // (p, n)
 	MemRealloc       // (p, old, new) RawPtr
 	MemCopy          // (dst, src, n) no overlap

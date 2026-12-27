@@ -599,6 +599,20 @@ func (m *machine) intrinsic(fr *frame, s *mir.Assign, r *mir.Intrinsic, t *types
 			m.die("out of memory")
 		}
 		set(m.alloc(num(0), x, m.where()))
+	case hir.MemAllocZero:
+		zt := targ()
+		x := zt
+		if isVoid(x) {
+			x = nil
+		}
+		if num(0) < 0 {
+			m.die("out of memory")
+		}
+		p := m.alloc(num(0), x, m.where())
+		for i := range num(0) {
+			put(m.elem(p, i), zeroValue(zt))
+		}
+		set(p)
 	case hir.MemFree:
 		p := ptr(0)
 		if !p.null() && int64(len(p.cells)) != num(1) {
