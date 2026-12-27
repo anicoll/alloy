@@ -1,0 +1,44 @@
+// PBKDF2 with SHA-1 (RFC 6070), SHA-256 and SHA-512 (the vectors in Go's
+// crypto/pbkdf2 tests), a key longer than one hash and one cut short, the
+// salted password of the SCRAM-SHA-256 example in RFC 7677, and bad counts.
+package main
+
+import (
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+)
+
+func show[H hmac.Hash](name string, h own H, password string, salt []byte, iter, keyLength int) {
+	match pbkdf2.Key(h, password, salt, iter, keyLength) {
+		Ok(dk) => fmt.Println(name, hex.EncodeToString(dk))
+		Err(e) => fmt.Println(name, e.message())
+	}
+}
+
+func main() {
+	show("sha1-1", sha1.New(), "password", []byte("salt"), 1, 20)
+	show("sha1-2", sha1.New(), "password", []byte("salt"), 2, 20)
+	show("sha1-4096", sha1.New(), "password", []byte("salt"), 4096, 20)
+	show("sha1-long", sha1.New(), "passwordPASSWORDpassword", []byte("saltSALTsaltSALTsaltSALTsaltSALTsalt"), 4096, 25)
+	show("sha1-nul", sha1.New(), "pass\x00word", []byte("sa\x00lt"), 4096, 16)
+	show("sha256-1", sha256.New(), "password", []byte("salt"), 1, 32)
+	show("sha256-2", sha256.New(), "password", []byte("salt"), 2, 32)
+	show("sha256-4096", sha256.New(), "password", []byte("salt"), 4096, 32)
+	show("sha256-trunc", sha256.New(), "password", []byte("salt"), 4096, 20)
+	show("sha256-multi", sha256.New(), "password", []byte("salt"), 2, 40)
+	show("sha512-1", sha512.New(), "password", []byte("salt"), 1, 64)
+	show("sha512-multi", sha512.New(), "password", []byte("salt"), 4096, 100)
+	match base64.StdEncoding.DecodeString("W22ZaJ0SNY7soEsUEjb6gQ==") {
+		Ok(salt) => show("scram", sha256.New(), "pencil", salt, 4096, 32)
+		Err(e) => fmt.Println("scram", e.message())
+	}
+	show("iter0", sha256.New(), "password", []byte("salt"), 0, 32)
+	show("len0", sha256.New(), "password", []byte("salt"), 1, 0)
+	show("lenneg", sha256.New(), "password", []byte("salt"), 1, -1)
+}
