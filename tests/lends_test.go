@@ -116,7 +116,7 @@ func main() { p := mk("x"); f := key; k := f(p); p.2 = str(); fmt.Println(k) }`,
 		`cannot change "p" while "k" still refers to it`},
 	{"func_argument", `func ap(f func(mut P, string), p mut P, s string) { f(p, s) }
 func main() { p := mk("x"); s := str(); ap(func(q, t) { q.0 = Some(t) }, p, s); s += "x"; fmt.Println(p.0) }`,
-		`cannot change "this value" while "p" still refers to it`},
+		`cannot change "s" while "p" still refers to it`},
 	{"interface", `type R interface { fill(p mut P, s string) }
 type A struct { n int }
 func (a A) fill(p mut P, s string) { p.0 = Some(s) }
@@ -208,23 +208,31 @@ func main() { f := func() int { return 1 }; { s := str(); g(f, s) }; fmt.Println
 
 	// Through a &mut that is in an argument, or was put there.
 	{"stored_beside", `func put(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
-func do(t mut Option[&string], s string) { put((t, s)) }
-func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), str()) }`,
-		`cannot change "s" while "b" still refers to it`},
-	{"stored_beside_by_a_closure", `func do(t mut Option[&string], s string) {
-	put := func(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
-	put((t, s))
-}
-func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), str()) }`,
-		`cannot store a borrowed value through "t", which outlives this function`},
-	{"stored_beside_by_a_closure_in_a_local", `func main() { b := Some(""[:])
+func main() { b := Some(""[:]); { s := str(); put((b, s)) }; fmt.Println(text(b), str()) }`,
+		`cannot store a borrowed value through "o", which outlives this function`},
+	{"stored_beside_by_a_closure", `func main() { b := Some(""[:])
 	put := func(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
 	{ s := str(); put((b, s)) }; fmt.Println(text(b), str()) }`,
-		`cannot change "s" while "b" still refers to it`},
-	{"stored_beside_by_a_task", `func put(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
-func do(t mut Option[&string], s string) { scope { go put((t, s)) } }
-func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), str()) }`,
-		`cannot change "s" while "b" still refers to it`},
+		`cannot store a borrowed value through "o", which outlives this function`},
+	{"stored_a_sibling", `func set(o mut Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
+func main() { q := (map[int]Option[&string]{1: None}, str()); o := q.0.get_mut(1); set(o, q.1); q.1 = str(); fmt.Println(q.0[1].unwrap().unwrap(), str()) }`,
+		`"q" can't hold a borrow of itself`},
+	{"stored_a_sibling_taken_apart", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
+func pair(p mut (Option[&string], string)) (Option[&mut Option[&string]], &string) { return (Some(ref(p.0)), p.1) }
+func set(o own Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
+func main() { p := (Some(""[:]), str()); (a, b) := pair(p); set(a, b); p.1 = str(); fmt.Println(text(p.0), str()) }`,
+		`"p" can't hold a borrow of itself`},
+	{"window_beside", `func main() { xs := []Option[&string]{None, None}; s := str(); l, _ := xs.split_at_mut(1); t := (l, Some(s[:])); k := t.1; s = str(); fmt.Println(text(k), str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"window_beside_by_a_call", `func pr[A any, B any](a own A, b own B) (A, B) { return (a, b) }
+func main() { xs := []Option[&string]{None, None}; s := str(); l, _ := xs.split_at_mut(1); t := pr(l, Some(s[:])); k := t.1; s = str(); fmt.Println(text(k), str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"windows_swapped", `func main() { xs := []Option[&string]{None, None}; ys := []Option[&string]{None, None}
+	{ s := str(); a, _ := xs.split_at_mut(1); b, _ := ys.split_at_mut(1); swap(a, b); a[0] = Some(s) }; fmt.Println(xs, ys, str()) }`,
+		`cannot change "s" while "xs" still refers to it`},
+	{"assigned_whole", `func main() { a := str(); var q (Option[&string], Option[&Option[&string]]) = (Some(a), None)
+	t := q; t.1 = Some(q.0); q = t; k := q; { u := str(); k = replace(q, (Some(u), None)) }; fmt.Println(k, str()) }`,
+		`"q" can't hold a borrow of itself`},
 	{"stored_behind_a_stored_mut", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
 func f(x mut (&mut Option[&string], int), y mut Option[&string], s string) { x = (ref(y), 1); x.0 = Some(s) }
 func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(text(b), str()) }`,

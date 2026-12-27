@@ -34,6 +34,8 @@ type borrows struct {
 	holds  []bool               // locals that can carry loans
 	env    []bool               // raw pointers that turn back into something checked (trackRaw)
 	window []bool               // values that are or have a mutable window of a list
+	method map[mir.LocalID]bool // methods taken from an interface value
+	loose  []bool               // windows of which it isn't known what is the list, and what is with them
 	sticky []bool               // Hold holders: assignment never clears them
 	in     map[*mir.Block]*lstate
 	// finding: this is findLent at work, found that it added something.
@@ -86,8 +88,8 @@ func (s *lstate) merge(o *lstate) bool {
 
 func newBorrows(c *checker) *borrows {
 	f := c.f
-	b := &borrows{checker: c, site: map[*mir.Assign]int{}, relent: map[*mir.Operand]int{},
-		holds: make([]bool, len(f.Locals)), env: make([]bool, len(f.Locals)), window: make([]bool, len(f.Locals)), sticky: make([]bool, len(f.Locals)),
+	b := &borrows{checker: c, method: map[mir.LocalID]bool{}, site: map[*mir.Assign]int{}, relent: map[*mir.Operand]int{},
+		holds: make([]bool, len(f.Locals)), env: make([]bool, len(f.Locals)), window: make([]bool, len(f.Locals)), loose: make([]bool, len(f.Locals)), sticky: make([]bool, len(f.Locals)),
 		in: map[*mir.Block]*lstate{}, why: map[int]string{}}
 	for i, l := range f.Locals {
 		b.holds[i] = l.Type.HoldsBorrow()
@@ -96,6 +98,7 @@ func newBorrows(c *checker) *borrows {
 	for i, l := range f.Locals {
 		b.window[i] = b.window[i] || l.Type.Kind != types.Ref && lendsOn(l.Type, false)
 	}
+	b.findLoose()
 	for i := 1; i <= f.NParams; i++ {
 		if b.holds[i] && !ownsFuncs(f.Locals[i].Type) {
 			b.loans = append(b.loans, loan{place: mir.L(mir.LocalID(i)), param: i, pos: f.Locals[i].Pos})
@@ -124,6 +127,9 @@ func newBorrows(c *checker) *borrows {
 				case *mir.Window:
 					l = loan{place: r.Place, mut: r.Mut}
 				case *mir.Intrinsic:
+					if r.Op == hir.IfaceMethod {
+						b.method[s.Dst.Local] = true
+					}
 					if r.Op != hir.IfaceRef && r.Op != hir.IfaceRecast {
 						continue
 					}
@@ -134,7 +140,7 @@ func newBorrows(c *checker) *borrows {
 					continue
 				}
 				l.pos, l.param = s.Pos, -1
-				if t := f.PlaceType(l.place); carriesFunc(t, nil) && c.changer(l.place) {
+				if t := f.PlaceType(l.place); carriesFunc(t) && c.changer(l.place) {
 					l.mut = true
 				}
 				d := s.Dst.Local
@@ -160,7 +166,7 @@ func (b *borrows) relend(s mir.Stmt) {
 		if a != flow.Read || o == nil || !b.changer(p) {
 			return
 		}
-		if t := b.f.PlaceType(p); carriesFunc(t, nil) && hasRef(t) {
+		if t := b.f.PlaceType(p); carriesFunc(t) && hasRef(t) {
 			b.relent[o] = len(b.loans)
 			b.loans = append(b.loans, loan{place: p, past: true, mut: true, pos: flow.Pos(s), param: -1})
 		}
@@ -271,6 +277,60 @@ func (b *borrows) trackRaw() {
 					if src.Kind != mir.OpConst && b.env[src.Place.Local] {
 						b.holds[a.Dst.Local], b.env[a.Dst.Local] = true, true
 						changed = true
+					}
+				}
+			}
+		}
+	}
+}
+
+// findLoose finds the windows whose list isn't known: they come from a function
+// of the program, or something else can be put in their place. All their loans
+// count as those of the list and of its elements.
+func (b *borrows) findLoose() {
+	if !slices.Contains(b.window, true) {
+		return
+	}
+	next := map[mir.LocalID]bool{} // only taken for next of chunks_mut
+	for _, bl := range b.g.Order {
+		for _, s := range bl.Stmts {
+			if c, ok := s.(*mir.Call); ok && c.Detached && c.Args[0].Kind != mir.OpConst && len(c.Args[0].Place.Proj) == 0 {
+				next[c.Args[0].Place.Local] = true
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		mark := func(l mir.LocalID) {
+			if b.window[l] {
+				b.window[l], b.loose[l], changed = false, true, true
+			}
+		}
+		for _, bl := range b.g.Order {
+			for _, s := range bl.Stmts {
+				switch s := s.(type) {
+				case *mir.Assign:
+					switch r := s.X.(type) {
+					case *mir.Ref:
+						if d := s.Dst.Local; r.Mut && lendsOn(b.f.PlaceType(r.Place), false) && !(next[d] && b.f.Locals[d].Name == "") {
+							mark(r.Place.Local)
+						}
+					default:
+						flow.RvalueOperands(r, func(o *mir.Operand) {
+							if o.Kind != mir.OpConst && b.loose[o.Place.Local] {
+								mark(s.Dst.Local)
+							}
+						})
+					}
+				case *mir.Call:
+					if g := b.p.BySym[s.Sym]; s.Sym == "" || g == nil || g.Lends == nil || !g.Lends.Written {
+						mark(s.Dst.Local)
+						continue
+					}
+					for i := range s.Args {
+						if o := &s.Args[i]; o.Kind != mir.OpConst && b.loose[o.Place.Local] {
+							mark(s.Dst.Local)
+						}
 					}
 				}
 			}
@@ -504,6 +564,16 @@ func (b *borrows) points(s *lstate, a *mir.Assign, v flow.Bits) flow.Bits {
 		return from(&r.X)
 	case *mir.Cast:
 		return from(&r.X)
+	case *mir.Aggregate:
+		if b.window[a.Dst.Local] {
+			out := b.set()
+			for i := range r.Elems {
+				if o := &r.Elems[i]; o.Kind != mir.OpConst && b.window[o.Place.Local] && lendsOn(b.opType(o), false) {
+					or(out, s.at[o.Place.Local])
+				}
+			}
+			return out
+		}
 	case *mir.Intrinsic:
 		if windowHeader(r) {
 			return from(&r.Args[0])
@@ -692,13 +762,13 @@ func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos)
 		return
 	}
 	if b.throughRef(dst, 0) {
-		b.storeThrough(s, l, in, pos, b.derefs(dst) > 1)
+		b.storeThrough(s, l, deposit{in, pos, b.derefs(dst) > 1, lendsOn(b.f.PlaceType(dst), true)})
 		return
 	}
 	if b.holds[l] {
 		b.selfBorrow(l, in, pos)
 		if on := b.lentOn(s, l, false); on != nil {
-			b.reach(s, on, in, pos, false, map[mir.LocalID]bool{l: true})
+			b.reach(s, on, deposit{in: in, pos: pos}, map[mir.LocalID]bool{l: true})
 		}
 		s.of[l].Or(in)
 	}
@@ -717,15 +787,23 @@ func (b *borrows) selfBorrow(l mir.LocalID, in flow.Bits, pos ast.Pos) {
 	})
 }
 
+// A deposit is something stored that borrows.
+type deposit struct {
+	in   flow.Bits // its loans
+	pos  ast.Pos
+	deep bool // it may go through a &mut that is in the place it is stored to
+	muts bool // it has a &mut in it
+}
+
 // storeThrough handles writing borrows to whatever the reference in r points
 // at. A parameter's target outlives the function, so nothing borrowed may go
 // there; a local target takes the loans on.
-func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.Pos, deep bool) {
+func (b *borrows) storeThrough(s *lstate, r mir.LocalID, d deposit) {
 	if !b.holds[r] {
 		return // raw pointer in std code
 	}
-	b.reach(s, b.targets(s, r), in, pos, deep, map[mir.LocalID]bool{})
-	s.of[r].Or(in)
+	b.reach(s, b.targets(s, r), d, map[mir.LocalID]bool{})
+	s.of[r].Or(d.in)
 }
 
 // targets returns the loans of what a store through the local r can change. The
@@ -760,13 +838,13 @@ func (b *borrows) targets(s *lstate, r mir.LocalID) flow.Bits {
 // reach stores in into the places that the loans of a reference stand for, and
 // into the lists that a window among them is of. With deep, the store may also
 // go through a &mut kept in such a place.
-func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, seen map[mir.LocalID]bool) {
+func (b *borrows) reach(s *lstate, loans flow.Bits, d deposit, seen map[mir.LocalID]bool) {
 	external := -1
 	var roots []mir.LocalID
 	var behind []flow.Bits // of a &mut stored behind a parameter
 	loans.Each(func(i int) {
 		if p := b.loans[i].param; p >= 0 {
-			if b.handsOver(s, p, in) {
+			if b.handsOver(p, d.in) {
 				set := b.beyond(s, p)
 				if set == nil || seen[-mir.LocalID(p)] {
 					return
@@ -776,11 +854,11 @@ func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, 
 				if t.Kind == types.Ref {
 					t = t.Elem
 				}
-				if lendsOn(t, deep) {
+				if lendsOn(t, d.deep) {
 					behind = append(behind, b.writable(set))
 				}
-				set.Or(in)
-				s.of[p].Or(in)
+				set.Or(d.in)
+				s.of[p].Or(d.in)
 				return
 			}
 			external = p
@@ -794,45 +872,66 @@ func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, 
 		if b.f.IsClosure && external == b.f.NParams {
 			what = "into a captured variable"
 		}
-		b.report(pos, "cannot store a borrowed value "+what+", which outlives this function",
+		b.report(d.pos, "cannot store a borrowed value "+what+", which outlives this function",
 			"store a copy instead, using .clone()")
 		return
 	}
 	for _, t := range roots {
-		b.selfBorrow(t, in, pos)
-		on := b.lentOn(s, t, deep)
-		s.of[t].Or(in)
+		b.selfBorrow(t, d.in, d.pos)
+		on := b.lentOn(s, t, d.deep)
+		s.of[t].Or(d.in)
 		switch {
 		case on == nil:
-		case b.window[t]:
-			b.reach(s, on, in, pos, deep, seen)
+		case b.window[t] || b.loose[t]:
+			b.reach(s, on, d, seen)
 		default:
-			b.through(s, on, in, pos, deep, seen)
+			b.through(s, on, d, seen)
 		}
 	}
 	for _, on := range behind {
-		b.through(s, on, in, pos, deep, seen)
+		b.through(s, on, d, seen)
 	}
 }
 
-// through stores in through each &mut that the loans in on are of. What is
-// stored may have come along with the &mut, whose own loans are no part of it.
-func (b *borrows) through(s *lstate, on, in flow.Bits, pos ast.Pos, deep bool, seen map[mir.LocalID]bool) {
+// through stores what d has through each &mut that the loans in on are of. If
+// there are some of the same in d, their own loans are no part of what is stored.
+func (b *borrows) through(s *lstate, on flow.Bits, d deposit, seen map[mir.LocalID]bool) {
 	on.Clone().Each(func(i int) {
-		rest, path := in.Clone(), b.path(s, i)
-		in.Each(func(j int) {
-			for l := range b.path(s, j) {
-				if path[l] {
-					rest.Clear(j)
+		e := d
+		if d.muts {
+			e.in = d.in.Clone()
+			chain := b.chain(s, i)
+			d.in.Each(func(j int) {
+				if chain.Has(j) || b.chain(s, j).Has(i) {
+					e.in.Clear(j)
 				}
-			}
-		})
-		if !rest.Empty() {
+			})
+		}
+		if !e.in.Empty() {
 			one := b.set()
 			one.Set(i)
-			b.reach(s, one, rest, pos, deep, maps.Clone(seen))
+			b.reach(s, one, e, maps.Clone(seen))
 		}
 	})
+}
+
+// chain returns loan i and, if it goes through a reference, the loans that make
+// up that one.
+func (b *borrows) chain(s *lstate, i int) flow.Bits {
+	out := b.set()
+	var walk func(i int)
+	walk = func(i int) {
+		if out.Has(i) {
+			return
+		}
+		out.Set(i)
+		l := &b.loans[i]
+		if at := s.at[l.place.Local]; at != nil && l.param < 0 && b.far(l) {
+			at.Each(walk)
+		}
+	}
+	walk(i)
+	return out
 }
 
 // lentOn returns the loans that a store into the local l goes on to: those of
@@ -843,6 +942,8 @@ func (b *borrows) lentOn(s *lstate, l mir.LocalID, deep bool) flow.Bits {
 	case t.Kind == types.Ref:
 	case b.window[l]:
 		return b.writable(s.at[l])
+	case b.loose[l]:
+		return b.writable(s.of[l])
 	case lendsOn(t, deep):
 		return b.writable(s.of[l])
 	}
@@ -868,33 +969,6 @@ func (b *borrows) writable(set flow.Bits) flow.Bits {
 	return out
 }
 
-// path returns the local that loan i is of, and those that the reference it goes
-// through was taken of.
-func (b *borrows) path(s *lstate, i int) map[mir.LocalID]bool {
-	seen := map[mir.LocalID]bool{}
-	var walk func(i int)
-	walk = func(i int) {
-		l := &b.loans[i]
-		if seen[l.place.Local] {
-			return
-		}
-		seen[l.place.Local] = true
-		if at := s.at[l.place.Local]; at != nil && l.param < 0 && b.far(l) {
-			at.Each(walk)
-		}
-	}
-	walk(i)
-	return seen
-}
-
-// mix handles a call that may store what the argument o holds through a &mut
-// that o holds as well.
-func (b *borrows) mix(s *lstate, o *mir.Operand, pos ast.Pos) {
-	if held := b.inside(s, o); held != nil {
-		b.through(s, b.writable(held), held.Clone(), pos, true, map[mir.LocalID]bool{})
-	}
-}
-
 // lendsOn reports whether t has a window in it of a list that can hold borrows
 // or, with deep, a &mut to something that can.
 func lendsOn(t *types.Type, deep bool) bool {
@@ -909,22 +983,32 @@ func lendsOn(t *types.Type, deep bool) bool {
 	case types.Tuple:
 		return any(t.Elems)
 	case types.Struct, types.Enum:
-		n := t.Named.Name
-		return (strings.HasPrefix(n, "__Window[") || strings.HasPrefix(n, "__Chunks[")) && t.Named.Args[0].HoldsBorrow() || any(t.Named.Args)
+		return windowType(t) && t.Named.Args[0].HoldsBorrow() || any(t.Named.Args)
 	}
 	return false
 }
 
+// windowType reports the type of a window of a list, or of chunks_mut.
+func windowType(t *types.Type) bool {
+	return strings.HasPrefix(t.Named.Name, "__Window[") || strings.HasPrefix(t.Named.Name, "__Chunks[")
+}
+
+// closure returns the func value that c calls, nil for a function or a method of
+// an interface value.
+func (b *borrows) closure(c *mir.Call) *mir.Operand {
+	if c.Ptr == nil || c.Ptr.Kind == mir.OpConst || b.method[c.Ptr.Place.Local] {
+		return nil
+	}
+	return c.Ptr
+}
+
 // stores handles a call or task with these operands: it may store what one of
 // them borrows into what another one points to.
-func (b *borrows) stores(s *lstate, to *mir.Func, ops []*mir.Operand, pos ast.Pos) {
+func (b *borrows) stores(s *lstate, to *mir.Func, closure *mir.Operand, ops []*mir.Operand, pos ast.Pos) {
 	for i, o := range ops {
 		t := b.opType(o)
 		if t == nil || o.Kind == mir.OpConst {
 			continue
-		}
-		if mixes(t) && (to == nil || to.Lends.Store[i][i] != 0) {
-			b.mix(s, o, pos)
 		}
 		funcs := false
 		switch {
@@ -940,20 +1024,24 @@ func (b *borrows) stores(s *lstate, to *mir.Func, ops []*mir.Operand, pos ast.Po
 			}
 			funcs = true
 		}
-		others := b.set()
 		for j, q := range ops {
+			d := deposit{pos: pos, deep: true}
 			switch {
-			case j == i:
+			case j == i, q == closure:
+				continue // no closure stores what it captured (handsOver)
 			case funcs:
-				or(others, b.contents(s, q))
+				d.in = b.contents(s, q)
 			case to != nil:
-				or(others, b.lent(s, q, to.Lends.Store[i][j]))
+				d.in = b.lent(s, q, to.Lends.Store[i][j])
 			default:
-				or(others, b.operand(s, q))
+				d.in = b.operand(s, q)
 			}
-		}
-		if !others.Empty() {
-			b.storeThrough(s, o.Place.Local, others, pos, true)
+			if d.in != nil && !d.in.Empty() {
+				qt := b.opType(q)
+				d.muts = qt != nil && lendsOn(qt, true)
+				d.in = d.in.Clone()
+				b.storeThrough(s, o.Place.Local, d)
+			}
 		}
 	}
 }
@@ -967,7 +1055,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			b.keeps(s, &in.Args[1], st.Pos)
 			if a := in.Args[0]; a.Kind != mir.OpConst && refPointee(b.opType(&in.Args[0])) {
 				if v := b.operand(s, &in.Args[1]); v != nil && !v.Empty() {
-					b.storeThrough(s, a.Place.Local, v, st.Pos, false)
+					b.storeThrough(s, a.Place.Local, deposit{in: v.Clone(), pos: st.Pos})
 				}
 			}
 			if a := in.Args[0]; a.Kind != mir.OpConst && b.holds[a.Place.Local] {
@@ -993,6 +1081,12 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			b.keeps(s, &u.X, st.Pos)
 		}
 		v := b.value(s, st)
+		switch st.X.(type) {
+		case *mir.Use, *mir.Aggregate:
+			if len(st.Dst.Proj) == 0 {
+				b.selfBorrow(st.Dst.Local, v, st.Pos)
+			}
+		}
 		b.store(s, st.Dst, v, b.points(s, st, v), st.Pos)
 	case *mir.Call:
 		for i := range st.Args {
@@ -1011,7 +1105,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 				b.explain(s, to, i, o)
 			}
 		}
-		b.stores(s, to, ops, st.Pos)
+		b.stores(s, to, b.closure(st), ops, st.Pos)
 		if t := b.f.PlaceType(st.Dst); t.HoldsBorrow() || len(st.Dst.Proj) == 0 && b.holds[st.Dst.Local] {
 			if !hasRef(t) && t.Kind != types.RawPtr {
 				// Only closures in the result. A function cannot return one
@@ -1036,10 +1130,10 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 				or(all, b.operand(s, ops[0]))
 			}
 			at := all
-			if len(st.Dst.Proj) == 0 && b.window[st.Dst.Local] && to != nil && to.Lends.Written {
+			if len(st.Dst.Proj) == 0 && b.window[st.Dst.Local] {
 				at = b.set()
 				for _, o := range ops {
-					if o.Kind != mir.OpConst && b.holds[o.Place.Local] {
+					if ot := b.opType(o); ot != nil && o.Kind != mir.OpConst && b.holds[o.Place.Local] && (lendsOn(ot, false) || ot.Kind == types.Ref && ot.Mut) {
 						or(at, b.lists(s, o, b.operand(s, o)))
 					}
 				}
@@ -1050,7 +1144,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 		for i := range st.Args {
 			or(s.of[st.Holder], b.operand(s, &st.Args[i]))
 		}
-		b.stores(s, nil, operands(st.Args), st.Pos)
+		b.stores(s, nil, nil, operands(st.Args), st.Pos)
 	case *mir.StorageDead:
 		b.drop(s, st.Local)
 	case *mir.Forget:

@@ -158,8 +158,9 @@ func (b *borrows) explain(s *lstate, f *mir.Func, i int, o *mir.Operand) {
 	})
 }
 
-// mixes reports a parameter that has a &mut inside. What it refers to is not the
-// parameter's own, and may have been given something that is.
+// mixes reports a parameter that has a &mut inside. What that refers to is not
+// the parameter's own, and a borrow that is in the parameter as well could be of
+// anything, even of the same value.
 func mixes(t *types.Type) bool {
 	if t.Kind == types.Ref {
 		t = t.Elem
@@ -169,9 +170,8 @@ func mixes(t *types.Type) bool {
 
 // handsOver reports whether borrows may be stored through parameter p: what
 // comes from the other parameters, which the callers then know of, and what p
-// borrows already. A borrow of something behind a &mut in p may be of the very
-// value that it is stored in.
-func (b *borrows) handsOver(s *lstate, p int, in flow.Bits) bool {
+// borrows already.
+func (b *borrows) handsOver(p int, in flow.Bits) bool {
 	env := b.f.NParams // of a closure
 	ok := !b.f.IsClosure || p != env
 	if t := b.f.Locals[p].Type; t.Kind == types.Ref && ownsFuncs(t.Elem) {
@@ -182,8 +182,8 @@ func (b *borrows) handsOver(s *lstate, p int, in flow.Bits) bool {
 		case b.f.IsClosure && l.param == env, l.view != nil:
 			ok = false
 		case l.param < 0:
-			ok = ok && b.far(l) && !(mixes(b.f.Locals[p].Type) && b.path(s, k)[mir.LocalID(p)])
-		case l.param == p && b.part(l) == hir.Itself:
+			ok = ok && b.far(l)
+		case l.param == p && (b.part(l) == hir.Itself || mixes(b.f.Locals[p].Type)):
 			ok = false // itself
 		}
 	})
@@ -191,7 +191,7 @@ func (b *borrows) handsOver(s *lstate, p int, in flow.Bits) bool {
 		return ok
 	}
 	in.Each(func(k int) {
-		if l := &b.loans[k]; l.param >= 1 && (l.param != p || mixes(b.f.Locals[p].Type)) {
+		if l := &b.loans[k]; l.param >= 1 && l.param != p {
 			b.find(&b.f.Lends.Store[p-1][l.param-1], b.part(l))
 		}
 	})

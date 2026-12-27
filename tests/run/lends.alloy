@@ -54,19 +54,16 @@ func fill(w mut []Option[&string], s string) {
 	for i := range len(w) { w[i] = Some(s) }
 }
 
-// Stores one part of its argument through the other.
-func put(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
-
 func ref[T any](t mut T) &mut T { return t }
 
 func beside(t mut Option[&string], s string) {
-	put((t, s))
+	set(Some(ref(t)), s)
 	r := ref(t)
-	put((r, s[1:]))
+	set(Some(ref(r)), s[1:])
 	r = Some(s[2:])
-	f := func(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
+	f := func(o mut Option[&string], s string) { o = Some(s) }
 	u := Some(s)
-	f((u, s[3:]))
+	f(u, s[3:])
 	fmt.Println(t, u)
 }
 
