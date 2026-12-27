@@ -289,16 +289,19 @@ Peak resident memory in MB.
 
 ### Intel Core i5-8600
 
+Median of three runs from `bench/mem.sh` (peak via GNU `time -v`),
+2026-12-27.
+
 | | Alloy | C or C++ | Go |
 |---|---|---|---|
-| binarytrees | 18.2 | 34.1 | 36.0 |
-| csvagg | 43.7 | 46.6 | 69.3 |
-| editdist | 118.6 | 72.4 | 132.1 |
-| jsonparse | 11.9 | 12.3 | 25.4 |
-| logagg | 41.8 | 37.3 | 56.1 |
-| lru | 3.7 | 4.9 | 6.7 |
-| sieve | 21.2 | 21.2 | 40.8 |
-| wordmap | 5.8 | 5.0 | 6.7 |
+| binarytrees | 18.1 | 34.1 | 36.3 |
+| csvagg | 43.7 | 46.6 | 63.6 |
+| editdist | 118.7 | 72.4 | 139.7 |
+| jsonparse | 11.9 | 12.3 | 25.1 |
+| logagg | 41.8 | 37.3 | 56.2 |
+| lru | 3.7 | 5.0 | 6.4 |
+| sieve | 21.3 | 21.3 | 40.7 |
+| wordmap | 5.9 | 5.0 | 6.7 |
 
 Blocks up to 32 KiB come from lists of each thread, by size class. Spans of 64 KiB
 belong to one class while any of their blocks is in use. When the program would
@@ -331,12 +334,31 @@ the i5-8600, with C and Go as before.
 
 ### Intel Core i5-8600
 
-A program of a hundred lines, on the i5-8600: about 50 ms with `-O0`, 50 to 60 ms
-with `-O1` and 50 to 60 ms with `-O3`, of which clang and the linker take
-nine tenths. Our own phases take 30 to 60 ms, half of it reading the standard
-library. `-O0` and `-O1` link without inlining the runtime. A program that hasn't
-changed is taken from the user cache directory, so a second `alloyc run` takes about
-0.05 s. The cache keeps the last 100 programs; `ALLOYC_CACHE=off` turns it off.
+`examples/pipeline.alloy` (86 lines, no arguments or input), from
+`bench/compile.sh`: best of 5 runs, `ALLOYC_CACHE=off` for the builds,
+2026-12-27.
+
+| | `-O0` | `-O1` | `-O3` |
+|---|---|---|---|
+| Build | 0.194 s | 0.221 s | 0.236 s |
+
+A second `alloyc run`, taken from the cache, takes 0.109 s. The `--time`
+breakdown of one `-O3` build: clang takes 139.1 ms of the 235.1 ms total,
+the Alloy phases together 96.0 ms.
+
+| Phase | ms |
+|---|---|
+| parse | 60.0 |
+| check | 4.0 |
+| lower | 1.3 |
+| borrow | 2.5 |
+| opt | 5.0 |
+| runtime | 16.6 |
+| codegen | 6.6 |
+| clang | 139.1 |
+
+`-O0` and `-O1` link without inlining the runtime. The cache keeps the last
+100 programs; `ALLOYC_CACHE=off` turns it off.
 
 ### Apple M4 Max
 
