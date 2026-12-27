@@ -134,6 +134,8 @@ func (b *borrows) lent(s *lstate, o *mir.Operand, part hir.Part) flow.Bits {
 	case part == 0:
 		return b.set()
 	case t != nil && t.Kind == types.Ref && t.Elem.Kind == types.Func:
+	case o.Kind != mir.OpConst && b.changer(o.Place) && carriesFunc(t):
+		// A copy of a closure that changes what it borrowed has it to itself.
 	case part == hir.Inside:
 		return b.inside(s, o)
 	case part == hir.Itself && t.Kind == types.Ref && o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && s.at[o.Place.Local] != nil && hasRef(t.Elem):

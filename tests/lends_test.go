@@ -130,6 +130,9 @@ func main() { rs := []R{A{b: str()}}; k := rs[0].get("x"); rs.clear(); fmt.Print
 	{"closure", `func reset(p mut P, s string) { p.0 = Some(s) }
 func main() { p := mk("x"); f := func(s string) { reset(p, s) }; { s := str(); f(s) }; fmt.Println(p.0) }`,
 		`cannot store a borrowed value into a captured variable, which outlives this function`},
+	{"changed_capture_copied", `func main() { xs := []string{str()}; f := func(g bool) &string { if g { xs = []string{str()} }; return xs[0] }
+	h := [](&func(bool) &string, int){(f, 1)}; k := h.clone(); a := h[0].0(false); b := k[0].0(true); fmt.Println(a, b) }`,
+		`cannot use "h" while "k" has exclusive access to it`},
 	{"changed_capture", `func ap(f func(bool) &string, g bool) &string { return f(g) }
 func main() { xs := []string{str()}; f := func(g bool) &string { if g { xs = []string{str()} }; return xs[0] }; a := ap(f, false); b := ap(f, true); fmt.Println(a, b) }`,
 		`cannot use "f" while "a" has exclusive access to it`},
