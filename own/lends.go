@@ -136,7 +136,7 @@ func (b *borrows) lent(s *lstate, o *mir.Operand, part hir.Part) flow.Bits {
 	case t != nil && t.Kind == types.Ref && t.Elem.Kind == types.Func:
 	case part == hir.Inside:
 		return b.inside(s, o)
-	case part == hir.Itself && o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && s.at[o.Place.Local] != nil && hasRef(t.Elem):
+	case part == hir.Itself && t.Kind == types.Ref && o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && s.at[o.Place.Local] != nil && hasRef(t.Elem):
 		// If t has no borrow in it, what it borrows still matters: it can be a
 		// list that Improve made of views (pieces.go).
 		return s.at[o.Place.Local]
@@ -147,7 +147,7 @@ func (b *borrows) lent(s *lstate, o *mir.Operand, part hir.Part) flow.Bits {
 // explain keeps a note for the error about a conflict with the loans of
 // argument i, which f hands back itself.
 func (b *borrows) explain(s *lstate, f *mir.Func, i int, o *mir.Operand) {
-	if o.Kind == mir.OpConst || s.at[o.Place.Local] == nil || !hasRef(b.f.Locals[o.Place.Local].Type.Elem) || f.Lends.Written {
+	if t := b.f.Locals[o.Place.Local].Type; o.Kind == mir.OpConst || t.Kind != types.Ref || s.at[o.Place.Local] == nil || !hasRef(t.Elem) || f.Lends.Written {
 		return
 	}
 	at := f.Lends.Where[i]

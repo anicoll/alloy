@@ -1,4 +1,4 @@
-// error: "xs" can't hold a borrow of itself
+// error: cannot change "s" while "xs" still refers to it
 // From one window to the other.
 package main
 

@@ -216,6 +216,10 @@ func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), s
 	put((t, s))
 }
 func main() { b := Some(""[:]); { s := str(); do(b, s) }; fmt.Println(text(b), str()) }`,
+		`cannot store a borrowed value through "t", which outlives this function`},
+	{"stored_beside_by_a_closure_in_a_local", `func main() { b := Some(""[:])
+	put := func(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
+	{ s := str(); put((b, s)) }; fmt.Println(text(b), str()) }`,
 		`cannot change "s" while "b" still refers to it`},
 	{"stored_beside_by_a_task", `func put(o own (&mut Option[&string], &string)) { o.0 = Some(o.1) }
 func do(t mut Option[&string], s string) { scope { go put((t, s)) } }

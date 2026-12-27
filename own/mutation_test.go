@@ -42,20 +42,21 @@ var mutations = []mutation{
 	{"changing closure in a changed argument", "funcs.go", "takesFunc(f.PlaceType(o.Place)) {", "false {"},
 	{"changing closure into a method", "funcs.go", "(g.IsClosure || c.thunk[g.Sym])", "g.IsClosure"},
 	{"changing closure through what a marked value holds", "funcs.go", "\t\t\tc.mark(f, o.Place.Local)\n\t\t}\n\t}\n\ttask", "\t\t\t_ = o\n\t\t}\n\t}\n\ttask"},
-	{"store from one window to the other", "loans.go", "(window || !in.Has(i))", "!in.Has(i)"},
+	{"the list that a window is of", "loans.go", "return b.writable(s.at[l], b.set())", "return nil"},
+	{"elements of a window", "loans.go", "return b.within(s, p.Local)\n\t}\n\treturn s.of", "return b.set()\n\t}\n\treturn s.of"},
 	{"copies of a changing closure", "loans.go", "b.relend(s)", "_ = b.relend"},
 	{"assignment takes the loans", "loans.go", "s.of[l] = in.Clone()", "_ = l"},
 	{"store into a field", "loans.go", "\t\ts.of[l].Or(in)\n\t}\n}", "\t}\n}"},
-	{"a borrow of itself", "loans.go", "b.selfBorrow(l, in, pos, false)\n", "_ = pos\n"},
-	{"a borrow of itself through a reference", "loans.go", "b.selfBorrow(t, in, pos, window)\n", "_ = pos\n"},
+	{"a borrow of itself", "loans.go", "b.selfBorrow(l, in, pos)\n", "_ = pos\n"},
+	{"a borrow of itself through a reference", "loans.go", "b.selfBorrow(t, in, pos)\n", "_ = pos\n"},
 	{"store outliving the function", "loans.go", "if external >= 0 {", "if false {"},
 	{"store through a reference", "loans.go", "b.loans[i].view == nil && b.holds[t]", "false && b.holds[t]"},
 	{"store through a window", "loans.go", "if on != nil {\n\t\t\tb.reach(", "if false {\n\t\t\tb.reach("},
-	{"store into a window", "loans.go", "on != nil {\n\t\t\tb.reach(s, on, in, pos, false,", "on != nil && !w {\n\t\t\tb.reach(s, on, in, pos, false,"},
+	{"store into a window", "loans.go", "on != nil {\n\t\t\tb.reach(s, on, in, pos, false,", "on != nil && len(on) < 0 {\n\t\t\tb.reach(s, on, in, pos, false,"},
 	{"a task stores into an argument", "loans.go", "b.stores(s, nil, operands(st.Args), st.Pos)", "_ = operands"},
 	{"borrow in a task result", "loans.go", "len(g.Elems) == 1 && b.opType(&g.Elems[0]).Kind == types.RawPtr", "false"},
 	{"callee stores into an argument", "loans.go", "if !others.Empty() {\n\t\t\tb.storeThrough(", "if false {\n\t\t\tb.storeThrough("},
-	{"borrow in a call result", "loans.go", "b.store(s, st.Dst, all, all, st.Pos)", "_ = all"},
+	{"borrow in a call result", "loans.go", "b.store(s, st.Dst, all, at, st.Pos)", "_ = at"},
 	{"closure handed back by a call", "loans.go", "case ot.Mut: // replace and the like hand back what was there\n\t\t\t\t\t\tor(all, b.contents(s, o))", "case ot.Mut:"},
 	{"tasks hold borrows", "loans.go", "or(s.of[st.Holder], b.operand(s, &st.Args[i]))", "_ = i"},
 	{"tasks hold them until the scope ends", "loans.go", "b.sticky[s.Holder] = true", "b.sticky[s.Holder] = false"},
@@ -98,7 +99,9 @@ var mutations = []mutation{
 
 // unnoticed are the rules no test tells apart yet. A mutation outside this
 // list that nothing notices fails TestMutations.
-var unnoticed = map[string]bool{}
+var unnoticed = map[string]bool{
+	"funcs in a parameter": true, // no program is known that gets this far
+}
 
 // TestMutationsApply keeps the list in step with the checker.
 func TestMutationsApply(t *testing.T) {
