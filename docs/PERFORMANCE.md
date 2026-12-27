@@ -104,6 +104,8 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 
 Best of 7 runs in seconds, process start included, from `bench/run.sh -n 7`.
 
+### Intel Core i5-8600
+
 The machine:
 
 - CPU: Intel Core i5-8600, 6 cores, 3.10 GHz base, 4.30 GHz max, turbo on,
@@ -176,6 +178,76 @@ Where Alloy is behind:
   The C versions are written for the benchmark, with fixed-size tables and no
   bounds checks to prove.
 
+### Apple M4 Max
+
+The machine:
+
+- CPU: Apple M4 Max, 16 cores
+- RAM: 48 GiB
+- OS: macOS 27.3.1, arm64
+- Toolchains: Apple clang 21.0.0, Go 1.27.5, Rust 1.101.0
+- Date: 2026-12-27, the machine was otherwise idle
+
+Go and Rust are shown where a version exists. calcexpr, lz, logagg, dijkstra, lru,
+bigint, sha256, csvagg, raytrace and editdist are the larger programs.
+
+| Benchmark | Alloy | C | Go | Note |
+|---|---|---|---|---|
+| bigint | 0.165 | 0.158 | 0.146 | C++ |
+| binarytrees | 0.463 | 0.713 | 0.511 |  |
+| blur | 0.032 | 0.034 | - |  |
+| bsearch | 0.161 | 0.155 | - |  |
+| calcexpr | 0.097 | 0.186 | 0.123 |  |
+| closures | 0.041 | 0.045 | - |  |
+| csvagg | 0.035 | 0.070 | 0.087 | C++ |
+| deflate | 0.792 | 2.315 | 0.554 | C is the system's zlib |
+| deflate1 | 0.718 | 1.382 | 0.895 | C is the system's zlib |
+| dijkstra | 0.051 | 0.056 | 0.072 | C++, Rust: 0.051 |
+| editdist | 0.085 | 0.088 | 0.126 | C++, Rust: 0.128 |
+| fannkuch | 1.357 | 1.480 | 1.514 |  |
+| fft | 0.028 | 0.027 | - |  |
+| histogram | 0.066 | 0.077 | - |  |
+| inflate | 0.458 | 0.389 | 1.461 | C is the system's zlib |
+| interp | 0.112 | 0.152 | - |  |
+| intmap | 0.030 | 0.072 | - |  |
+| jsonparse | 0.045 | 0.039 | 0.045 |  |
+| kmeans | 0.017 | 0.017 | - |  |
+| linkedlist | 0.058 | 0.061 | - |  |
+| logagg | 0.038 | 0.082 | 0.075 | C++ |
+| lru | 0.076 | 0.158 | 0.161 | C++ |
+| lz | 0.085 | 0.086 | 0.092 |  |
+| mandelbrot | 0.034 | 0.033 | 0.039 | C and Go differ; Alloy matches C |
+| matmul | 0.071 | 0.071 | 0.146 |  |
+| matrix2d | 0.051 | 0.052 | - |  |
+| nbody | 0.214 | 0.141 | 0.591 |  |
+| parsum | 0.032 | 0.032 | - |  |
+| pingpong | 0.025 | 0.862 | 0.044 | the same |
+| prefixsum | 0.070 | 0.071 | - |  |
+| printints | 0.066 | 0.224 | - |  |
+| raytrace | 0.013 | 0.013 | 0.051 | C++ |
+| readlines | 0.116 | 0.426 | - |  |
+| runes | 0.071 | 0.068 | - |  |
+| sha256 | 0.066 | 0.065 | 0.094 | Rust: 0.066 |
+| sieve | 0.112 | 0.112 | 0.100 |  |
+| sortints | 0.501 | 0.773 | 0.648 | C is `qsort`, which can't inline the comparison. C++ `std::sort`: 0.193 |
+| spawn | 0.020 | 0.765 | 0.034 | C starts OS threads: not like for like, compare with Go |
+| spectralnorm | 0.073 | 0.074 | 0.084 |  |
+| spmv | 0.061 | 0.055 | - |  |
+| stencil | 0.320 | 0.299 | - |  |
+| strbuild | 0.066 | 0.065 | 0.092 |  |
+| structlist | 0.079 | 0.080 | - |  |
+| tryresult | 0.013 | 0.016 | - |  |
+| vecmath | 0.051 | 0.047 | - |  |
+| wordmap | 0.045 | 0.059 | 0.090 | C: hand-written fixed-size table that borrows its keys. C++ `std::unordered_map`: 0.131, Rust `HashMap`: 0.105 |
+
+Where Alloy is behind, on this machine:
+
+- **nbody** is the clearest gap: 0.214 against C's 0.141, where the two were
+  level on the i5-8600. **spmv** and **stencil** are a few percent behind C,
+  as on the i5-8600.
+- **wordmap** goes the other way here: Alloy 0.045 against C's 0.059, where
+  the fixed-size C table was ahead on the i5-8600.
+
 ### How to measure
 
 `bench/run.sh [-n runs] [name...]` builds everything, checks that all versions
@@ -213,6 +285,8 @@ a fifth; on calcexpr, jsonparse and lru nothing beyond the noise.
 
 ## Memory
 
+Measured on the i5-8600 above; not yet remeasured on the M4 Max.
+
 Peak resident memory in MB:
 
 | | Alloy | C or C++ | Go |
@@ -236,7 +310,7 @@ small blocks is never handed back to the system.
 
 ## Compile time
 
-A program of a hundred lines, on this machine: about 50 ms with `-O0`, 50 to 60 ms
+A program of a hundred lines, on the i5-8600: about 50 ms with `-O0`, 50 to 60 ms
 with `-O1` and 50 to 60 ms with `-O3`, of which clang and the linker take
 nine tenths. Our own phases take 30 to 60 ms, half of it reading the standard
 library. `-O0` and `-O1` link without inlining the runtime. A program that hasn't
