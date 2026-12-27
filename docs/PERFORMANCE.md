@@ -336,14 +336,18 @@ Median of three runs from `bench/mem.sh` (peak via `/usr/bin/time -l`),
 | binarytrees | 17.7 | 17.6 | 41.7 |
 | csvagg | 47.4 | 49.8 | 65.0 |
 | editdist | 119.8 | 124.3 | 145.6 |
-| jsonparse | 52.3 | 12.4 | 28.2 |
+| jsonparse | 24.5 | 12.4 | 28.2 |
 | logagg | 54.0 | 46.2 | 59.4 |
 | lru | 3.8 | 3.3 | 9.4 |
 | sieve | 20.7 | 20.6 | 43.5 |
 | wordmap | 6.0 | 4.2 | 9.7 |
 
-`jsonparse` is the outlier: Alloy peaks at 52.3 MB here against 11.9 MB on
-the i5-8600, with C and Go as before.
+`jsonparse` is still the outlier, but by half as much: Alloy peaks at
+24.5 MB here against 11.9 MB on the i5-8600, with C and Go as before.
+The large-block allocator reuses freed blocks by size instead of
+leaving them resident in the system malloc zone, which is what the
+52.3 MB was; the rest is the `items` list doubling through its
+intermediate sizes, each kept once by the class pool.
 
 ## Compile time
 

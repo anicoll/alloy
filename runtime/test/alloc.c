@@ -100,7 +100,29 @@ static void phases(void *env, void *res) {
   }
 }
 
+// Large blocks are reused by class: a freed block comes back for the
+// next request of the same size, and a realloc inside one class does
+// not move. Without this, a loop that grows and drops lists pays for
+// fresh memory every round.
+static void large_reuse(void) {
+  for (int64_t size = 40000; size <= (1 << 22); size *= 2) {
+    void *p = rt_alloc(size);
+    CHECK(((uintptr_t)p & 15) == 0);
+    memset(p, 0xa5, (size_t)size);
+    CHECK(rt_realloc(p, size, size) == p);
+    rt_free(p, size);
+    CHECK(rt_alloc(size) == p);  // the same block, from the free list
+    rt_free(p, size);
+  }
+  void *p = rt_alloc(100000);
+  memset(p, 0x5a, 100000);
+  p = rt_realloc(p, 100000, 200000);  // a new class: moves, keeps the data
+  for (int i = 0; i < 100000; i++) CHECK(((uint8_t *)p)[i] == 0x5a);
+  rt_free(p, 200000);
+}
+
 int32_t alloy_main(void) {
+  large_reuse();
   void *ch = rt_chan_new(sizeof(blk), 64, NULL);
   scope_t s;
   rt_scope_init(&s);

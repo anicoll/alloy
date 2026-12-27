@@ -29,9 +29,12 @@ func TestAllocatorBarrier(t *testing.T) {
 	if free := body("small_free"); !strings.HasPrefix(free, `__asm__ volatile("" : : : "memory");`) {
 		t.Errorf("small_free must begin with a compiler barrier:\n%s", free)
 	}
-	// Every other way to give up a block ends in small_free or libc.
-	if f := body("rt_free"); !strings.Contains(f, "small_free(p,") || !strings.Contains(f, "free(p)") {
+	// Every other way to give up a block ends in small_free, large_free or libc.
+	if f := body("rt_free"); !strings.Contains(f, "small_free(p,") || !strings.Contains(f, "large_free(p,") {
 		t.Errorf("rt_free:\n%s", f)
+	}
+	if f := body("large_free"); !strings.Contains(f, "free(p)") || !strings.Contains(f, `__asm__ volatile("" : : : "memory");`) {
+		t.Errorf("large_free must reach libc for sizes past the last class and keep the barrier:\n%s", f)
 	}
 	if f := body("rt_realloc"); !strings.Contains(f, "rt_free(p, old_size)") {
 		t.Errorf("rt_realloc:\n%s", f)
