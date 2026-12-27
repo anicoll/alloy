@@ -9,6 +9,11 @@ promises.
 
 ### Added
 
+- Structs and enums can hold a borrow, as in `type Token struct { text &string }`,
+  so a parser needn't copy the text it cuts up. Such a value counts as a borrow of
+  what its fields borrow. `&mut` in a field stays an error. The value can't go into
+  an interface value, a channel, a task's result, an `own func` or a container of
+  the standard library.
 - The borrow checker works out from a function's body what its result borrows, and
   accepts more programs. `func cut(s string, prefix string) &string` borrows only
   `s` if that is all it returns a piece of. A function may also store a borrow in
@@ -42,12 +47,10 @@ promises.
   responses. It checks chunked bodies as the server now does.
 - A response that a handler flushes in pieces of up to 64 KB takes half as many
   system calls: the head goes with the first piece, and each piece in one write.
-- A field or enum payload whose type has a borrow inside, such as
-  `Option[&string]` or `(int, &string)`, is an error, as one of type `&string`
-  was already. So is any borrow in a struct type without a name. Such programs
-  were accepted, and could read freed memory. A type argument of a declared
-  struct or enum that borrows is now an error where it is inferred too, not only
-  where it is written. Store the value itself, made with `.clone()`.
+- A field with a `&mut` in it is an error in every form, such as
+  `Option[&mut int]` or in a struct type without a name. A channel of values that
+  borrow is an error where its type is written; it used to be one inside the
+  library.
 - A tuple, list or other value that borrows can't hold a borrow of one of its own
   parts, as in `q.1 = Some(q.0)` or `xs[0].1 = Some(xs[1].0)`. Such programs were
   accepted, and read freed memory once the value had moved. Keep the two in

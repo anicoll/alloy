@@ -114,7 +114,7 @@ extern func getpid() int32          // C function, no body
 | `Option[T]` = `None \| Some(T)`, `Result[T]` = `Ok(T) \| Err(error)` | in the prelude |
 | `error` | an owned message. `errorf("..", args)`, `e.message()` |
 | `chan T`, `Task[T]`, `shared[T]`, `Mutex[T]`, `Atomic` | see §8 |
-| `&T`, `&mut T` | **borrow**. Only allowed as a function result, possibly inside `Option`, `Result` or a tuple. Locals get it by inference. |
+| `&T`, `&mut T` | **borrow**. Allowed as a function result and, without `mut`, in a field or enum payload (§5 rule 6), also inside `Option`, `Result` or a tuple. Locals get it by inference. |
 
 **Copy types** are numbers, bool, borrows, `rawptr`, and structs, arrays,
 tuples and enums made only of copy types with no `drop` method. All other types
@@ -217,11 +217,18 @@ result, channel element and `own` parameter:
 5. `b := a.field`, `b := a[i]`, `for _, b := range xs` **borrow** when the type
    is not copy. To own it, write `.clone()`. To take it out, use
    `replace(a.field, newValue)`, `opt.take()`, `xs.pop()`, `xs.remove(i)`.
-6. A struct, enum, list, map or channel can't contain a borrow, except
-   `Option`, `Result` and tuples used as results and locals. Storing a borrow
-   is an error that suggests `.clone()`. A struct field or enum payload can't be
-   an `Option`, tuple or other type with a borrow in it either. A local list, map
-   or channel can hold an `Option` or tuple that borrows; it then borrows itself.
+6. A struct or enum can hold a borrow: a field or payload of type `&T`, or one
+   whose type has a borrow in it, such as `Option[&T]` or another such struct.
+   The value then counts as a borrow of everything that its fields borrow, for
+   as long as it is going to be used. So do an `Option`, `Result`, tuple, list,
+   array, box or map with such a value in it, and a generic type of the program
+   whose argument is one. The field itself isn't what is borrowed: `p.src[a:b]`
+   borrows the text that `p.src` does, not `p`.
+   A field can't hold a `&mut`. A list, array, map or box can't have `&T` itself
+   as its element. A value that borrows can't be sent on a channel, be the result
+   of a task, become an interface value, be captured by an `own func`, or be put
+   in a container of the standard library such as `deque.Deque`; the errors
+   suggest `.clone()`, which copies what a value owns and keeps what it borrows.
    A value can't hold a borrow of one of its own parts, as in `q.1 = Some(q.0)`:
    it could be moved, and the borrow would stay behind.
    A func type may have borrows in its signature anywhere.
@@ -234,9 +241,9 @@ result, channel element and `own` parameter:
    `func first(xs []User) &User`), and may store a borrow in a `mut` parameter
    that can hold one. What it hands on is worked out from its body, and from the
    bodies of the functions it calls. An argument and what the argument borrows
-   are told apart: with `t (Option[&string], string)`, a result made from `t.0`
-   borrows the text that `t.0` does, and one made from `t.1` borrows `t`. The
-   caller then keeps those sources borrowed for as long as the result, or the
+   are told apart: with a parser `p` that has fields `src &string` and
+   `buf string`, a result made from `p.src` borrows the text, and one made from
+   `p.buf` borrows `p`. The caller then keeps those sources borrowed for as long as the result, or the
    value it was stored in, is used. Returning a borrow of a local is an error.
    Where the body isn't known, because the call goes through a func value or an
    interface value, the result borrows every borrowed argument, and any argument

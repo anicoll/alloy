@@ -166,9 +166,9 @@ func main() { nosuch.F() }`,
 	{`func f() int { for { break } }
 func main() { f() }`,
 		`missing return: this function must return int on every path`},
-	{`type P struct { r &int }
+	{`type P struct { r &mut int }
 func main() { }`,
-		`P can't contain a borrow`},
+		`P can't contain a &mut borrow`},
 	{`func f(ch chan int) { select { case x := <-ch: } }
 func main() { }`,
 		`declared and not used: x`},

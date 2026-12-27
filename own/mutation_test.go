@@ -154,7 +154,7 @@ func TestMutations(t *testing.T) {
 			// Cheap tests first.
 			for _, args := range [][]string{
 				{"test", "-count=1", "-timeout", "10m", "-skip", "Mutation", "./own"},
-				{"test", "-count=1", "-timeout", "10m", "-run", "TestCorpus/fail|TestLendMistakes", "./tests"},
+				{"test", "-count=1", "-timeout", "10m", "-run", "TestCorpus/fail|TestLendMistakes|TestViewMistakes", "./tests"},
 			} {
 				cmd := exec.Command("go", args...)
 				cmd.Dir = root
