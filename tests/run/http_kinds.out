@@ -1,0 +1,13 @@
+nothing | http: the server closed the connection before a full response | EOF false false
+half a header | http: the server closed the connection before a full response | EOF false false
+cut | http: the body was cut short | EOF false false
+cut in a chunk | http: malformed chunked body | EOF false false
+cut after a chunk | http: malformed chunked body | EOF false false
+bad chunk | http: malformed chunked body | Other false false
+too large | http: response body too large | TooLarge false false
+chunks too large | http: response body too large | TooLarge false false
+silence | read: i/o timeout | Timeout true true
+cut | http: the body was cut short | EOF
+cut in a chunk | http: the body was cut short | EOF
+cut after a chunk | http: malformed or cut-off chunked body | EOF
+bad chunk | http: malformed chunked body | Other

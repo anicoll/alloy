@@ -55,7 +55,7 @@ func OpenFile(path string, flags int, perm FileMode) Result[File] {
 func (f File) ReadAt(buf mut []byte, offset int) Result[int] {
 	n := rt_pread(f.fd, list_ptr(buf), len(buf), offset)
 	if n < 0 {
-		return Err(__os_error("read", "", n))
+		return Err(__file_error("read", n))
 	}
 	return Ok(n)
 }
@@ -65,7 +65,7 @@ func (f File) ReadAt(buf mut []byte, offset int) Result[int] {
 func (f File) WriteAt(data []byte, offset int) Result[int] {
 	n := rt_pwrite(f.fd, list_ptr(data), len(data), offset)
 	if n < 0 {
-		return Err(__os_error("write", "", n))
+		return Err(__file_error("write", n))
 	}
 	return Ok(n)
 }
@@ -75,7 +75,7 @@ func (f File) WriteAt(data []byte, offset int) Result[int] {
 func (f File) Seek(offset int, whence int) Result[int] {
 	n := rt_seek(f.fd, offset, whence)
 	if n < 0 {
-		return Err(__os_error("seek", "", n))
+		return Err(__file_error("seek", n))
 	}
 	return Ok(n)
 }

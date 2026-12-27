@@ -290,7 +290,7 @@ func __read_response(conn __Stream, in mut __Input, got_any mut bool, stop_at_10
 		n := in.head_end(seen)
 		for n < 0 {
 			if in.end - in.pos > 65536 {
-				return Err(errorf("http: response header too large"))
+				return Err(errors.NewOf(TooLarge, "http: response header too large"))
 			}
 			if !in.fill(conn)? {
 				return Err(errors.NewOf(EOF, "http: the server closed the connection before a full response"))
@@ -382,7 +382,7 @@ func (c Client) __unpack(res mut Response) Result[void] {
 		Ok(plain) => res.Body = plain
 		Err(e) => {
 			if errors.Is(e, TooLarge) {
-				return Err(errorf("http: response body too large"))
+				return Err(errors.NewOf(TooLarge, "http: response body too large"))
 			}
 			return Err(e.context("http: gzip response body"))
 		}
@@ -410,17 +410,20 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 	} else if chunked {
 		code := __read_chunked(in, conn, res.Body, limit)?
 		if code == 413 {
-			return Err(errorf("http: response body too large"))
+			return Err(errors.NewOf(TooLarge, "http: response body too large"))
+		}
+		if code != 0 && in.over {
+			return Err(errors.NewOf(EOF, "http: malformed chunked body"))
 		}
 		if code != 0 {
 			return Err(errorf("http: malformed chunked body"))
 		}
 	} else if length >= 0 {
 		if length > limit {
-			return Err(errorf("http: response body too large"))
+			return Err(errors.NewOf(TooLarge, "http: response body too large"))
 		}
 		if !in.take(conn, res.Body, length)? {
-			return Err(errorf("http: the body was cut short"))
+			return Err(errors.NewOf(EOF, "http: the body was cut short"))
 		}
 	} else {
 		// The end of the connection ends the body.
@@ -434,7 +437,7 @@ func (c Client) __exchange(conn mut __Stream, head []byte, body []byte, method s
 				break
 			}
 			if len(res.Body) + n > limit {
-				return Err(errorf("http: response body too large"))
+				return Err(errors.NewOf(TooLarge, "http: response body too large"))
 			}
 			__put_bytes(res.Body, chunk[:n])
 		}

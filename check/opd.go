@@ -855,6 +855,10 @@ func (f *fn) use(o *opd, want *types.Type, what string) hir.Expr {
 			return f.borrow(val(x, x.Type(), o.pos), false)
 		}
 	}
+	if want.Kind == types.Ref && want.Mut && c.isPrelude(want.Elem, "error") && o.t != nil && !c.isPrelude(f.noRef0(o.t), "error") && c.anyMethod(f.noRef0(o.t), "Error").obj != nil {
+		f.errf(o.pos, "%s may replace the value, so it needs a variable of type error, not %s", what, c.ts(o.t))
+		return c.badOpd(o.pos).x
+	}
 	if want.Kind == types.Ref && c.isIface(want.Elem) {
 		if x, ok := f.lendIface(o, want, what); ok {
 			return x
@@ -1040,7 +1044,11 @@ func (f *fn) mismatch(o *opd, want *types.Type, what string) {
 	case t.Kind == types.String && c.isPrelude(w, "error"):
 		h.Help = "make an error: errorf(\"..\")"
 	case c.isPrelude(w, "error") && c.anyMethod(t, "Error").obj != nil && what != "":
-		h.Help = "an error owns its value; make a copy: " + orDefault(o.name, "x") + ".clone()"
+		name := orDefault(o.name, "x")
+		if d, ok := o.x.(*hir.Deref); f.noRef0(o.t).Kind == types.Box || ok && d.X.Type().Kind == types.Box {
+			name = "(*" + name + ")"
+		}
+		h.Help = "an error owns its value; make a copy: " + name + ".clone()"
 	case c.isPrelude(w, "error") && t.Named != nil:
 		h.Help = "a type with a method Error() string can be an error"
 	case t.Kind == types.List && w.Kind == types.String && t.Elem == c.tByte:

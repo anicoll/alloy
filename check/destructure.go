@@ -15,7 +15,7 @@ func (f *fn) structParts(p *ast.StructPat, t *types.Type) ([]ast.Pattern, string
 	nt := p.Type.(*ast.NamedType)
 	to, _ := c.lookupType(&f.tscope, nt, true).(*typeObj)
 	if t.Kind != types.Struct || c.isIface(t) {
-		return nil, fmt.Sprintf("a pattern %s{..} can't match a %s", typeString(nt), c.ts(t))
+		return nil, fmt.Sprintf("a pattern %s{..} can't match %s", typeString(nt), an(c.ts(t)))
 	}
 	if to == nil || len(nt.Args) > 0 || len(to.d.TypeParams) == 0 {
 		switch want := c.resolve(&f.tscope, nt); want {
@@ -23,10 +23,10 @@ func (f *fn) structParts(p *ast.StructPat, t *types.Type) ([]ast.Pattern, string
 		case c.bad:
 			return nil, fmt.Sprintf("%s is not a type that can match a %s", typeString(nt), c.ts(t))
 		default:
-			return nil, fmt.Sprintf("a pattern %s{..} can't match a %s", typeString(nt), c.ts(t))
+			return nil, fmt.Sprintf("a pattern %s{..} can't match %s", typeString(nt), an(c.ts(t)))
 		}
 	} else if origin(t) != to {
-		return nil, fmt.Sprintf("a pattern %s{..} can't match a %s", typeString(nt), c.ts(t))
+		return nil, fmt.Sprintf("a pattern %s{..} can't match %s", typeString(nt), an(c.ts(t)))
 	}
 	fs := t.Named.Fields
 	parts := make([]ast.Pattern, len(fs))
@@ -135,7 +135,7 @@ func (f *fn) destructure(p ast.Pattern, o *opd, pos ast.Pos) {
 	switch p := p.(type) {
 	case *ast.TuplePat:
 		if o.t.Kind != types.Tuple {
-			fail("a tuple pattern can't match a %s", c.ts(o.t))
+			fail("a tuple pattern can't match %s", an(c.ts(o.t)))
 			return
 		}
 		if len(p.Elems) != len(o.t.Elems) {

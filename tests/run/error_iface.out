@@ -1,0 +1,17 @@
+drop a''
+a' slow a' slow a''
+drop a''
+true a''
+a' slow a'
+drop a
+drop a'
+w: g* 1 gone g* gone g**
+f 2 gone f
+in: c 5
+in: c 15
+[] [a: ] [: ]
+[t] [a: t] [: t]
+[] [a: ] [: ]
+drop '
+[] [x: ']
+drop 

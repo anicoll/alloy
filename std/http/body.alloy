@@ -2,6 +2,7 @@ package http
 
 import (
 	"compress/gzip"
+	"errors"
 	"net"
 	"time"
 )
@@ -27,7 +28,17 @@ func __framing(length int) __Framing {
 
 func (f mut __Framing) __fail(status int, message string) error {
 	f.status = status
-	return errorf("http: %s", message)
+	kind := match status {
+		413 => errors.Kind.TooLarge
+		_ => errors.Kind.Other
+	}
+	return errors.NewOf(kind, "http: " + message)
+}
+
+// __short is __fail for a body that ended too early.
+func (f mut __Framing) __short(message string) error {
+	f.status = 400
+	return errors.NewOf(EOF, "http: " + message)
 }
 
 func (f mut __Framing) __lost(e error) error {
@@ -51,6 +62,9 @@ func (f mut __Framing) __line(in mut __Input, c mut __Stream, max int, per time.
 		Ok(l) => {
 			if Some(s) := l {
 				return Ok(s.clone())
+			}
+			if in.over {
+				return Err(f.__short("malformed or cut-off chunked body"))
 			}
 			return Err(f.__fail(400, "malformed or cut-off chunked body"))
 		}
@@ -142,7 +156,7 @@ func (f mut __Framing) __read(in mut __Input, c mut __Stream, buf mut []byte, li
 func (f mut __Framing) __count(k int, limit int) Result[int] {
 	if k == 0 {
 		if !f.to_close {
-			return Err(f.__fail(400, "the body was cut short"))
+			return Err(f.__short("the body was cut short"))
 		}
 		f.done = true
 		return Ok(0)

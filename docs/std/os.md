@@ -538,6 +538,7 @@ type Error struct {
 	Op string
 	Path string
 	Code int
+	// unexported fields
 }
 ```
 

@@ -49,10 +49,10 @@ func an(name string) string {
 }
 
 func (f *fn) notIface(t *types.Type) string {
-	if f.c.isIface(t) {
+	if f.c.isIface(t) || f.c.isPrelude(t, "error") {
 		return "a type pattern can't be inside another pattern; bind the part to a name and match on that"
 	}
-	return "a type pattern needs an interface value, not a " + f.c.ts(t)
+	return "a type pattern needs an interface value, not " + an(f.c.ts(t))
 }
 
 // typePattern splits a pattern that names a type into the type and the binding.
@@ -107,8 +107,12 @@ func (f *fn) typeMatcher(x hir.Expr, t *types.Type, src matchSrc, pats []ast.Pat
 }
 
 func (m *typeMatch) fail(p ast.Pattern, format string, args ...any) hir.Pat {
+	return m.failHelp(p, "", format, args...)
+}
+
+func (m *typeMatch) failHelp(p ast.Pattern, help, format string, args ...any) hir.Pat {
 	m.bad = true
-	m.f.errf(p.Position(), format, args...)
+	m.f.errf(p.Position(), format, args...).Help = help
 	m.f.quietly(func() { m.f.bindAll(p) })
 	return nil
 }
@@ -216,6 +220,9 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 
 func (m *typeMatch) idPattern(p ast.Pattern, ct *types.Type) hir.Pat {
 	c := m.f.c
+	if ct.Kind == types.Box && c.isPrelude(m.t, "error") {
+		return m.failHelp(p, "write "+c.ts(ct.Elem)+", without the *", "an error never holds %s", an(c.ts(ct)))
+	}
 	if _, why := c.vtable(c.failure(m.t), ct, p.Position()); why != "" {
 		m.fail(p, "%s never holds %s: %s", an(c.ts(m.t)), an(c.ts(ct)), why)
 		return nil
@@ -292,6 +299,7 @@ func (m *typeMatch) bind(a *typeArm, b *ast.BindPat, ct *types.Type) {
 	}
 	a.body = func(x hir.Expr) hir.Expr {
 		var init hir.Expr
+		var stmts []hir.Stmt
 		mut := h.Mode == hir.BindRefMut
 		switch {
 		case h.Mode == hir.BindMove && ct == m.t:
@@ -303,8 +311,10 @@ func (m *typeMatch) bind(a *typeArm, b *ast.BindPat, ct *types.Type) {
 		case ct == m.t:
 			init = m.reborrow(mut)
 		case iface:
-			vt := f.callHIR(pos, c.convTable(c.failure(m.t), ct), m.inner(false))
-			init = &hir.Intrinsic{T: ht(h.Local.Type, pos), Op: hir.IfaceRecast, Args: []hir.Expr{m.inner(mut), vt}}
+			// The table first: a value that is borrowed to change it can't be read.
+			vt := &hir.Local{Name: "vt", Type: c.U.RawPtr(c.tByte), Pos: pos}
+			stmts = append(stmts, &hir.Let{Local: vt, Init: f.callHIR(pos, c.convTable(c.failure(m.t), ct), m.inner(false)), Pos: pos})
+			init = &hir.Intrinsic{T: ht(h.Local.Type, pos), Op: hir.IfaceRecast, Args: []hir.Expr{m.inner(mut), &hir.Var{T: ht(vt.Type, pos), Local: vt}}}
 		default:
 			init = f.callHIR(pos, c.asConcrete(c.failure(m.t), ct, mut), m.inner(mut))
 			if h.Mode == hir.BindCopy {
@@ -312,7 +322,7 @@ func (m *typeMatch) bind(a *typeArm, b *ast.BindPat, ct *types.Type) {
 			}
 		}
 		return &hir.BlockExpr{T: ht(x.Type(), pos), Value: x,
-			Block: &hir.Block{Stmts: []hir.Stmt{&hir.Let{Local: h.Local, Init: init, Pos: pos, Extend: h.Local.Type.HoldsBorrow()}}}}
+			Block: &hir.Block{Stmts: append(stmts, &hir.Let{Local: h.Local, Init: init, Pos: pos, Extend: h.Local.Type.HoldsBorrow()})}}
 	}
 }
 
@@ -558,6 +568,9 @@ func (c *checker) narrows(from, to *types.Type) string {
 	info := c.ifaces[to]
 	for _, b := range info.all {
 		m := b.d
+		if m.Name == "clone" && c.selfClone(from) && c.resolve(b.scope, m.Result) == to {
+			continue // what is inside can be cloned, so its clone can be a to
+		}
 		if why := c.hasMethod(from, m, b.scope); why != "" {
 			return why
 		}
@@ -569,9 +582,24 @@ func (c *checker) narrows(from, to *types.Type) string {
 	return ""
 }
 
+// selfClone reports whether interface t asks for clone() t.
+func (c *checker) selfClone(t *types.Type) bool {
+	for _, b := range c.ifaces[t].all {
+		if b.d.Name == "clone" && len(b.d.Params) == 0 && c.resolve(b.scope, b.d.Result) == t {
+			return b.d.Recv == nil || b.d.Recv.Mode == ast.ModeBorrow
+		}
+	}
+	return false
+}
+
 func (f *fn) mustNarrow(o *opd, from, to *types.Type) bool {
 	c := f.c
 	why := c.narrows(from, to)
+	if c.isPrelude(to, "__Failure") && why != "" {
+		f.errf(o.pos, "%s can't be used as an error: %s", c.ts(from), why).Help =
+			"an error can be cloned, so the interface must ask for clone() " + c.ts(from)
+		return false
+	}
 	if why != "" {
 		f.errf(o.pos, "%s can't be used as %s: %s", c.ts(from), c.ts(to), why).Help =
 			"the value inside may still have the methods; ask with if v " + c.ts(to) + " := " + orDefault(o.name, "x") + " { .. }"

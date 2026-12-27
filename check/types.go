@@ -679,6 +679,15 @@ func (c *checker) satisfies(t *types.Type, con ast.TypeExpr, s *tscope) string {
 			}
 		}
 		for _, m := range ms {
+			// clone() I is any clone, as it is for a value of type I.
+			if it := c.resolve(m.scope, m.d.Result); m.d.Name == "clone" && c.isIface(it) && c.ifaces[it].obj == o {
+				if why, own := c.clones(t, it, m.d, m.scope); own {
+					if why != "" {
+						return why
+					}
+					continue
+				}
+			}
 			if why := c.hasMethod(t, m.d, m.scope); why != "" {
 				return why
 			}
