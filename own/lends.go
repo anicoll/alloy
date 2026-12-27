@@ -158,6 +158,15 @@ func (b *borrows) explain(s *lstate, f *mir.Func, i int, o *mir.Operand) {
 	})
 }
 
+// mixes reports a parameter that has a &mut inside. What it refers to is not the
+// parameter's own, and may have been given something that is.
+func mixes(t *types.Type) bool {
+	if t.Kind == types.Ref {
+		t = t.Elem
+	}
+	return lendsOn(t, true)
+}
+
 // handsOver reports whether borrows may be stored through parameter p: what
 // comes from the other parameters, which the callers then know of, and what p
 // borrows already.
@@ -181,7 +190,7 @@ func (b *borrows) handsOver(p int, in flow.Bits) bool {
 		return ok
 	}
 	in.Each(func(k int) {
-		if l := &b.loans[k]; l.param >= 1 && l.param != p {
+		if l := &b.loans[k]; l.param >= 1 && (l.param != p || mixes(b.f.Locals[p].Type)) {
 			b.find(&b.f.Lends.Store[p-1][l.param-1], b.part(l))
 		}
 	})
