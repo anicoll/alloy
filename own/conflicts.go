@@ -201,7 +201,9 @@ func (b *borrows) access(s *lstate, held, extra flow.Bits, p mir.Place, a flow.A
 	// What was stored behind a parameter is there after the function returns.
 	for p := 1; p <= b.f.NParams && !done; p++ {
 		if set := b.beyond(s, p); set != nil {
+			b.keeper = p
 			done = check(set, p)
+			b.keeper = 0
 		}
 	}
 	if !done && extra != nil {
@@ -259,6 +261,9 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 		if &b.loans[i] == l && b.why[i] != "" {
 			help += "\n    note: " + b.why[i]
 		}
+	}
+	if b.keeper > 0 {
+		help = fmt.Sprintf("%s got a borrow of %q on line %d and keeps it when this function returns; store a copy made with .clone()", ref, src, l.pos.Line)
 	}
 	if ref == "a running task" {
 		help = fmt.Sprintf("a running task borrows %q until its scope ends; move it into the task with go own func() { .. }(), give the task a copy, share it through an Atomic, Mutex or channel, or use it after a scope { } around the go statement", src)

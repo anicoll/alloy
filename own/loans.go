@@ -38,6 +38,7 @@ type borrows struct {
 	// finding: this is findLent at work, found that it added something.
 	finding, found bool
 	why            map[int]string // per loan: a note for errors about it
+	keeper         int            // the parameter that keeps the loan being checked, else 0
 }
 
 // lstate maps each local to the set of loans it carries.
