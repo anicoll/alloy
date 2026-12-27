@@ -74,6 +74,8 @@ var mutations = []mutation{
 	{"a &mut inside a parameter", "lends.go", "lendsOn(t, true) || ", ""},
 	{"a &mut inside an argument", "loans.go", "if !lendsOn(t, true) {", "if true {"},
 	{"funcs in a parameter", "lends.go", "ok = false // callers", "ok = ok // callers"},
+	{"a closure behind a field", "funcs.go", "|| t.Named.View &&", "|| false &&"},
+	{"a clone that borrows", "lends.go", "f.Lends.Result[0]&hir.Itself != 0", "false"},
 	{"found: the result", "lends.go", "b.find(&f.Lends.Result[l.param-1], b.part(l))", "_ = f"},
 	{"found: an argument itself or what it borrows", "lends.go", "\treturn hir.Itself\n}", "\treturn hir.Inside\n}"},
 	{"found: what is stored", "lends.go", "b.find(&b.f.Lends.Store[p-1][l.param-1], b.part(l))", "_ = p"},

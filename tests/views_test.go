@@ -479,6 +479,91 @@ func main() { }`,
 		`M can't contain a &mut borrow`},
 	{"json", `func main() { t := json.Decode[Tok]("{}"); fmt.Println(t.unwrap().text) }`,
 		`json.Decode: Tok can't be decoded: the field text is not in the JSON and has no zero value`},
+
+	// A type made while a declared list, map, array or func type is resolved.
+	{"declared_list", `type Us []U
+type U struct { text &string; n int }
+func main() { us := Us{}; { s := str(); us.append(U{text: s}) }; fmt.Println(us[0].text, str()) }`,
+		`cannot change "s" while "us" still refers to it`},
+	{"declared_list_unnamed", `type Us []struct { x &string }
+func main() { us := Us{}; { s := str(); us.append(struct { x &string }{x: s}) }; fmt.Println(us[0].x, str()) }`,
+		`cannot change "s" while "us" still refers to it`},
+	{"declared_list_local", `func main() { type Us []struct { y &string }; us := Us{}; { s := str(); us.append(struct { y &string }{y: s}) }; fmt.Println(us[0].y, str()) }`,
+		`cannot change "s" while "us" still refers to it`},
+	{"declared_list_in_itself", `type Kids []U
+type U struct { kids Kids; text &string }
+func main() { u := U{kids: Kids{}, text: "a"}; { s := str(); u.kids.append(U{kids: Kids{}, text: s}) }; fmt.Println(u.kids[0].text, str()) }`,
+		`cannot change "s" while "u" still refers to it`},
+	{"declared_func", `type F func(string) U
+type U struct { text &string }
+func f() U { s := str(); return U{text: s} }
+func main() { fmt.Println(f().text, str()) }`,
+		`cannot return a reference to local variable "s"`},
+	{"declared_map", `type M map[string]U
+type U struct { text &string }
+func main() { u := U{text: "x"}; { s := str(); u = U{text: s} }; fmt.Println(u.text, str()) }`,
+		`cannot change "s" while "u" still refers to it`},
+	{"declared_array", `type A [2]U
+type U struct { text &string }
+func main() { u := U{text: "x"}; { s := str(); u = U{text: s} }; fmt.Println(u.text, str()) }`,
+		`cannot change "s" while "u" still refers to it`},
+	{"declared_map_generic", `type M map[string]Option[*Pair[int, U]]
+type Pair[A any, B any] struct { a A; b B }
+type U struct { text &string }
+func main() { u := Pair[int, U]{a: 1, b: U{text: "a"}}; { s := str(); u = Pair[int, U]{a: 1, b: U{text: s}} }; fmt.Println(u.b.text, str()) }`,
+		`cannot change "s" while "u" still refers to it`},
+	{"declared_list_iface", `type I interface { show() string }
+type Us []U
+type U struct { text &string }
+func (u U) show() string { return u.text.clone() }
+func main() { var i I = U{text: "a"}; { s := str(); i = U{text: s} }; fmt.Println(i.show(), str()) }`,
+		`U can't be used as I: it holds a borrow, and an interface value can't`},
+	{"declared_list_chan", `type Qs []Q
+type Q struct { c chan U }
+type U struct { text &string }
+func main() { q := Q{c: make(chan U, 1)}; { s := str(); q.c.send(U{text: s}) }; fmt.Println(q.c.recv().unwrap().text, str()) }`,
+		`a channel can't hold a borrow`},
+
+	// Windows, copies, and what a func gives back.
+	{"window", `func fill(ts mut []Tok, s string) { ts[0] = Tok{text: s} }
+func main() { ts := []Tok{Tok{text: "a"}, Tok{text: "b"}}; { s := str(); fill(ts[0:1], s) }; fmt.Println(ts, str()) }`,
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
+	{"window_tasks", `func fill(ts mut []Tok, s string) { ts[0] = Tok{text: s} }
+func main() { ts := []Tok{Tok{text: "a"}, Tok{text: "b"}}; { s := str(); scope { for w := range ts.chunks_mut(1) { go fill(w, s) } } }; fmt.Println(ts, str()) }`,
+		`cannot change "s" while "ts" still refers to it`},
+	{"window_of_a_field", `func (p mut P) bad() { s := str(); put(p.toks[1:], s) }
+func put(ts mut []Tok, s string) { ts[0].text = s }
+func main() { p := mk("a"); p.toks = []Tok{Tok{text: "a"}, Tok{text: "b"}}; p.bad(); fmt.Println(p.toks, str()) }`,
+		`cannot store a borrowed value through "p", which outlives this function`},
+	{"clone_method", `type C struct { t &string; c string }
+func (c C) clone() C { return C{t: c.c, c: c.c.clone()} }
+func main() { a := C{t: "a", c: str()}; b := []C{a.clone()}; d := b.clone(); b.clear(); fmt.Println(d[0].t, str()) }`,
+		`clone can't return a borrow of "c" itself`},
+	{"clone_in_list", `func main() { k := []Tok{}; { s := str(); ts := []Tok{Tok{text: s}}; k = ts.clone() }; fmt.Println(k[0].text, str()) }`,
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
+	{"fold", `func main() { xs := []string{str()}; t := xs.fold(Tok{text: "a"}, func(a, x) => Tok{text: x}); xs.clear(); fmt.Println(t, str()) }`,
+		`cannot change "xs" while "t" still refers to it`},
+
+	// A closure that changes what it captured, behind a field.
+	{"changing_closure", `type H struct { f &func(bool) &string }
+func ap(h H, g bool) &string { return h.f(g) }
+func main() { xs := []string{str()}; f := func(g bool) &string { if g { xs = []string{str()} }; return xs[0] }; h := H{f: f}; a := ap(h, false); b := ap(h, true); fmt.Println(a, b) }`,
+		`cannot use "h" while "a" has exclusive access to it`},
+	{"changing_closure_tasks", `type H struct { f &func() int }
+func work(h H) { for range 20000 { h.f() } }
+func main() { xs := []string{}; f := func() int { xs.append(str()); return len(xs) }; h := H{f: f}; scope { go work(h); go work(h) }; fmt.Println(len(xs)) }`,
+		`cannot use "h" while a running task has exclusive access to it`},
+
+	// Kept by a parameter.
+	{"kept_then_changed", `func f(p mut P, xs mut []string) { p.src = xs[0]; xs.clear() }
+func main() { p := mk("x"); xs := []string{str()}; f(p, xs); fmt.Println(p.src, str()) }`,
+		`cannot change "xs" while "p" still refers to it`},
+	{"kept_and_read_back", `func f(p mut P, s string) &string { p.toks.append(Tok{text: s}); if Some(t) := p.toks.last() { return t.text }; return "" }
+func main() { k := ""[:]; { s := str(); p := mk("x"); k = f(p, s) }; fmt.Println(k, str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"through_get_mut", `func set(o own Option[&mut Tok], s string) { if Some(t) := o { t.text = s } }
+func main() { m := map[int]Tok{1: Tok{text: "x"}}; { s := str(); set(m.get_mut(1), s) }; fmt.Println(m[1].unwrap().text, str()) }`,
+		`cannot change "s" while "m" still refers to it`},
 }
 
 func TestViewMistakes(t *testing.T) {
