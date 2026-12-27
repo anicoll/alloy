@@ -272,7 +272,8 @@ result, channel element and `own` parameter:
     an owned local struct without a `drop` method and gives up `x`: its other
     fields are dropped, and `x` can't be used again until assigned.
 12. `clone()` exists on every type whose parts can be cloned; it is generated.
-    A type can declare its own, which other packages can call too.
+    A type can declare its own, which other packages can call too. It can't return
+    a borrow of the value it is called on, only what that value borrows.
 13. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
     statement, or a narrower block, ends a value early.
 
