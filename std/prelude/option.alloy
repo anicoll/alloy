@@ -21,7 +21,7 @@ type error struct {
 }
 
 type __ErrorBody struct {
-	text  string // the whole text of a plain error, else only the context
+	text  string // the whole text of a plain error, else what stands before it
 	inner __Failure
 }
 
@@ -50,13 +50,10 @@ func __take_failure(e own error) __Failure {
 // message is the text of the error, with its context in front.
 func (e error) message() string {
 	s := e.body.inner.Error()
-	if len(s) == 0 {
-		return e.body.text.clone()
-	}
 	if len(e.body.text) == 0 {
 		return s
 	}
-	return e.body.text + ": " + s
+	return e.body.text + s
 }
 
 // Error is message.
@@ -67,11 +64,7 @@ func (e error) Error() string {
 // context puts msg in front of the error's text. What it is stays the same.
 func (e own error) context(msg string) error {
 	x := e
-	if len(x.body.text) == 0 {
-		x.body.text = msg.clone()
-	} else {
-		x.body.text = msg + ": " + x.body.text
-	}
+	x.body.text = msg + ": " + x.body.text
 	return x
 }
 

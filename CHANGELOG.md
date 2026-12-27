@@ -14,7 +14,8 @@ promises.
   `if b BadLine := e`. `context`, `errors.Wrap` and `errorf("..: %w", e)` add text
   and keep what the error is. See [`docs/SPEC.md`](docs/SPEC.md) §4.2.
 - An interface `I` that asks for `clone() I` is implemented by every type that
-  can be cloned, not only by those that declare such a method.
+  can be cloned, not only by those that declare such a method. The same goes for
+  `I` as a constraint.
 - `ServeTLS` and `ListenAndServeTLS` of `http.Server` speak HTTP/2 to clients
   that ask for it, with the same handlers. `Server.HTTP2 = false` turns it off.
   `MaxConns` then limits connections, each with up to 100 requests at once.
@@ -30,7 +31,8 @@ promises.
 
 - **Breaking:** `message()` of an `error` returns a string of its own, where it
   returned a borrow. A function that returns `e.message()` as `&string` must
-  return `string`; `.clone()` after it is no longer needed.
+  return `string`, and one that keeps it in a variable that holds borrows must
+  make that a `string`. `.clone()` after it is no longer needed.
 - `%w` in `errorf` must come last in the format, after a colon and a space, and
   take an error. It was the same as `%v`: write that to put in only the text.
 - `http` is stricter where two programs on one HTTP/1.1 connection could read it

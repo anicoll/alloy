@@ -1,4 +1,4 @@
-// error: Bad can't be used as error: a func value can't be cloned
+// error: Bad can't be used as an error: a func value can't be cloned
 package main
 
 type Bad struct{ f func() string }

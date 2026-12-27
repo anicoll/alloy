@@ -198,7 +198,8 @@ result, channel element and `own` parameter:
   the pair lives in its frame.
 - `clone` exists only if the interface declares it. An interface `I` with
   `clone() I` is implemented by every type that can be cloned and has the other
-  methods; the copy becomes an `I` too. `%v` uses the interface's
+  methods; the copy becomes an `I` too. A `clone` of the type's own must return
+  that type or an interface value that can be an `I`. `%v` uses the interface's
   `String() string`; without one the value can't be printed.
 - An interface can't have methods declared on it.
 - The vtable is a constant `{drop, size, align, type id, methods in interface
@@ -230,7 +231,9 @@ if b BadLine := e { fmt.Println("fix line", b.Line) }
   which **moves** it in. Its type must have `Error() string`, which only reads
   the value, and it must be possible to clone it. A value that holds a borrow, or
   one in a box (`&BadLine{..}`), can't become an error. A variable isn't lent to a
-  parameter `e error`: store it as an `error` first, or pass a copy.
+  parameter `e error`: store it as an `error` first, or pass a copy. An interface
+  value can become an `error` if its interface asks for `Error() string` and for
+  its own `clone`.
 - `errorf("..", args)` and `errors.New` make an error that is only a text.
 - **Type patterns** (§4.1) on an `error` look at the value inside, whatever
   context was added. An error that is only a text matches none of them. A `match`
@@ -238,14 +241,15 @@ if b BadLine := e { fmt.Println("fix line", b.Line) }
   context.
 - `e.context("start")` puts text in front, with a colon and a space, and changes
   nothing else. So do `context` on a `Result`, `errors.Wrap(e, "start")` and
-  `errorf("start: %w", e)`, which work on a copy of `e` where they only borrow it.
+  `errorf("start: %w", e)`; the last two copy `e`.
   `%w` must be the last thing in the format, after a colon and a space, and its
   argument an error. `errorf("start: %v", e)` makes a new error that is only a
   text.
 - `e.message()`, `%v` and `main` (§3) give the context followed by what `Error()`
   says, which is called each time somebody asks.
 - A type may have a field of type `error`, for what caused it. A pattern doesn't
-  look into it by itself.
+  look into it by itself. A struct that embeds one has its `Error`, so it can be
+  an error too and prints as that text.
 - `error` is not an interface: a function `func f(e error)` is compiled once. It
   can be cloned and can't be compared. It is one pointer, so that `Result[void]`
   is one too.

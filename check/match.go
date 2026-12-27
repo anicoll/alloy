@@ -357,7 +357,7 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 				return fail("%s has no variant %s", c.ts(en), b.Name)
 			}
 		} else if c.preludeVariant(b.Name) != nil {
-			return fail("pattern %s can't match a %s", b.Name, c.ts(f.noRef0(t)))
+			return fail("pattern %s can't match %s", b.Name, an(c.ts(f.noRef0(t))))
 		}
 		if o := f.lookupConst(b.Name); o != nil {
 			return f.pattern(&ast.LitPat{Pos: b.Pos, X: &ast.Ident{Pos: b.Pos, Name: b.Name}}, t, src)
@@ -411,7 +411,7 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 		if t.Kind == types.String {
 			want = c.U.Ref(t)
 		} else if !t.IsNumber() && t.Kind != types.Bool || o.t == nil && !f.representable(o, t) || o.t != nil && o.t != t {
-			return fail("mismatched types: pattern %s can't match a %s", exprString(p.X), c.ts(t))
+			return fail("mismatched types: pattern %s can't match %s", exprString(p.X), an(c.ts(t)))
 		}
 		k, ok := f.constExpr(o, want).(*hir.Const)
 		if !ok {
@@ -428,7 +428,7 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 		return h
 	case *ast.TuplePat:
 		if t.Kind != types.Tuple {
-			return fail("a tuple pattern can't match a %s", c.ts(t))
+			return fail("a tuple pattern can't match %s", an(c.ts(t)))
 		}
 		if len(p.Elems) != len(t.Elems) {
 			return fail("%s in the pattern, but the tuple has %d", plural(len(p.Elems), "part"), len(t.Elems))
@@ -467,7 +467,7 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 		return fail("%s", f.notIface(t))
 	case *ast.VariantPat:
 		if t.Kind != types.Enum {
-			r := fail("pattern %s can't match a %s", p.Name, c.ts(t))
+			r := fail("pattern %s can't match %s", p.Name, an(c.ts(t)))
 			if c.isPrelude(t, "Shared") {
 				f.c.d.Diags[len(f.c.d.Diags)-1].Help = "match on x.get() instead"
 			}
@@ -476,7 +476,7 @@ func (f *fn) pattern(p ast.Pattern, t *types.Type, src matchSrc) hir.Pat {
 		if nt, ok := p.Enum.(*ast.NamedType); ok {
 			to, _ := c.lookupType(&f.tscope, nt, true).(*typeObj)
 			if to == nil || origin(t) != to {
-				return fail("%s.%s can't match a %s", typeString(nt), p.Name, c.ts(t))
+				return fail("%s.%s can't match %s", typeString(nt), p.Name, an(c.ts(t)))
 			}
 		}
 		i := variantIndex(t, p.Name)
