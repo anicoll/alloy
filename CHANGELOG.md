@@ -52,7 +52,9 @@ promises.
   longer. Both were missed, so the program could read freed memory.
 - A closure that changes what it borrowed can be called by one place at a time
   also when it is reached through a tuple, as `h.1()` with `h := (1, &f)`. Two
-  copies of `h`, or two tasks, could change the same variable at once.
+  copies of `h`, or two tasks, could change the same variable at once. The same
+  holds for one that `append`, `replace` or a `mut` parameter put there, and for
+  one passed to a method of an interface value.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`

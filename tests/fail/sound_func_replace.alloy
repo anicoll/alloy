@@ -1,0 +1,22 @@
+// error: cannot use "h" while "a" has exclusive access to it
+// replace puts it into the Option.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	xs := []string{str()}
+	f := func(g bool) &string {
+		if g {
+			xs = []string{str()}
+		}
+		return xs[0]
+	}
+	var h Option[&func(bool) &string] = None
+	_ = replace(h, Some(f))
+	a := h.unwrap()(false)
+	b := h.unwrap()(true)
+	fmt.Println(a, b)
+}
