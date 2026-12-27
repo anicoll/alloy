@@ -98,6 +98,28 @@ Read gives up to len(buf) decompressed bytes; 0 at the end of the stream.
 After an Err every Read gives the same one. Nothing limits the total: count
 it, if the source isn't trusted.
 
+### TooLong
+
+```
+type TooLong struct {
+	Limit int
+}
+```
+
+TooLong is the error for output that passes the limit asked for.
+
+```
+func (t TooLong) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (t TooLong) Kind() errors.Kind
+```
+
+Kind says what sort of failure it is, for errors.Is.
+
 ### Writer
 
 ```

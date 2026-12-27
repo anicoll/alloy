@@ -1,0 +1,13 @@
+true
+"\"Green\"" false json: line 1, column 8: unknown variant Green of Color
+"{\"Mix\":[1]}" false json: line 1, column 10: expected another value for Color
+"{\"Mix\":1}" false json: line 1, column 8: cannot decode number into Color
+"\"Red" true json: line 1, column 5: unexpected end of input in a string
+"\"Red\" x" false json: line 1, column 7: unexpected data after the value
+"truex" false json: line 1, column 1: cannot decode bool into Color
+"\"\\q\"" false json: line 1, column 2: invalid escape in a string
+"\"\\u12g" false json: line 1, column 6: invalid \u escape in a string
+"[1}" false json: line 1, column 1: cannot decode array into Color
+"\x00" false json: line 1, column 1: invalid character
+false json: line 1, column 1: number is too large for int
+false json: line 1, column 1: cannot decode a number with a fraction or exponent into int

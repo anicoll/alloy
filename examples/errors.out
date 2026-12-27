@@ -1,0 +1,30 @@
+good.conf
+  text:   Ok(2)
+  match:  2 lines
+  if:     fine
+  switch: no error
+bad.conf
+  text:   Err(parse: bad.conf:2: not a setting)
+  match:  fix line 2
+  if:     bad line in bad.conf
+  switch: kind: other
+empty.conf
+  text:   Err(parse: the file is empty)
+  match:  skip it
+  if:     empty
+  switch: kind: other
+/no/such/file
+  text:   Err(read: open /no/such/file: No such file or directory)
+  match:  create /no/such/file
+  if:     a file error, but not about permission
+  switch: kind: not found
+plain text
+  text:   Err(no luck today)
+  match:  give up: no luck today
+  if:     something else
+  switch: kind: other
+a slow server
+  text:   Err(no answer)
+  match:  give up: no answer
+  if:     something else
+  switch: kind: worth another try

@@ -37,6 +37,8 @@ the commit it was built from.
 - Generated code, and the internal layout of any package.
 - Runtime internal functions: names starting with `rt_` are the C runtime's,
   and names starting with `__` are compiler or library internals.
+- The text of an error that std returns. Ask for its type or its kind
+  (SPEC §4.2 and §7).
 - The exact text of a diagnostic, the order warnings are printed in, and
   the format of `alloyc doc` beyond the names and signatures it lists.
 - Performance on a particular machine. `docs/PERFORMANCE.md` reports

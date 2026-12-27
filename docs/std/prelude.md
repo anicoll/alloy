@@ -573,18 +573,31 @@ panics.
 
 ```
 type error struct {
-	msg *string
+	body *__ErrorBody
 }
 ```
 
-An error is one pointer, so that a Result is as small as its value allows.
-error is a failure described by a message.
+error is a failure: a text, or a value of any type with a method
+Error() string, and the context added on the way. It is one pointer, so that
+a Result is as small as its value allows.
 
 ```
-func (e error) message() &string
+func (e error) Error() string
 ```
 
-message is the text of the error.
+Error is message.
+
+```
+func (e own error) context(msg string) error
+```
+
+context puts msg in front of the error's text. What it is stays the same.
+
+```
+func (e error) message() string
+```
+
+message is the text of the error, with its context in front.
 
 ## Methods on []Result
 

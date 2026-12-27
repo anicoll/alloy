@@ -153,6 +153,14 @@ func (c *checker) vtable(it, t *types.Type, pos ast.Pos) (int, string) {
 		if m.Name == "drop" {
 			return 0, "the interface is not valid"
 		}
+		if why, own := c.clones(t, it, m, b.scope); own {
+			if why != "" {
+				return 0, why
+			}
+			stub := c.ifaceMethod(it, m.Name)
+			es = append(es, entry{stub.obj.insts[""], nil, false})
+			continue
+		}
 		if why := c.hasMethod(t, m, b.scope); why != "" {
 			return 0, why
 		}
@@ -164,6 +172,9 @@ func (c *checker) vtable(it, t *types.Type, pos ast.Pos) (int, string) {
 				return 0, "its method " + m.Name + " takes ownership of the receiver (own), which can't be done through an interface"
 			}
 		case ast.ModeMut:
+			if !mut && c.isPrelude(it, "__Failure") {
+				return 0, fmt.Sprintf("its method Error changes the receiver; declare it as func (x %s) Error() string", c.ts(t))
+			}
 			if !mut {
 				return 0, fmt.Sprintf("its method %s changes the receiver; declare it in the interface as: mut %s(..)", m.Name, m.Name)
 			}
@@ -184,13 +195,36 @@ func (c *checker) vtable(it, t *types.Type, pos ast.Pos) (int, string) {
 	return i, ""
 }
 
+// clones handles an interface I that asks for clone() I: a type that can be
+// cloned has it, with the clone turned into an I.
+func (c *checker) clones(t, it *types.Type, m *ast.FuncDecl, s *tscope) (why string, ok bool) {
+	if m.Name != "clone" || len(m.Params) > 0 || c.resolve(s, m.Result) != it {
+		return "", false
+	}
+	if hit := c.method(t, "clone"); hit.obj != nil {
+		in := c.instantiate(hit.obj, hit.env, m.Pos)
+		if in.result == it {
+			return "", false
+		}
+		res := in.result
+		if len(in.params) > 1 || hit.obj.d.Recv.Mode != ast.ModeBorrow || res != t && !(c.isIface(res) && c.narrows(res, it) == "") {
+			return fmt.Sprintf("its method clone must be declared as func (x %s) clone() %s", c.ts(t), c.ts(t)), true
+		}
+	}
+	return c.whyNoClone(t, map[*types.Type]bool{}), true
+}
+
 // thunk is the vtable entry for one method: (args..., self).
 func (c *checker) thunk(it, t *types.Type, stub *inst, hit *methodHit, mut bool) *hir.Func {
-	pos := hit.obj.d.Pos
-	name := hit.obj.d.Name
+	pos, name := stub.hf.Pos, "clone"
+	if hit != nil {
+		pos, name = hit.obj.d.Pos, hit.obj.d.Name
+	}
 	hf := &hir.Func{Sym: "thunk$" + it.String() + "$" + t.String() + "." + name, Pos: pos, Result: stub.result}
 	f := c.synth(hf, pos)
-	f.pkg, f.file = hit.obj.pkg, hit.obj.file
+	if hit != nil {
+		f.pkg, f.file = hit.obj.pkg, hit.obj.file
+	}
 	param := func(n string, p *types.Type) *opd {
 		l := &hir.Local{Name: n, Type: p, Pos: pos}
 		hf.Params = append(hf.Params, l)
@@ -232,7 +266,11 @@ func (f *fn) implements(o *opd, t, want *types.Type) (int, bool) {
 	c := f.c
 	i, why := c.vtable(want, t, o.pos)
 	if why != "" {
-		f.errf(o.pos, "%s can't be used as %s: %s", c.ts(t), c.ts(want), why)
+		as := c.ts(want)
+		if c.isPrelude(want, "__Failure") {
+			as = "an error"
+		}
+		f.errf(o.pos, "%s can't be used as %s: %s", c.ts(t), as, why)
 		return 0, false
 	}
 	for _, m := range c.vtables[i].Methods {
@@ -258,7 +296,7 @@ func (f *fn) toIface(o *opd, want *types.Type, what string) hir.Expr {
 		return nil
 	}
 	if o.borrows {
-		f.errf(o.pos, "%s holds a borrow, so it can't become a %s", o.text(), c.ts(want))
+		f.errf(o.pos, "%s holds a borrow, so it can't become %s", o.text(), an(c.ts(want)))
 		return c.badOpd(o.pos).x
 	}
 	if c.isIface(t) {
@@ -312,7 +350,7 @@ func (f *fn) lendIface(o *opd, want *types.Type, what string) (x hir.Expr, ok bo
 		f.errf(o.pos, "%s may replace the value, so it needs a variable of type %s, not %s", what, c.ts(it), c.ts(o.t))
 		return bad, true
 	case f.noLend > 0:
-		f.errf(o.pos, "go and defer can't lend %s as a %s", o.text(), c.ts(it)).Help =
+		f.errf(o.pos, "go and defer can't lend %s as %s", o.text(), an(c.ts(it))).Help =
 			"store it in a variable first: var v " + c.ts(it) + " = " + o.text()
 		return bad, true
 	}
