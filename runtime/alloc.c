@@ -4,8 +4,9 @@
 // block freed by another thread just joins that thread's list; long lists hand a
 // batch back to the global pool. When the pools hold much and yet a new span is
 // needed, spans whose blocks are all in the pools are taken back and serve any
-// class (reclaim). Small memory is never returned to the OS. Large blocks go to
-// malloc, whose realloc uses mremap.
+// class (reclaim). Small memory is never returned to the OS. Large blocks have
+// size classes of their own, so freed ones are reused by size instead of being
+// left in the system malloc zone, where macOS keeps them resident.
 #include "rt_internal.h"
 #ifdef RT_ASAN
 #include "alloc_asan.h"
@@ -99,9 +100,39 @@ static RT_COLD void raise_limits(void) {
   free(p);
 }
 
-static void *large_alloc(int64_t size, bool zero) {
+// Large blocks have classes a quarter apart, starting just above
+// SMALL_MAX. A freed block is found again by the size it was taken with:
+// rt_free knows that size, so no header is needed. Freed blocks wait in
+// a locked pool per class; fresh ones are mmap'ed. Sizes past the last
+// class go to malloc as before.
+#define LARGE_MAX 96  // 41 KiB by 5/4, to about 60 TiB
+static uint64_t large_class_size(unsigned k) {
+  uint64_t s = SMALL_MAX;
+  for (unsigned i = 0; i <= k; i++) s = (s * 5 + 3) / 4;  // ceil(s * 5/4)
+  return (s + 15) & ~(uint64_t)15;
+}
+static bool large_class(uint64_t size, unsigned *k) {  // SMALL_MAX < size
+  for (unsigned i = 0; i < LARGE_MAX; i++)
+    if (large_class_size(i) >= size) {
+      *k = i;
+      return true;
+    }
+  return false;
+}
+
+// One locked pool per class, no per-thread lists: a large block is not
+// hot enough to justify one, and per-thread lists would keep a copy of
+// every class in every thread. The pool keeps only a few blocks, so a
+// class the program has finished with is unmapped rather than kept.
+static struct {
+  rt_spin lock;
+  block *head;
+  uint32_t count;
+} lpool[LARGE_MAX];
+
+// Only for sizes past the last class.
+static void *malloc_large(int64_t size, bool zero) {
   static _Atomic bool raised;
-  if (RT_UNLIKELY(size < 0)) oom();
   if (RT_UNLIKELY(!atomic_load_explicit(&raised, memory_order_relaxed))) {
     atomic_store_explicit(&raised, true, memory_order_relaxed);
     raise_limits();
@@ -109,6 +140,46 @@ static void *large_alloc(int64_t size, bool zero) {
   void *p = zero ? calloc(1, (size_t)size) : malloc((size_t)size);
   if (RT_UNLIKELY(!p)) oom();
   return p;
+}
+
+static void *large_alloc(int64_t size, bool zero) {
+  if (RT_UNLIKELY(size < 0)) oom();
+  unsigned k;
+  if (!large_class((uint64_t)size, &k)) return malloc_large(size, zero);
+  rt_spin_lock(&lpool[k].lock);
+  block *p = lpool[k].head;
+  if (p) {
+    lpool[k].head = p->next;
+    lpool[k].count--;
+  }
+  rt_spin_unlock(&lpool[k].lock);
+  if (!p) {
+    p = mmap(NULL, (size_t)large_class_size(k), PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (p == MAP_FAILED) oom();
+  }
+  if (zero) memset(p, 0, (size_t)size);
+  return p;
+}
+
+static void large_free(void *p, int64_t size) {
+  unsigned k;
+  if (!large_class((uint64_t)size, &k)) {
+    free(p);
+    return;
+  }
+  // As in small_free: keep every access to the old block before any to its successor.
+  __asm__ volatile("" : : : "memory");
+  rt_spin_lock(&lpool[k].lock);
+  block *x = p;
+  if (lpool[k].count < 2) {
+    x->next = lpool[k].head;
+    lpool[k].head = x;
+    lpool[k].count++;
+    rt_spin_unlock(&lpool[k].lock);
+  } else {
+    rt_spin_unlock(&lpool[k].lock);
+    munmap(p, (size_t)large_class_size(k));
+  }
 }
 
 static struct {
@@ -402,7 +473,7 @@ __attribute__((always_inline)) inline void rt_free(void *p, int64_t size) {
     small_free(p, size_class((uint64_t)size));
     return;
   }
-  if (size != 0) free(p);
+  if (size != 0) large_free(p, size);
 }
 
 void *rt_realloc(void *p, int64_t old_size, int64_t new_size) {
@@ -411,8 +482,13 @@ void *rt_realloc(void *p, int64_t old_size, int64_t new_size) {
   if (old_small && new_small && size_class((uint64_t)old_size) == size_class((uint64_t)new_size))
     return p;
   if (old_size > SMALL_MAX && new_size > SMALL_MAX) {
-    void *q = realloc(p, (size_t)new_size);
-    if (!q) oom();
+    unsigned ko, kn;
+    if (large_class((uint64_t)old_size, &ko) && large_class((uint64_t)new_size, &kn) && ko == kn)
+      return p;
+    void *q = large_alloc(new_size, false);
+    int64_t n = old_size < new_size ? old_size : new_size;
+    if (n > 0) memcpy(q, p, (size_t)n);
+    large_free(p, old_size);
     return q;
   }
   void *q = rt_alloc(new_size);
