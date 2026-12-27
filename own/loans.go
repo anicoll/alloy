@@ -43,16 +43,24 @@ type borrows struct {
 type lstate struct{ of, at []flow.Bits }
 
 func (s *lstate) clone() *lstate {
-	n := &lstate{make([]flow.Bits, len(s.of)), make([]flow.Bits, len(s.at))}
+	k, n := len(s.of), 0
 	for i, b := range s.of {
-		if b != nil {
-			n.of[i] = b.Clone()
-		}
-		if s.at[i] != nil {
-			n.at[i] = s.at[i].Clone()
-		}
+		n += len(b) + len(s.at[i])
 	}
-	return n
+	sets, words := make([]flow.Bits, 2*k), make(flow.Bits, 0, n) // one allocation for all
+	copied := func(b flow.Bits) flow.Bits {
+		if b == nil {
+			return nil
+		}
+		from := len(words)
+		words = append(words, b...)
+		return words[from:len(words):len(words)]
+	}
+	c := &lstate{of: sets[:k:k], at: sets[k:]}
+	for i := range s.of {
+		c.of[i], c.at[i] = copied(s.of[i]), copied(s.at[i])
+	}
+	return c
 }
 
 func (s *lstate) merge(o *lstate) bool {
@@ -654,11 +662,6 @@ func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.P
 			"store a copy instead, using .clone()")
 		return
 	}
-	in.Each(func(i int) {
-		if k := &b.loans[i]; k.param < 0 && k.view == nil && k.place.Local == r && b.throughRef(k.place, 0) && len(roots) > 0 && hasRef(b.f.Locals[r].Type) {
-			b.report(pos, "a value can't hold a borrow of itself", "store a copy made with .clone()")
-		}
-	})
 	for _, t := range roots {
 		if b.holds[t] {
 			b.selfBorrow(t, in, pos)
