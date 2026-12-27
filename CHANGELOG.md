@@ -50,6 +50,9 @@ promises.
   `w[0] = Some(s)`, counts as a borrow that the list holds, and a task that is
   given two func variables can no longer swap a closure into the one that lives
   longer. Both were missed, so the program could read freed memory.
+- A closure that changes what it borrowed can be called by one place at a time
+  also when it is reached through a tuple, as `h.1()` with `h := (1, &f)`. Two
+  copies of `h`, or two tasks, could change the same variable at once.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`

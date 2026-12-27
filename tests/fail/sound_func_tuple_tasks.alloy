@@ -1,0 +1,27 @@
+// error: cannot use "h" while a running task has exclusive access to it
+// Two tasks call the closure through a tuple.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func work(h (int, &func() int)) {
+	for range 20000 {
+		h.1()
+	}
+}
+
+func main() {
+	xs := []string{}
+	f := func() int {
+		xs.append(str())
+		return len(xs)
+	}
+	h := (1, &f)
+	scope {
+		go work(h)
+		go work(h)
+	}
+	fmt.Println(len(xs))
+}

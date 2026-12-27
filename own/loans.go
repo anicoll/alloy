@@ -17,6 +17,7 @@ import (
 type loan struct {
 	place mir.Place
 	mut   bool
+	past  bool // of what is behind the references in place
 	pos   ast.Pos
 	param int         // origin loan of this parameter, else -1
 	temp  mir.LocalID // two-phase: the temp that only feeds one call, else 0
@@ -102,7 +103,7 @@ func newBorrows(c *checker) *borrows {
 					continue
 				}
 				l.pos, l.param = s.Pos, -1
-				if t := f.PlaceType(l.place); t.Kind == types.Func && c.changer(l.place) {
+				if t := f.PlaceType(l.place); carriesFunc(t, nil) && c.changer(l.place) {
 					l.mut = true
 				}
 				d := s.Dst.Local
@@ -128,10 +129,9 @@ func (b *borrows) relend(s mir.Stmt) {
 		if a != flow.Read || o == nil || !b.changer(p) {
 			return
 		}
-		if t := b.f.PlaceType(p); t.Kind == types.Ref && !t.Mut && t.Elem.Kind == types.Func {
+		if t := b.f.PlaceType(p); carriesFunc(t, nil) && hasRef(t) {
 			b.relent[o] = len(b.loans)
-			b.loans = append(b.loans, loan{place: p.With(mir.Proj{Kind: mir.ProjDeref, Type: t.Elem}),
-				mut: true, pos: flow.Pos(s), param: -1})
+			b.loans = append(b.loans, loan{place: p, past: true, mut: true, pos: flow.Pos(s), param: -1})
 		}
 	})
 }
@@ -410,7 +410,7 @@ func (b *borrows) value(s *lstate, a *mir.Assign) flow.Bits {
 // is about to point somewhere else. The loans on what it pointed to stay.
 func (b *borrows) kill(s *lstate, l mir.LocalID, in flow.Bits) {
 	for i := range b.loans {
-		if b.loans[i].param < 0 && b.loans[i].place.Local == l && b.throughRef(b.loans[i].place, 0) {
+		if b.loans[i].param < 0 && b.loans[i].place.Local == l && b.far(&b.loans[i]) {
 			for _, set := range s.of {
 				if set != nil {
 					set.Clear(i)
@@ -435,6 +435,10 @@ func (b *borrows) throughRef(p mir.Place, n int) bool {
 	}
 	return false
 }
+
+// far reports a loan of something that isn't in the local that its place starts
+// at, but behind a reference there.
+func (b *borrows) far(l *loan) bool { return l.past || b.throughRef(l.place, 0) }
 
 // derefs counts the references that p goes through.
 func (b *borrows) derefs(p mir.Place) int {
@@ -485,7 +489,7 @@ func (b *borrows) selfBorrow(l mir.LocalID, in flow.Bits, pos ast.Pos) {
 		return
 	}
 	in.Each(func(i int) {
-		if k := &b.loans[i]; k.param < 0 && k.view == nil && k.place.Local == l && !b.throughRef(k.place, 0) {
+		if k := &b.loans[i]; k.param < 0 && k.view == nil && k.place.Local == l && !b.far(k) {
 			b.report(pos, fmt.Sprintf("%q can't hold a borrow of itself", placeName(b.f, mir.L(l))), "store a copy made with .clone(), or keep the two in separate variables")
 		}
 	})
@@ -703,7 +707,7 @@ func (b *borrows) carried(s *lstate, o *mir.Operand) flow.Bits {
 	if set := b.operand(s, o); set != nil {
 		set.Each(func(i int) {
 			l := &b.loans[i]
-			if l.param >= 0 || l.view != nil || b.throughRef(l.place, 0) {
+			if l.param >= 0 || l.view != nil || b.far(l) {
 				out.Set(i)
 			} else {
 				or(out, s.of[l.place.Local])

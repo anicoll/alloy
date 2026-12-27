@@ -1,0 +1,22 @@
+// error: cannot use "h" while "k" has exclusive access to it
+// A copy of the tuple borrows the closure exclusively too.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	xs := []string{str()}
+	f := func(g bool) &string {
+		if g {
+			xs = []string{str()}
+		}
+		return xs[0]
+	}
+	h := (1, &f)
+	k := h
+	a := h.1(false)
+	b := k.1(true)
+	fmt.Println(a, b)
+}
