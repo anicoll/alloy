@@ -576,7 +576,7 @@ func (w mut ResponseWriter) __finish() Result[void] {
 		// HEAD after a Flush, or of a compressed body: GET's length is unknown.
 		length = -2
 	} else if packed {
-		w.body = gzip.Compress(w.body, __compressLevel).unwrap()
+		w.body = gzip.__compress(w.body, __compressLevel)
 		length = len(w.body)
 	}
 	w.__start(length, vary, packed)
