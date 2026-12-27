@@ -78,7 +78,7 @@ func TestSQLiteDriver(t *testing.T) {
 	moduleCache(t)
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
-		"alloy.mod": "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/sqlite\n",
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/sqlite\n",
 		"main.alloy": sqliteApp,
 	})
 	if err := os.WriteFile(filepath.Join(app, "bad.db"), []byte("this is not a database at all, just text"), 0o644); err != nil {
@@ -112,7 +112,7 @@ func TestSQLiteDriverNeedsAllowC(t *testing.T) {
 	moduleCache(t)
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
-		"alloy.mod": "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\n",
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\n",
 		"main.alloy": "package main\n\nimport \"github.com/anicoll/sqlite\"\n\nfunc main() {\n\t_, _ = sqlite.Open(\":memory:\")\n}\n",
 	})
 	r.run(app, 1, args("check ."), "calls C", "add to alloy.mod:  allow-c github.com/anicoll/sqlite")
