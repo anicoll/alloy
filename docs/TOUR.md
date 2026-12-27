@@ -67,6 +67,8 @@ not in random order.
 | `v, ok := m[k]` | `if Some(v) := m[k] { }` or `m.get_or(k, d)` |
 | `*T` parameters | `x T` reads, `x mut T` changes, `x own T` takes |
 | `sync.WaitGroup` | `scope { }` |
+| `errors.Is(err, fs.ErrNotExist)` | `errors.Is(e, NotFound)` |
+| `errors.As(err, &x)` | `if x os.Error := e { }` |
 | `switch v := x.(type)` | `match x { v T => .. }`; closed sets: `enum` |
 | package variables | none; `const` only |
 
@@ -219,6 +221,84 @@ sum 3
 error: strconv.Atoi: parsing "x": invalid syntax
 0
 ```
+
+An error can also be a value of a type of yours: anything with a method
+`Error() string`. The caller asks which one it is with a type pattern, and gets
+its fields. `context` puts text in front on the way out and doesn't change what
+the error is.
+
+```go
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+)
+
+type BadLine struct {
+	File string
+	Line int
+}
+
+func (b BadLine) Error() string {
+	return fmt.Sprintf("%s:%d: not a setting", b.File, b.Line)
+}
+
+func parse(file string, text string) Result[int] {
+	n := 0
+	for _, line := range strings.Split(text, "\n") {
+		n++
+		if !strings.Contains(line, "=") {
+			return Err(BadLine{File: file.clone(), Line: n})
+		}
+	}
+	return Ok(n)
+}
+
+func load(file string) Result[int] {
+	text := os.ReadTextFile(file)?
+	return parse(file, text)
+}
+
+func report(r own Result[int]) {
+	match r.context("start") {
+		Ok(n)  => fmt.Println(n, "settings")
+		Err(e) => match e {
+			b BadLine                              => fmt.Println("fix line", b.Line, "of", b.File)
+			x os.Error if errors.Is(e, NotFound) => fmt.Println("create", x.Path)
+			_                                      => fmt.Println(e)
+		}
+	}
+}
+
+func main() {
+	report(parse("a.conf", "x=1\ny=2"))
+	report(parse("b.conf", "x=1\noops"))
+	report(load("/no/such.conf"))
+	report(Err(errorf("no luck")))
+}
+```
+
+```text
+2 settings
+fix line 2 of b.conf
+create /no/such.conf
+start: no luck
+```
+
+- `errors.Is(e, NotFound)` asks what sort of failure it is, whichever package the
+  error came from. Others are `Denied`, `Exists`, `Timeout`, `Cancelled`, `Closed`,
+  `EOF` and `TooLarge`.
+- For one type, `if b BadLine := e { .. }` is shorter than a `match`. Inside a
+  longer condition, `errors.Has[BadLine](e)` tests the type.
+- `errorf("reading %s: %w", file, e)` keeps what `e` is, as `context` does. `%v`
+  puts in only its text.
+- Pass the value itself, not `&BadLine{..}`: an error has a box of its own. Its
+  type must be one that can be cloned, so it can't hold an open file.
+
+[`examples/errors.alloy`](../examples/errors.alloy) shows every way to ask.
 
 `func main() Result[void]` is allowed: an `Err` prints the error and exits with
 status 1. A `Result` that nothing looks at is a compile error; write `_ = f()`
