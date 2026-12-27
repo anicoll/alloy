@@ -95,7 +95,7 @@ func (im *improver) try(edits []edit, changes []bool) bool {
 			changes = append(changes[:len(changes):len(changes)], make([]bool, len(f.Locals)-len(changes))...)
 		}
 		g := flow.NewGraph(f)
-		c := &checker{f: f, g: g, d: discard(), seen: map[string]bool{}, changes: changes}
+		c := &checker{p: im.p, f: f, g: g, d: discard(), seen: map[string]bool{}, changes: changes}
 		m := newMoves(f, g)
 		m.solve()
 		c.checkMoves(m)

@@ -465,6 +465,9 @@ func (f *fn) clone(o *opd, pos ast.Pos) *opd {
 		})
 		return g.take(out, "")
 	})
+	// The copies go through raw storage, unseen by the borrow checker.
+	h.Lends = hir.NewLends(1)
+	h.Lends.Written, h.Lends.Result[0] = true, hir.Inside
 	return f.callGen(h, pos, o)
 }
 

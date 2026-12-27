@@ -13,15 +13,17 @@ import (
 )
 
 // Check reports uses of moved or unset values and conflicts between borrows.
-// It changes nothing.
+// It only notes in Lends what each function hands on.
 func Check(p *mir.Program, d *diag.List) {
 	ch := findChangers(p)
+	findLends(p, ch)
+	checkClones(p, d)
 	for _, f := range p.Funcs {
 		if f.Extern || len(f.Blocks) == 0 {
 			continue
 		}
 		g := flow.NewGraph(f)
-		c := &checker{f: f, g: g, d: d, seen: map[string]bool{}, changes: ch.of[f]}
+		c := &checker{p: p, f: f, g: g, d: d, seen: map[string]bool{}, changes: ch.of[f]}
 		m := newMoves(f, g)
 		m.solve()
 		c.checkMoves(m)
@@ -30,6 +32,7 @@ func Check(p *mir.Program, d *diag.List) {
 }
 
 type checker struct {
+	p    *mir.Program
 	f    *mir.Func
 	g    *flow.Graph
 	d    *diag.List

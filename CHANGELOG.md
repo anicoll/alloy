@@ -9,6 +9,12 @@ promises.
 
 ### Added
 
+- The borrow checker works out from a function's body what its result borrows, and
+  accepts more programs. `func cut(s string, prefix string) &string` borrows only
+  `s` if that is all it returns a piece of. A function may also store a borrow in
+  a `mut` parameter that can hold one, such as `ts mut []Option[&string]`.
+  Changing what the body of an exported function returns can now make its callers
+  fail to compile, and the error says where the borrow comes from.
 - Errors that code can tell apart: a value of any type with a method
   `Error() string` becomes an `error`, and a type pattern reads it back, as in
   `if b BadLine := e`. `context`, `errors.Wrap` and `errorf("..: %w", e)` add text

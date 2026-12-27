@@ -109,6 +109,7 @@ func (l *lowerer) declare(hf *hir.Func) *mir.Func {
 		f.Locals[i+1].Name, f.Locals[i+1].Pos = p.Name, p.Pos
 	}
 	f.Extern, f.Inline, f.Cold, f.IsClosure = hf.Extern, hf.Inline, hf.Cold, l.closures[hf]
+	f.Lends, f.Clones = hf.Lends, hf.Clones
 	if f.IsClosure {
 		f.Locals[f.NParams].Name = "env"
 	}

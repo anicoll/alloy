@@ -1130,6 +1130,10 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 		}
 	}
 	in.hf.Sym, in.hf.Result = name, in.result
+	if fo.pkg.std() && !d.Extern {
+		in.hf.Lends = c.writtenLends(fo, in)
+	}
+	in.hf.Clones = d.Recv != nil && d.Name == "clone" && !fo.pkg.std()
 	c.insts++
 	switch {
 	case d.Extern:
@@ -1149,6 +1153,108 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 		c.work = append(c.work, in)
 	}
 	return in
+}
+
+// writtenLends works out from the signature of a library function what a call
+// hands on. The types as written decide, not those they stand for:
+//
+//   - The result borrows what the arguments borrow, and the arguments themselves
+//     only if its type has a borrow of its own.
+//   - What one argument borrows may be stored in another, never the argument
+//     itself.
+//   - A func that is lent values of a type parameter, as that of fold is, may
+//     hand back a borrow of them. Then the arguments with that type parameter
+//     count themselves.
+func (c *checker) writtenLends(fo *funcObj, in *inst) *hir.Lends {
+	var tes []ast.TypeExpr
+	if fo.d.Recv != nil {
+		tes = append(tes, fo.recv)
+	}
+	for _, p := range fo.params {
+		tes = append(tes, p.Type)
+	}
+	l := hir.NewLends(len(in.params))
+	l.Written = true
+	makes, lent := fo.writesBorrow(c, fo.d.Result), c.lentToFuncs(fo)
+	s := &tscope{pkg: fo.pkg, file: fo.file, env: in.env}
+	for i, t := range in.params {
+		part := hir.Inside
+		if t.Kind == types.Ref && c.resolve(s, tes[i]) == t {
+			part |= hir.Itself // passed as it is: a T that is a borrow
+		}
+		if c.mute(fo, tes[i]) {
+			continue
+		}
+		walkType(tes[i], func(nt *ast.NamedType) {
+			if lent[nt.Name] {
+				part |= hir.Itself
+			}
+		})
+		l.Result[i] = part
+		if makes {
+			l.Result[i] |= hir.Itself
+		}
+		for j := range l.Store {
+			if j != i {
+				l.Store[j][i] = part
+			}
+		}
+	}
+	return l
+}
+
+// lentToFuncs returns the type parameters of which a func parameter that gives
+// something back is lent values.
+func (c *checker) lentToFuncs(fo *funcObj) map[string]bool {
+	lent, tps := map[string]bool{}, fo.tpset()
+	for _, p := range fo.params {
+		ft, ok := p.Type.(*ast.FuncType)
+		if !ok || c.mute(fo, ft) {
+			continue
+		}
+		for _, q := range ft.Params {
+			if q.Mode == ast.ModeOwn {
+				continue
+			}
+			walkType(q.Type, func(nt *ast.NamedType) { lent[nt.Name] = lent[nt.Name] || tps[nt.Name] })
+		}
+	}
+	return lent
+}
+
+// writesBorrow reports whether a type as written can hold a borrow whatever its
+// type parameters are.
+func (fo *funcObj) writesBorrow(c *checker, te ast.TypeExpr) bool {
+	any := func(tes []ast.TypeExpr) bool {
+		return slices.ContainsFunc(tes, func(te ast.TypeExpr) bool { return fo.writesBorrow(c, te) })
+	}
+	switch te := te.(type) {
+	case nil:
+		return false
+	case *ast.NamedType:
+		o, ok := c.lookupType(&tscope{pkg: fo.pkg, file: fo.file}, te, true).(*typeObj)
+		return ok && o.pkg.std() && o.pkg.kind != pkgPrelude || any(te.Args)
+	case *ast.TupleType:
+		return any(te.Elems)
+	case *ast.ListType:
+		return fo.writesBorrow(c, te.Elem)
+	}
+	return true
+}
+
+// mute reports a parameter that is a func which gives nothing back that could
+// borrow: what it captured can't get out through the call.
+func (c *checker) mute(fo *funcObj, te ast.TypeExpr) bool {
+	ft, ok := te.(*ast.FuncType)
+	if !ok || slices.ContainsFunc(ft.Params, func(p ast.Param) bool { return p.Mode == ast.ModeMut }) {
+		return false
+	}
+	if ft.Result == nil {
+		return true
+	}
+	tps, free := fo.tpset(), true
+	walkType(ft.Result, func(nt *ast.NamedType) { free = free && !tps[nt.Name] })
+	return free && !fo.writesBorrow(c, ft.Result)
 }
 
 func paramName(fo *funcObj, i int) string {

@@ -44,6 +44,10 @@ type Func struct {
 	IsClosure bool
 	Blocks    []*Block // Blocks[0] is the entry
 	Facts     Facts
+	// Lends is what a call hands on: from hir for the library, found by own for
+	// the rest. nil: anything may happen.
+	Lends  *hir.Lends
+	Clones bool // as in hir
 }
 
 // Facts are what the passes proved, for codegen.
