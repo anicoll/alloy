@@ -47,25 +47,173 @@ func source(name string) bool {
 
 func testSource(name string) bool { return strings.HasSuffix(name, "_test.alloy") }
 
-// embedded parses every std package; the checker picks what is imported.
-func (l *loader) embedded() error {
+// embeddedPrelude parses the prelude, which is always needed. It runs
+// before the user's packages are loaded: loadModules counts prelude
+// type names when it gives packages prefixes.
+func (l *loader) embeddedPrelude() error {
 	return fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() || !source(p) {
+		if err != nil || e.IsDir() || !source(p) || path.Dir(p) != "prelude" {
 			return err
 		}
 		src, err := fs.ReadFile(std.FS, p)
 		if err != nil {
 			return err
 		}
-		switch dir := path.Dir(p); dir {
-		case "prelude":
-			l.in.Prelude = append(l.in.Prelude, l.parse("std/"+p, src))
-		default:
-			l.in.Std[dir] = append(l.in.Std[dir], l.parse("std/"+p, src))
-		}
+		l.in.Prelude = append(l.in.Prelude, l.parse("std/"+p, src))
 		return nil
 	})
 }
+
+// embedded parses the non-prelude std packages in needed; a nil needed
+// parses every one of them. The checker picks what is imported, and
+// findPackage only looks up a package that is imported, so a package
+// that nothing imports need not be parsed at all: parsing all 85 files
+// cost a fixed ~22 ms on every build.
+func (l *loader) embedded(needed map[string]bool) error {
+	return fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !source(p) {
+			return err
+		}
+		dir := path.Dir(p)
+		if dir == "prelude" || (needed != nil && !needed[dir]) {
+			return nil
+		}
+		src, err := fs.ReadFile(std.FS, p)
+		if err != nil {
+			return err
+		}
+		l.in.Std[dir] = append(l.in.Std[dir], l.parse("std/"+p, src))
+		return nil
+	})
+}
+
+// stdImport reports whether an import path names a std package: a plain
+// path whose first part has no dot (module paths have one) and is not
+// relative. "fmt" is not in std, but the checker treats it as one, so it
+// is harmless to include it: no such directory is parsed.
+func stdImport(imp string) bool {
+	if strings.HasPrefix(imp, ".") {
+		return false
+	}
+	first, _, _ := strings.Cut(imp, "/")
+	return !strings.Contains(first, ".")
+}
+
+// scanImports lists the paths of a std file's import declarations without
+// parsing it: `import "x"` or a parenthesised block of them. Quoted
+// strings are the paths. ok is false for an unterminated block, where
+// guessing would be unsafe.
+func scanImports(src []byte) (paths []string, ok bool) {
+	inBlock := false
+	quoted := func(s string) {
+		for {
+			i := strings.IndexByte(s, '"')
+			if i < 0 {
+				return
+			}
+			j := strings.IndexByte(s[i+1:], '"')
+			if j < 0 {
+				return
+			}
+			paths = append(paths, s[i+1:i+1+j])
+			s = s[i+1+j+1:]
+		}
+	}
+	for _, line := range strings.Split(string(src), "\n") {
+		t := strings.TrimSpace(line)
+		if inBlock {
+			if i := strings.Index(t, "//"); i >= 0 {
+				t = strings.TrimSpace(t[:i])
+			}
+			if t == "" {
+				continue
+			}
+			if i := strings.IndexByte(t, ')'); i >= 0 {
+				quoted(t[:i])
+				inBlock = false
+				continue
+			}
+			quoted(t)
+			continue
+		}
+		if t == "import" || strings.HasPrefix(t, "import ") || strings.HasPrefix(t, "import\t") {
+			if i := strings.Index(t, "//"); i >= 0 {
+				t = strings.TrimSpace(t[:i])
+			}
+			rest := strings.TrimSpace(t[len("import"):])
+			if strings.HasPrefix(rest, "(") {
+				if i := strings.IndexByte(rest, ')'); i >= 0 {
+					quoted(rest[1:i])
+				} else {
+					inBlock = true
+					quoted(rest[1:])
+				}
+			} else {
+				quoted(rest)
+			}
+		}
+	}
+	return paths, !inBlock
+}
+
+// neededStd returns the std packages a program needs: the imports of
+// every parsed user file, plus what those packages import, in turn.
+// It scans std sources for imports instead of parsing them. Any file
+// whose imports cannot be scanned makes it return nil (parse all).
+func (l *loader) neededStd() map[string]bool {
+	imports := map[string][]string{}
+	err := fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !source(p) {
+			return err
+		}
+		if path.Dir(p) == "prelude" {
+			return nil
+		}
+		src, err := fs.ReadFile(std.FS, p)
+		if err != nil {
+			return err
+		}
+		paths, ok := scanImports(src)
+		if !ok {
+			return errScanImports
+		}
+		imports[path.Dir(p)] = append(imports[path.Dir(p)], paths...)
+		return nil
+	})
+	if err != nil {
+		return nil
+	}
+	needed := map[string]bool{}
+	queue := []string{}
+	for _, files := range l.in.User {
+		for _, f := range files {
+			if f == nil {
+				continue
+			}
+			for _, im := range f.Imports {
+				if stdImport(im.Path) {
+					queue = append(queue, im.Path)
+				}
+			}
+		}
+	}
+	for len(queue) > 0 {
+		imp := queue[0]
+		queue = queue[1:]
+		if needed[imp] {
+			continue
+		}
+		needed[imp] = true
+		for _, next := range imports[imp] {
+			if stdImport(next) {
+				queue = append(queue, next)
+			}
+		}
+	}
+	return needed
+}
+
+var errScanImports = errors.New("unterminated import block")
 
 // dirFiles parses the package in a directory.
 func (l *loader) dirFiles(dir string, withTests bool) ([]*ast.File, error) {
@@ -187,10 +335,11 @@ func (l *loader) failed(o *Options) bool {
 func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}}, tests: o.tests}
 	l.d.Source = stdSource
-	// Before the user's packages: their symbols must not clash with std's.
-	if err := l.embedded(); err != nil {
+	if err := l.embeddedPrelude(); err != nil {
 		return nil, err
 	}
+	// The user's packages next: their imports decide which std
+	// packages need parsing at all.
 	if err := l.user(o.Input); err != nil {
 		return nil, err
 	}
@@ -203,6 +352,10 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	} else if upTo == stageCheck {
 		l.libraryMain(o.Input)
 	}
+	if err := l.embedded(l.neededStd()); err != nil {
+		return nil, err
+	}
+
 	if o.Emit == "ast" {
 		var keys []string
 		for k := range l.in.User {
