@@ -830,9 +830,9 @@ func (b *borrows) drop(s *lstate, l mir.LocalID) {
 }
 
 // changesShared reports a type that can be given a new value through a shared
-// borrow: channels and the like. A map can't.
+// borrow: channels and the like. A view and a map can't.
 func changesShared(t *types.Type) bool {
-	return t.Kind == types.Struct && !strings.HasPrefix(t.Named.Name, "Map[")
+	return t.Kind == types.Struct && !t.Named.View && !strings.HasPrefix(t.Named.Name, "Map[")
 }
 
 // hasRef reports whether a value of t can contain a reference outside of a
@@ -850,6 +850,9 @@ func hasRef(t *types.Type) bool {
 			}
 		}
 	case types.Struct, types.Enum:
+		if t.Named.View {
+			return true
+		}
 		for _, a := range t.Named.Args {
 			if hasRef(a) {
 				return true

@@ -1,8 +1,8 @@
-// error: borrow
+// error: Holder can't contain a &mut borrow
 package main
 
 type Holder struct {
-	name &string
+	name &mut string
 }
 
 func main() {}

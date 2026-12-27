@@ -178,6 +178,7 @@ type checker struct {
 	incomplete map[*types.Type]bool
 	fresh      []*types.Type // instantiated since the outermost instantiation began
 	depth      int
+	settled    []func() // to do once the types being made are complete
 	copyMemo   map[*types.Type]bool
 	anon       map[*ast.StructType]string
 

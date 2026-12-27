@@ -461,7 +461,7 @@ func holdsRef(t *types.Type) bool {
 	case types.Tuple:
 		return slices.ContainsFunc(t.Elems, holdsRef)
 	case types.Struct, types.Enum:
-		return slices.ContainsFunc(t.Named.Args, holdsRef)
+		return t.Named.View || slices.ContainsFunc(t.Named.Args, holdsRef)
 	}
 	return false
 }

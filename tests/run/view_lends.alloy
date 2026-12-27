@@ -1,0 +1,110 @@
+package main
+
+// What a call borrows is worked out from the bodies: the text, the parser, both
+// or neither, also through recursion and generic types.
+
+import "fmt"
+
+type Tok struct {
+	text &string
+	n    int
+}
+
+type Parser struct {
+	src  &string
+	pos  int
+	buf  string
+	toks []Tok
+}
+
+type Pair[T any] struct{ a T; b T }
+
+type Stack[T any] struct{ items []T }
+
+func (s mut Stack[T]) push(v own T) { s.items.append(v) }
+
+func (s mut Stack[T]) pop() Option[T] { return s.items.pop() }
+
+func (s Stack[T]) top() &T { return s.items[len(s.items) - 1] }
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func parser(s string) Parser { return Parser{src: s, buf: "b" + fmt.Sprint(1)} }
+
+func (p mut Parser) next() Tok {
+	p.pos++
+	return Tok{text: p.src[p.pos - 1:p.pos], n: p.pos}
+}
+
+func (p mut Parser) skip(n int) &string {
+	if n == 0 { return p.src }
+	p.pos++
+	return p.skip(n - 1)
+}
+
+func (p mut Parser) reset(s string) {
+	p.src = s
+	p.pos = 0
+}
+
+// The result doesn't borrow what is wanted.
+func (p mut Parser) expect(want string) Tok {
+	if p.src == want { p.pos = 0 }
+	return p.next()
+}
+
+func (p Parser) key() &string { return p.buf }
+
+func (p Parser) head() &Tok { return p.toks[0] }
+
+func push(ts mut []Tok, s string) { ts.append(Tok{text: s}) }
+
+func cut(s string, prefix string) &string {
+	if len(prefix) < len(s) { return s[len(prefix):] }
+	return s
+}
+
+func words(s string) []Tok {
+	ts := []Tok{}
+	for i := range 3 { ts.append(Tok{text: s[i:], n: i}) }
+	return ts
+}
+
+func main() {
+	a, b := str(), "zz" + str()
+	p := parser(a)
+	t := p.next()
+	k := p.skip(5)
+	p.reset(b) // t and k borrow a, not p
+	u := p.next()
+	p.buf = str()
+	fmt.Println(t.text, k, u.text)
+
+	{
+		w := str() + "w"
+		t = p.expect(w)
+	}
+	rest := a[:]
+	{
+		prefix := "ab" + ""
+		rest = cut(a, prefix)
+	}
+	fmt.Println(t.text, rest)
+
+	p.toks.append(Tok{text: "q"})
+	fmt.Println(p.key(), p.head().text)
+	p.buf = "new"
+
+	ts := words(a)
+	push(ts, a[4:])
+	push(ts, b)
+	fmt.Println(ts)
+
+	pair := Pair{a: Tok{text: a}, b: Tok{text: a[1:]}}
+	s := Stack[Tok]{}
+	s.push(pair.a)
+	s.push(pair.b)
+	top := s.pop().unwrap()
+	s.push(top)
+	fmt.Println(top.text, s.top().text, pair)
+}

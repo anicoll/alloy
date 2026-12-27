@@ -1,4 +1,4 @@
-// error: can't hold a borrow
+// error: it holds a borrow, and an interface value can't
 package main
 
 import "fmt"

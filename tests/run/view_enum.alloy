@@ -1,0 +1,57 @@
+package main
+
+// Enums that borrow in some variants, and errors taken out of a Result whose
+// value borrows.
+
+import "fmt"
+
+type Kind enum{ Name(&string); Text(string); Num(int); End }
+type Tok struct{ kind Kind; line int }
+func (t Tok) show() string { return match t.kind { Name(s) => s.clone(), Text(s) => "'" + s + "'", Num(n) => fmt.Sprint(n), End => "end" } }
+func name(t Tok) Option[&string] { return match t.kind { Name(s) => Some(s), _ => None } }
+
+func enum_view() {
+	s := "abc" + fmt.Sprint(7)
+	ts := []Tok{Tok{kind: Name(s[1:3]), line: 1}, Tok{kind: Text("x" + s), line: 2}, Tok{kind: Num(4), line: 3}}
+	for _, t := range ts { fmt.Println(t.show(), t) }
+	n := name(ts[0])
+	fmt.Println(n)
+}
+
+type Token struct{ text &string }
+type Bad struct{ word string; at int }
+type Res[T any] enum{ Good(T); Fail(Bad) }
+func first(s string) Result[Token] {
+	if s[0] == '!' { return Err(errorf("line 1: unexpected %s", s[:3])) }
+	return Ok(Token{text: s[:2]})
+}
+func both(s string) Result[Token] { a := first(s)?; return Ok(a) }
+func keep() Result[int] {
+	s := "!oops" + fmt.Sprint(1)
+	t := both(s)?
+	return Ok(len(t.text))
+}
+func errOnly() error {
+	s := "!oops" + fmt.Sprint(1)
+	return match both(s) { Ok(_) => errorf("none"), Err(e) => e }
+}
+func mine(s string) Res[Token] { if len(s) > 3 { return Res.Good(Token{text: s}) }; return Res.Fail(Bad{word: s.clone(), at: 1}) }
+func bad() Bad {
+	s := "ab" + fmt.Sprint(1)
+	return match mine(s) { Good(_) => Bad{word: "", at: 0}, Fail(b) => b }
+}
+
+func err_side() {
+	match keep() { Ok(n) => fmt.Println(n), Err(e) => fmt.Println(e) }
+	fmt.Println(errOnly(), bad().word)
+	s := "!abc" + fmt.Sprint(2)
+	r := both(s)
+	e := match r { Ok(_) => errorf("none"), Err(e) => e.clone() }
+	s += "more"
+	fmt.Println(e, s)
+}
+
+func main() {
+	enum_view()
+	err_side()
+}

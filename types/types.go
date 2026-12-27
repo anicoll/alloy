@@ -72,6 +72,8 @@ type Named struct {
 	// Iface marks an interface value: a Struct of the two rawptr fields data
 	// and vtable. It owns what data points to (DropFn is "$iface").
 	Iface bool
+	// View: a field or payload can hold a borrow, so the value counts as one.
+	View bool
 }
 
 type Field struct {
@@ -251,7 +253,10 @@ func (t *Type) HoldsBorrow() bool {
 			}
 		}
 	case Struct, Enum:
-		// Fields can't hold borrows (SPEC 5.6). Generic arguments can: Option[&T], Task[&T].
+		if t.Named.View {
+			return true
+		}
+		// Generic arguments of library types: Option[&T], Task[&T].
 		for _, a := range t.Named.Args {
 			if a.HoldsBorrow() {
 				return true

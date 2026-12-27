@@ -1,0 +1,40 @@
+package main
+
+// A parser over a list of tokens. What it expects doesn't end up in its results.
+
+import "fmt"
+
+type Tok struct{ text &string }
+type P struct{ toks []Tok; at int }
+func lex(s string) []Tok {
+	out := []Tok{}
+	a := 0
+	for i := 0; i <= len(s); i++ { if i == len(s) || s[i] == ' ' { out.append(Tok{text: s[a:i]}); a = i + 1 } }
+	return out
+}
+func (p mut P) expect(want string) Result[void] {
+	if p.toks[p.at].text != want { return Err(errorf("want %s, found %s", want, p.toks[p.at].text)) }
+	p.at++
+	return Ok()
+}
+func (p mut P) ident() Result[Tok] {
+	t := p.toks[p.at]
+	if t.text == "" { return Err(errorf("no name")) }
+	p.at++
+	return Ok(t)
+}
+func (p P) peek() &Tok { return p.toks[p.at] }
+func parse(s string) Result[(Tok, Tok)] {
+	p := P{toks: lex(s)}
+	for i := 0; i < 2; i++ { w := "le" + "t"; p.expect(w)? }
+	a := p.ident()?
+	fmt.Println(p.peek().text)
+	p.expect("=" + "")?
+	return Ok((a, p.ident()?))
+}
+func main() {
+	s := "let let x = " + fmt.Sprint(42)
+	a, b := parse(s).unwrap()
+	fmt.Println(a.text, b.text)
+	match parse("let let x 5") { Ok(_) => {}, Err(e) => fmt.Println(e) }
+}

@@ -1,0 +1,7 @@
+bc {Name(bc) 1}
+'xabc7' {Text(xabc7) 2}
+4 {Num(4) 3}
+Some(bc)
+line 1: unexpected !oo
+line 1: unexpected !oo ab1
+line 1: unexpected !ab !abc2more

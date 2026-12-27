@@ -149,7 +149,12 @@ func (c *checker) resolve(s *tscope, te ast.TypeExpr) *types.Type {
 		}
 		return c.preludeType(te.Pos, "Map", k, v)
 	case *ast.ChanType:
-		return wrap(elem(te.Elem, "a channel"), func(t *types.Type) *types.Type { return c.preludeType(te.Pos, "Chan", t) })
+		return wrap(elem(te.Elem, "a channel"), func(t *types.Type) *types.Type {
+			if !s.pkg.std() && t.Kind != types.Func && !c.owned(te.Elem, t, "a channel") {
+				return c.bad
+			}
+			return c.preludeType(te.Pos, "Chan", t)
+		})
 	case *ast.BoxType:
 		return wrap(elem(te.Elem, "a box"), c.U.Box)
 	case *ast.RefType:
@@ -249,10 +254,11 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 		if !ok {
 			return c.bad
 		}
-		for i, a := range args {
-			if o.pkg.kind != pkgPrelude && !s.pkg.std() && a.HoldsBorrow() && a.Kind != types.Func {
-				c.errf(te.Args[i].Position(), "%s can't hold a borrow", name).Help = "hold the value itself and store a .clone()"
-				return c.bad
+		if o.pkg.std() && o.pkg.kind != pkgPrelude && !s.pkg.std() {
+			for i, a := range args {
+				if a.Kind != types.Func && !c.owned(te.Args[i], a, name) {
+					return c.bad
+				}
 			}
 		}
 		if o.d.Alias && o.busy {
@@ -410,11 +416,6 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 	default:
 		return c.otherType(o, s, name, args, pos)
 	}
-	// Written type arguments were looked at in resolve; these were inferred.
-	if o.pkg.kind == pkgUser && slices.ContainsFunc(args, holdsRef) {
-		c.errf(pos, "%s can't hold a borrow", o.d.Name).Help = "hold the value itself and store a .clone()"
-		return c.bad
-	}
 	t, fresh := c.U.NamedType(kind, name)
 	if !fresh {
 		return t
@@ -471,20 +472,62 @@ func (c *checker) typeInst(o *typeObj, args []*types.Type, pos ast.Pos) *types.T
 	return t
 }
 
-// borrowField refuses a field or variant payload of a user type that borrows,
-// also inside an Option, tuple, list or the like: the borrow checker doesn't
-// look into the fields of a struct or enum (SPEC 5.6). In a type declared inside
-// a generic function the borrow can come from the function's type argument.
+// borrowField refuses a field or variant payload with a &mut in it, also inside
+// an Option, tuple, list or the like (SPEC 5.6). In a generic type the borrow
+// can come from a type argument.
 func (c *checker) borrowField(p *pkg, what string, te ast.TypeExpr, t *types.Type) bool {
-	if p.kind != pkgUser || !holdsRef(t) {
+	if p.kind != pkgUser || !holdsMut(t) {
 		return false
 	}
-	help := "hold the value itself and store a .clone()"
-	if _, ok := te.(*ast.RefType); ok {
-		help = "make it " + c.ts(t.Elem) + " and store a .clone()"
-	}
-	c.errf(te.Position(), "%s can't contain a borrow", what).Help = help
+	c.errf(te.Position(), "%s can't contain a &mut borrow", what).Help = "hold the value itself, and take what is to be changed as a mut parameter"
 	return true
+}
+
+// owned reports whether a value of type t can be kept by what, which can't hold
+// a borrow. While types are being made it isn't known yet, and says yes: the
+// error then follows.
+func (c *checker) owned(te ast.TypeExpr, t *types.Type, what string) bool {
+	if c.depth > 0 {
+		c.settled = append(c.settled, func() { c.owned(te, t, what) })
+		return true
+	}
+	if t.HoldsBorrow() {
+		c.errf(te.Position(), "%s can't hold a borrow", what).Help = "hold the value itself and store a .clone()"
+		return false
+	}
+	return true
+}
+
+// findViews marks the types among ts that can hold a borrow, going round until
+// no more are found, as they can contain each other.
+func findViews(ts []*types.Type) {
+	for again := true; again; {
+		again = false
+		for _, t := range ts {
+			n := t.Named
+			if o := origin(t); n.View || n.Iface || o != nil && o.pkg.std() {
+				continue
+			}
+			n.View = slices.ContainsFunc(n.Fields, func(f types.Field) bool { return holdsRef(f.Type) }) ||
+				slices.ContainsFunc(n.Variants, func(v types.Variant) bool { return slices.ContainsFunc(v.Types, holdsRef) })
+			again = again || n.View
+		}
+	}
+}
+
+// holdsMut reports a &mut anywhere in t.
+func holdsMut(t *types.Type) bool {
+	switch t.Kind {
+	case types.Ref:
+		return t.Mut || holdsMut(t.Elem)
+	case types.Array, types.List, types.Box:
+		return holdsMut(t.Elem)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, holdsMut)
+	case types.Struct, types.Enum:
+		return slices.ContainsFunc(t.Named.Args, holdsMut)
+	}
+	return false
 }
 
 func (c *checker) begin(t *types.Type) {
@@ -501,6 +544,12 @@ func (c *checker) end(t *types.Type, pos ast.Pos) {
 	fresh := c.fresh
 	c.fresh = nil
 	clear(c.incomplete)
+	findViews(fresh)
+	settled := c.settled
+	c.settled = nil
+	for _, f := range settled {
+		f()
+	}
 	for _, t := range fresh {
 		c.breakCycle(t, fresh)
 	}
@@ -619,6 +668,11 @@ func (c *checker) anonStruct(s *tscope, te *ast.StructType) *types.Type {
 	t, fresh := c.U.NamedType(types.Struct, "struct{"+strings.Join(parts, "; ")+"}")
 	if fresh {
 		t.Named.Pkg, t.Named.Fields = s.pkg.prefix, fs
+		if c.depth > 0 {
+			c.fresh = append(c.fresh, t)
+		} else {
+			findViews([]*types.Type{t})
+		}
 	}
 	return t
 }
@@ -1215,6 +1269,29 @@ func (c *checker) mute(fo *funcObj, te ast.TypeExpr) bool {
 	tps, free := fo.tpset(), true
 	walkType(ft.Result, func(nt *ast.NamedType) { free = free && !tps[nt.Name] })
 	return free && !fo.writesBorrow(c, ft.Result)
+}
+
+// fills reports a library function that puts what a func gave it into a list, as
+// map does. It does so through raw pointers, unseen by the borrow checker, and
+// the func may since have changed what it gave a borrow of.
+func (c *checker) fills(fo *funcObj) bool {
+	list := false
+	var walk func(te ast.TypeExpr)
+	walk = func(te ast.TypeExpr) {
+		switch te := te.(type) {
+		case *ast.ListType:
+			list = true
+		case *ast.NamedType:
+			for _, a := range te.Args {
+				walk(a)
+			}
+		}
+	}
+	walk(fo.d.Result)
+	return fo.pkg.std() && list && slices.ContainsFunc(fo.params, func(p ast.Param) bool {
+		_, fn := p.Type.(*ast.FuncType)
+		return fn && !c.mute(fo, p.Type)
+	})
 }
 
 func paramName(fo *funcObj, i int) string {
