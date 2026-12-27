@@ -25,7 +25,31 @@ func str() string { return "abc" + fmt.Sprint(123456789) }
 
 `
 
+const shapes = `type Shape interface { Name() string }
+type A struct { t string }
+type B struct { n int }
+func (a A) Name() string { return a.t.clone() }
+func (b B) Name() string { return "b" }
+`
+
 var lendMistakes = []struct{ name, src, want string }{
+
+	// Out of an interface value, by a type pattern.
+	{"type_pattern", shapes + `func get(m Shape, d string) &string { if a A := m { return a.t }; return d }
+func main() { d := str(); var m Shape = A{str()}; k := get(m, d); m = B{1}; fmt.Println(k) }`,
+		`cannot change "m" while "k" still refers to it`},
+	{"type_pattern_in_place", shapes + `func main() { d := str(); var k &string = d; var m Shape = A{str()}; if a A := m { k = a.t }; m = B{1}; fmt.Println(k) }`,
+		`cannot change "m" while "k" still refers to it`},
+	{"type_pattern_whole", shapes + `func get(m Shape) Option[&A] { if a A := m { return Some(a) }; return None }
+func main() { var m Shape = A{str()}; k := get(m); m = B{1}; fmt.Println(k.unwrap().t) }`,
+		`cannot change "m" while "k" still refers to it`},
+	{"type_pattern_stored", shapes + `func get(out mut []Option[&string], m Shape) { if a A := m { out.append(Some(a.t)) } }
+func main() { out := []Option[&string]{}; var m Shape = A{str()}; get(out, m); m = B{1}; fmt.Println(out) }`,
+		`cannot change "m" while "out" still refers to it`},
+	{"type_pattern_error", shapes + `func (a A) Error() string { return a.t.clone() }
+func get(e error, d string) &string { return match e { a A => a.t, _ => d } }
+func main() { d := str(); var e error = A{str()}; k := get(e, d); e = errorf("x"); fmt.Println(k) }`,
+		`cannot change "e" while "k" still refers to it`},
 
 	// The result borrows from the argument itself.
 	{"own_buffer", `func key(p P) &string { return p.2 }
