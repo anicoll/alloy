@@ -2,6 +2,7 @@ package http
 
 import (
 	"compress/gzip"
+	"errors"
 	"net"
 	"time"
 )
@@ -27,7 +28,17 @@ func __framing(length int) __Framing {
 
 func (f mut __Framing) __fail(status int, message string) error {
 	f.status = status
-	return errorf("http: %s", message)
+	kind := match status {
+		413 => errors.Kind.TooLarge
+		_ => errors.Kind.Other
+	}
+	return errors.NewOf(kind, "http: " + message)
+}
+
+// __short is __fail for a body that ended too early.
+func (f mut __Framing) __short(message string) error {
+	f.status = 400
+	return errors.NewOf(EOF, "http: " + message)
 }
 
 func (f mut __Framing) __lost(e error) error {
@@ -35,7 +46,7 @@ func (f mut __Framing) __lost(e error) error {
 	if net.IsTimeout(e) {
 		f.status = 408
 	}
-	return errorf("%s", e.message())
+	return e.clone()
 }
 
 // __arm gives the next read its own time limit.
@@ -51,6 +62,9 @@ func (f mut __Framing) __line(in mut __Input, c mut __Stream, max int, per time.
 		Ok(l) => {
 			if Some(s) := l {
 				return Ok(s.clone())
+			}
+			if in.over {
+				return Err(f.__short("malformed or cut-off chunked body"))
 			}
 			return Err(f.__fail(400, "malformed or cut-off chunked body"))
 		}
@@ -142,7 +156,7 @@ func (f mut __Framing) __read(in mut __Input, c mut __Stream, buf mut []byte, li
 func (f mut __Framing) __count(k int, limit int) Result[int] {
 	if k == 0 {
 		if !f.to_close {
-			return Err(f.__fail(400, "the body was cut short"))
+			return Err(f.__short("the body was cut short"))
 		}
 		f.done = true
 		return Ok(0)
@@ -185,7 +199,7 @@ type __Body struct {
 	limit  int
 	per    time.Duration
 	write  time.Duration
-	failed string
+	failed Option[error]
 }
 
 // __Flags is what can be looked at while a Read holds the lock.
@@ -235,8 +249,8 @@ func (s mut __Body) __next(buf mut []byte) Result[int] {
 	if s.flags.stop.load() != 0 {
 		return Err(errorf("http: request body read after the handler returned"))
 	}
-	if len(s.failed) > 0 {
-		return Err(errorf("%s", s.failed))
+	if Some(e) := s.failed {
+		return Err(e.clone())
 	}
 	if s.frame.done || len(buf) == 0 {
 		return Ok(0)
@@ -248,7 +262,7 @@ func (s mut __Body) __next(buf mut []byte) Result[int] {
 	match s.frame.__read(ptr_mut(s.in), ptr_mut(s.conn), buf, s.limit, s.per) {
 		Ok(n) => return Ok(n)
 		Err(e) => {
-			s.failed = e.message().clone()
+			s.failed = Some(e.clone())
 			return Err(e)
 		}
 	}
@@ -261,8 +275,9 @@ func (s mut __Body) __ask() Result[void] {
 	if !s.flags.gate.cas(0, 1) {
 		if s.flags.gate.load() == 3 {
 			// It may send nothing: don't wait for it.
-			s.failed = "http: the response began before the client was asked for its body"
-			return Err(errorf("%s", s.failed))
+			e := errorf("http: the response began before the client was asked for its body")
+			s.failed = Some(e.clone())
+			return Err(e)
 		}
 		return Ok()
 	}
@@ -272,8 +287,8 @@ func (s mut __Body) __ask() Result[void] {
 	sent := ptr_mut(s.conn).Continue()
 	s.flags.gate.store(2)
 	if Err(e) := sent {
-		s.failed = e.message().clone()
-		return Err(errorf("%s", s.failed))
+		s.failed = Some(e.clone())
+		return Err(e.clone())
 	}
 	return Ok()
 }
@@ -289,7 +304,7 @@ func (s mut __Body) __skip() bool {
 		return true
 	}
 	// A client that wasn't asked for its body may send it or not.
-	if len(s.failed) > 0 || s.flags.gate.load() != 2 || (!s.frame.chunked && s.frame.left > __drainMax) {
+	if s.failed.is_some() || s.flags.gate.load() != 2 || (!s.frame.chunked && s.frame.left > __drainMax) {
 		return false
 	}
 	// Passed by the time there is nothing to take.
@@ -406,7 +421,7 @@ type StreamResponse struct {
 	wire   Option[__Wire]
 	unzip  Option[gzip.Reader]
 	packed bool // to be decompressed
-	failed string
+	failed Option[error]
 }
 
 // Header gives the first value of a header, "" if it isn't there.
@@ -420,8 +435,8 @@ func (r StreamResponse) Header(name string) &string {
 // for a gzipped body can be far larger than what was sent: count it, if the
 // server isn't trusted.
 func (r mut StreamResponse) Read(buf mut []byte) Result[int] {
-	if len(r.failed) > 0 {
-		return Err(errorf("%s", r.failed))
+	if Some(e) := r.failed {
+		return Err(e.clone())
 	}
 	if len(buf) == 0 {
 		return Ok(0)
@@ -429,7 +444,7 @@ func (r mut StreamResponse) Read(buf mut []byte) Result[int] {
 	match r.__read(buf) {
 		Ok(n) => return Ok(n)
 		Err(e) => {
-			r.failed = e.message().clone()
+			r.failed = Some(e.clone())
 			return Err(e)
 		}
 	}

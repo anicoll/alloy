@@ -1,0 +1,13 @@
+t busy 1 t busy 2 | t busy 3
+busy t 2
+x: c: t busy 1 x: c: t busy 2 | x: c: t busy 3
+inner busy t
+took c: t busy 3
+code 7 code 7 | code 7
+code 7
+a z a z | a z
+a z
+b b | b
+b
+t5 t5 | t5
+other t5

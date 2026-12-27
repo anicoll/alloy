@@ -502,6 +502,18 @@ RT_NOINLINE int64_t rt_net_lookup(const uint8_t *host, int64_t hn, uint8_t *out,
   return at;
 }
 
+// The number of an errors.Kind; error numbers differ between systems.
+RT_NOINLINE int32_t rt_error_kind(int32_t err) {
+  switch (-err) {
+  case ENOENT: return 1;
+  case EACCES: case EPERM: return 2;
+  case EEXIST: return 3;
+  case ETIMEDOUT: return 4;
+  case ECANCELED: return 5;
+  default: return 0;
+  }
+}
+
 RT_NOINLINE int64_t rt_net_strerror(int32_t err, uint8_t *buf, int64_t cap) {
   const char *s = NULL;
   if (err <= -DNS_BASE / 2) s = gai_strerror(err + DNS_BASE);

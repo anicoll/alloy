@@ -92,6 +92,46 @@ func (f *fn) fmtCall(name string, args []arg, pos ast.Pos) *opd {
 	return f.fmtInto(name, args, pos, nil)
 }
 
+// wrapError is errorf("context: %w", e): e with context in front. It still is
+// what e is, while %v only puts in the text.
+func (f *fn) wrapError(ps []piece, pos ast.Pos) *opd {
+	c := f.c
+	last := ps[len(ps)-1]
+	ps = ps[:len(ps)-1]
+	wrong := last.o == nil || last.sp.verb != 'w' || !last.sp.plain()
+	for _, p := range ps {
+		wrong = wrong || p.o != nil && p.sp.verb == 'w'
+	}
+	if n := len(ps) - 1; n >= 0 && !wrong {
+		text, colon := strings.CutSuffix(ps[n].text, ": ")
+		wrong = ps[n].o != nil || !colon
+		ps[n].text = text
+	}
+	if wrong {
+		return f.bad(pos, "errorf: %%w can only be the last thing in the format, after a colon and a space").
+			help(f, "errorf(\"context: %w\", e) keeps what e is; %v puts in only its text")
+	}
+	o := f.noRef(last.o)
+	if o.t == nil || !c.isPrelude(o.t, "error") && c.anyMethod(o.t, "Error").obj == nil {
+		return f.bad(o.pos, "errorf: %%w needs an error, not %s", f.describe(o))
+	}
+	return f.blockExpr(pos, func() *opd {
+		et := c.preludeType(pos, "error")
+		x := f.use(f.cloneOf(o, o.pos), et, "%w")
+		if x.Type() == c.bad {
+			return c.badOpd(pos)
+		}
+		e := val(x, et, pos)
+		if len(ps) == 0 {
+			return e
+		}
+		sink := f.fmtSink(pos)
+		f.fmtPieces(sink, ps, pos)
+		s := f.hidden("s", f.preludeCall(pos, "__fmt_string", f.moveOf(sink)))
+		return f.callMethod(e, "context", []arg{{o: s}}, nil, pos)
+	})
+}
+
 // appendedTo checks the list that fmt.Append takes over.
 func (f *fn) appendedTo(name string, a *arg, pos ast.Pos) *opd {
 	c := f.c
@@ -244,6 +284,11 @@ func (f *fn) fmtInto(name string, args []arg, pos ast.Pos, into *opd) *opd {
 	}
 	if !ok {
 		return c.badOpd(pos)
+	}
+	for _, p := range ps {
+		if name == "Errorf" && p.o != nil && p.sp.verb == 'w' {
+			return f.wrapError(ps, pos)
+		}
 	}
 	if ff.dest == "__fmt_stdout" {
 		if s, ok := f.allText(ps); ok {
@@ -429,7 +474,7 @@ func (f *fn) parseFormat(name, s string, args []arg, pos ast.Pos) ([]piece, bool
 		if o == nil {
 			continue
 		}
-		if sp.verb == 'w' {
+		if sp.verb == 'w' && name != "Errorf" {
 			sp.verb = 'v'
 		}
 		if sp.verb == 'T' {

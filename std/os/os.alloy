@@ -1,6 +1,8 @@
 // Package os: arguments, environment, files and directories.
 package os
 
+import "errors"
+
 // Args is the command line, the program's own name first.
 // Uses: process
 func Args() []string {
@@ -31,12 +33,40 @@ func Getenv(name string) Option[string] {
 	return Some(__str_copy(p, n))
 }
 
-func __os_error(op string, path string, code int) error {
+// Error is a failure the system reported: what was done, to which file, and the
+// system's error number.
+type Error struct {
+	Op   string
+	Path string // empty if it was about an open file
+	Code int
+	open bool // it was about an open file
+}
+
+// Error is the text of the error.
+func (e Error) Error() string {
 	var buf [32]uint64
 	p := ptr_cast[byte](ptr_of(buf))
-	n := rt_strerror(int32(-code), p, 256)
+	n := rt_strerror(int32(e.Code), p, 256)
 	msg := __str_copy(p, n)
-	return errorf("%s %s: %s", op, path, msg)
+	path := match e.open {
+		true => "file"
+		false => e.Path[:]
+	}
+	return e.Op + " " + path + ": " + msg
+}
+
+// Kind is NotFound, Denied, Exists, or Other.
+func (e Error) Kind() errors.Kind {
+	return errors.__of_code(-e.Code)
+}
+
+func __os_error(op string, path string, code int) error {
+	return Error{Op: op.clone(), Path: path.clone(), Code: -code, open: false}
+}
+
+// __file_error is the error of an operation on an open file.
+func __file_error(op string, code int) error {
+	return Error{Op: op.clone(), Path: "", Code: -code, open: true}
 }
 
 // ---- files ----
@@ -134,7 +164,7 @@ func (f File) ReadInto(p rawptr[byte], n int) int {
 func (f File) Read(buf mut []byte) Result[int] {
 	n := f.__read(list_ptr(buf), len(buf))
 	if n < 0 {
-		return Err(__os_error("read", "file", n))
+		return Err(__file_error("read", n))
 	}
 	return Ok(n)
 }
@@ -150,7 +180,7 @@ func (f File) __write(p rawptr[byte], n int) Result[int] {
 	}
 	w := rt_write(f.fd, p, n)
 	if w < 0 {
-		return Err(__os_error("write", "file", w))
+		return Err(__file_error("write", w))
 	}
 	return Ok(w)
 }
@@ -175,7 +205,7 @@ func (f mut File) Close() Result[void] {
 	r := rt_close(f.fd)
 	f.fd = -1
 	if r < 0 {
-		return Err(__os_error("close", "file", int(r)))
+		return Err(__file_error("close", int(r)))
 	}
 	return Ok()
 }
@@ -196,7 +226,7 @@ func (f File) ReadAll() Result[[]byte] {
 		p := list_ptr(out)
 		got := f.__read(ptr_add(p, n), list_cap(out) - n)
 		if got < 0 {
-			return Err(__os_error("read", "file", got))
+			return Err(__file_error("read", got))
 		}
 		if got == 0 {
 			return Ok(out)

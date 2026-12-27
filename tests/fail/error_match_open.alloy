@@ -1,0 +1,13 @@
+// error: match is not exhaustive: an error can hold a value of another type
+package main
+
+type Bad struct{ n int }
+
+func (b Bad) Error() string { return "x" }
+
+func main() {
+	e := errorf("a")
+	match e {
+		b Bad => { _ = b.n }
+	}
+}

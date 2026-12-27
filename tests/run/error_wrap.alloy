@@ -1,0 +1,19 @@
+// errorf("context: %w", e) keeps what e is.
+package main
+import "fmt"
+type N struct{ p int }
+func (n N) Error() string { return fmt.Sprint("n", n.p) }
+func f() Result[int] { return Err(N{1}) }
+func g(k int) Result[int] {
+	match f() { Ok(v) => return Ok(v)
+		Err(e) => {
+			if k == 0 { return Err(errorf("a %d: %w", k, e)) }
+			if k == 1 { return Err(errorf("%s: %w", "s", e)) }
+			if k == 2 { return Err(errorf("%w", e)) }
+			if k == 3 { return Err(errorf("lit: %w", N{9})) }
+			if k == 4 { n := N{8}; r := errorf("lit: %w", n); fmt.Println(n.p); return Err(r) }
+			if k == 5 { return Err(errorf("deep: %w", errorf("er: %w", e))) }
+			if k == 6 { return Err(errorf("text: %v", e)) }
+			return Err(e) } }
+}
+func main() { for k := 0; k < 8; k++ { if Err(e) := g(k) { fmt.Print(e, " | "); if n N := e { fmt.Println(n.p) } else { fmt.Println("text") } } } }

@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -38,4 +39,27 @@ func TestParse(t *testing.T) {
 			return nil
 		})
 	}
+}
+
+// std tells errors apart by type and kind, never by their text (SPEC 4.2): a
+// change of wording would break that without a word. So the text of an error is
+// only printed.
+func TestErrorTexts(t *testing.T) {
+	printed := regexp.MustCompile(`panic\(|Eprintf\(|WriteString\(|^\s*return e\.message\(\)$`)
+	filepath.WalkDir(".", func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !strings.HasSuffix(path, ".alloy") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Error(err)
+			return nil
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.Contains(line, ".message()") && !printed.MatchString(line) {
+				t.Errorf("%s:%d: looks at the text of an error; ask for its type or kind:\n%s", path, i+1, line)
+			}
+		}
+		return nil
+	})
 }
