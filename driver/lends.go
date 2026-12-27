@@ -14,8 +14,8 @@ import (
 
 // Lends says of the functions of the package in dir, by where they are
 // declared, what their results borrow and what they keep of their arguments:
-// "borrows src", "p keeps src". Functions of which there is nothing to say are
-// left out, and so are generic functions that the package doesn't use itself.
+// "borrows src", "p keeps src". A generic function that the package doesn't use
+// itself is left out, as nothing is worked out for it.
 func Lends(dir string) (map[ast.Pos][]string, error) {
 	p, err := frontend(&Options{Input: dir, all: true, Stdout: io.Discard, Stderr: io.Discard}, &timer{last: time.Now()}, stageCheck)
 	if err != nil {
@@ -26,11 +26,13 @@ func Lends(dir string) (map[ast.Pos][]string, error) {
 		if f.Lends == nil || f.Lends.Written || f.IsClosure || f.Extern {
 			continue
 		}
+		all := out[f.Pos]
 		for _, l := range lends(f) { // of any instance of a generic function
-			if !slices.Contains(out[f.Pos], l) {
-				out[f.Pos] = append(out[f.Pos], l)
+			if !slices.Contains(all, l) {
+				all = append(all, l)
 			}
 		}
+		out[f.Pos] = all
 	}
 	return out, nil
 }

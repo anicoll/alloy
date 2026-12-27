@@ -57,7 +57,7 @@ func docCommand(args []string) int {
 		return 1
 	}
 	if p.Dir != "" {
-		addLends(p) // left out when the package has errors
+		addLends(p) // nothing is said when the package has errors
 	}
 	var found []doc.Symbol
 	if symbol != "" {
@@ -101,20 +101,26 @@ func modulePackage(what, symbol string) (*doc.Package, string, error) {
 	return p, symbol, err
 }
 
-func addLends(p *doc.Package) error {
+// addLends fills in what the functions of p borrow and keep. It returns the
+// names of the generic functions that it can't tell of.
+func addLends(p *doc.Package) ([]string, error) {
 	lends, err := driver.Lends(p.Dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var unknown []string
 	at := map[string][]string{}
 	for pos, l := range lends {
 		at[fmt.Sprint(filepath.Clean(pos.File), ":", pos.Line)] = l
 	}
 	for i := range p.Symbols {
 		s := &p.Symbols[i]
-		s.Lends = at[fmt.Sprint(filepath.Clean(s.File), ":", s.Line)]
+		l, ok := at[fmt.Sprint(filepath.Clean(s.File), ":", s.Line)]
+		if s.Lends = l; !ok && (s.Kind == "func" || s.Kind == "method") {
+			unknown = append(unknown, s.Name)
+		}
 	}
-	return nil
+	return unknown, nil
 }
 
 // lendsCommand prints what the public functions of a package borrow and keep,
@@ -129,8 +135,9 @@ func lendsCommand(args []string) int {
 		dir = args[0]
 	}
 	p, err := doc.Dir(dir)
+	var unknown []string
 	if err == nil {
-		err = addLends(p)
+		unknown, err = addLends(p)
 	}
 	if errors.Is(err, driver.ErrDiagnostics) {
 		err = fmt.Errorf("the package has errors: see alloyc check %s", dir)
@@ -142,6 +149,9 @@ func lendsCommand(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "alloyc:", err)
 		return 1
+	}
+	if len(unknown) > 0 {
+		fmt.Fprintln(os.Stderr, "alloyc: not listed, as the package doesn't use them itself:", strings.Join(unknown, ", "))
 	}
 	now := p.Borrowing()
 	if against == "" {
