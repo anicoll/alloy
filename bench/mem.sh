@@ -37,7 +37,7 @@ peak() {
         else
             (cd "$out" && "$timecmd" -v "$bin" >"$file" 2>"$out/timing") \
                 || { echo fail; return; }
-            line=$(grep '^Maximum resident set size' "$out/timing")
+            line=$(grep 'Maximum resident set size' "$out/timing")
             bytes="${bytes} $(( ${line##* } * 1024 ))"
         fi
     done
