@@ -1,0 +1,23 @@
+// error: cannot use "h" while "a" has exclusive access to it
+// The tuple itself is lent.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func ap(h (string, &func(bool) &string), g bool) &string { return h.1(g) }
+
+func main() {
+	xs := []string{str()}
+	f := func(g bool) &string {
+		if g {
+			xs = []string{str()}
+		}
+		return xs[0]
+	}
+	h := (str(), &f)
+	a := ap(h, false)
+	b := ap(h, true)
+	fmt.Println(a, b)
+}
