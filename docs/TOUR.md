@@ -879,7 +879,8 @@ the network; and there is no `vendor` directory or workspace file.
 ## Tools
 
 `alloyc fmt -w` formats source, `alloyc check` only reports errors, `alloyc doc`
-prints the comments of a package (`alloyc doc container/heap`), and
+prints the comments of a package (`alloyc doc container/heap`) and, for one of
+your own, what each function's result borrows, and
 `alloyc lsp` serves editors. `alloyc build -g` keeps debug information for
 `gdb` and `lldb`. `alloyc help` lists everything.
 

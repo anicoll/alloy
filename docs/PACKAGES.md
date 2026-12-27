@@ -218,7 +218,9 @@ SHA-256 of the contents, two spaces and the name. Only names and contents count.
 | `alloyc mod verify` | check the downloaded modules against `alloy.sum` |
 
 `alloyc doc PATH` documents a package of the module or of one it requires, by its
-import path.
+import path. Before you release a library, `alloyc doc -lends -against FILE` shows
+whether its functions borrow something else than before
+([STABILITY.md](STABILITY.md#what-a-function-borrows)).
 
 ## The shared cache
 

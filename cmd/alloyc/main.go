@@ -23,6 +23,7 @@ usage:
   alloyc fmt   [-w] [-check] [paths...]           format source
   alloyc lsp                                      language server for editors
   alloyc doc [package[.symbol] | dir [symbol]]     documentation from comments
+  alloyc doc -lends [-against file] [dir]         what public functions borrow and keep
   alloyc vscode                                   install the VS Code extension
   alloyc version
   alloyc help
