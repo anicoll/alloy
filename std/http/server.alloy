@@ -1727,7 +1727,7 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 	scopes := make(chan rawptr[byte], 1)
 	slots := make(chan bool, max(s.MaxConns, 1))
 	peers := __Peers{count: mutex(make(map[string]int))}
-	failed := ""
+	var failed Option[error]
 	scope {
 		go __watch(s, l, idle, stop, finished, scopes)
 		scope {
@@ -1754,13 +1754,12 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 						if idle.stopping.load() != 0 || cancelled() {
 							break
 						}
-						m := e.message().clone()
 						if errors.Is(e, Closed) || net.IsTimeout(e) {
-							failed = m
+							failed = Some(e.clone())
 							break
 						}
 						// Out of descriptors, say: wait and go on.
-						fmt.Eprintf("http: %s\n", m)
+						fmt.Eprintf("http: %s\n", e)
 						delay = max(5, min(delay * 2, 1000))
 						time.Sleep(time.Duration(delay) * time.Millisecond)
 					}
@@ -1771,8 +1770,8 @@ func [T any, L __Door, C any] (s Server) __serve(l L, stop chan T, secure bool, 
 		}
 		finished <- true
 	}
-	if len(failed) > 0 {
-		return Err(errorf("%s", failed))
+	if Some(e) := failed {
+		return Err(e.clone())
 	}
 	return Ok()
 }

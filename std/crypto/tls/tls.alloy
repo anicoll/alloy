@@ -316,7 +316,7 @@ func (c Conn) __error(op string, code int) error {
 		return errorf("tls: %s: %s", op, c.__text(0))
 	}
 	if code == -200001 {
-		return errorf("tls: %s: the connection was cut off: data may be missing", op)
+		return errors.NewOf(EOF, "tls: " + op + ": the connection was cut off: data may be missing")
 	}
 	var buf [64]uint64
 	p := ptr_cast[byte](ptr_of(buf))

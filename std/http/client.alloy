@@ -293,7 +293,7 @@ func __read_response(conn __Stream, in mut __Input, got_any mut bool, stop_at_10
 				return Err(errorf("http: response header too large"))
 			}
 			if !in.fill(conn)? {
-				return Err(errorf("http: the server closed the connection before a full response"))
+				return Err(errors.NewOf(EOF, "http: the server closed the connection before a full response"))
 			}
 			got_any = true
 			n = in.head_end(seen)
@@ -384,7 +384,7 @@ func (c Client) __unpack(res mut Response) Result[void] {
 			if errors.Is(e, TooLarge) {
 				return Err(errorf("http: response body too large"))
 			}
-			return Err(errorf("http: gzip response body: %s", e.message()))
+			return Err(e.context("http: gzip response body"))
 		}
 	}
 	res.head.drop_field("Content-Encoding")
@@ -777,7 +777,7 @@ func [R io.Reader] __transfer(conn mut __Stream, head []byte, body []byte, sourc
 		match in.fill(conn) {
 			Ok(more) => {
 				if !more {
-					return Err(errorf("http: the server closed the connection before a full response"))
+					return Err(errors.NewOf(EOF, "http: the server closed the connection before a full response"))
 				}
 				got_any = true
 				conn.SetReadTimeout(per)

@@ -2,6 +2,32 @@
 // Parse borrow the text for the whole call.
 package json
 
+import (
+	"errors"
+	"strconv"
+)
+
+// Error is why a text couldn't be decoded, and where in it.
+type Error struct {
+	Line    int
+	Column  int
+	Problem string
+	ended   bool // the text ended too early
+}
+
+// Error is the text of the error.
+func (e Error) Error() string {
+	return "json: line " + strconv.Itoa(e.Line) + ", column " + strconv.Itoa(e.Column) + ": " + e.Problem
+}
+
+// Kind is EOF if the text ended too early, for errors.Is.
+func (e Error) Kind() errors.Kind {
+	return match e.ended {
+		true => EOF
+		false => Other
+	}
+}
+
 // Deeper input is refused: decoding recurses and a task's stack is small.
 const __max_depth = 256
 
@@ -33,7 +59,7 @@ func (d __Dec) __errorAt(at int, msg string) error {
 			col++
 		}
 	}
-	return errorf("json: line %d, column %d: %s", line, col, msg)
+	return Error{Line: line, Column: col, Problem: msg.clone(), ended: at >= d.n}
 }
 
 func (d __Dec) __error(msg string) error {

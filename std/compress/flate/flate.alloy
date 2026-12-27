@@ -8,7 +8,10 @@
 // Writer and Reader work in pieces over any io.Writer and io.Reader.
 package flate
 
-import "io"
+import (
+	"errors"
+	"io"
+)
 
 // Compression levels. Higher ones give smaller output and take longer.
 const (
@@ -55,25 +58,25 @@ func Decompress(data []byte, limit int) Result[[]byte] {
 // reads ahead, so bytes that follow the stream in its source are lost.
 type Reader struct {
 	d   __Decoder
-	err string // why it failed
+	err Option[error] // why it failed
 }
 
 // NewReader decompresses what comes from r, which it keeps.
 func NewReader(r own io.Reader) Reader {
-	return Reader{d: __newDecoder(r), err: ""}
+	return Reader{d: __newDecoder(r), err: None}
 }
 
 // Read gives up to len(buf) decompressed bytes; 0 at the end of the stream.
 // After an Err every Read gives the same one. Nothing limits the total: count
 // it, if the source isn't trusted.
 func (r mut Reader) Read(buf mut []byte) Result[int] {
-	if len(r.err) > 0 {
-		return Err(errorf("%s", r.err))
+	if Some(e) := r.err {
+		return Err(e.clone())
 	}
 	match r.d.__read(buf) {
 		Ok(n) => return Ok(n)
 		Err(e) => {
-			r.err = e.message().clone()
+			r.err = Some(e.clone())
 			return Err(e)
 		}
 	}
@@ -158,20 +161,20 @@ func (c mut __Chunker) __drain(out mut []byte) {
 type __Encoder struct {
 	w      io.Writer
 	c      __Chunker
-	err    string // why it can't be used any more
+	err    Option[error] // why it can't be used any more
 	closed bool
 }
 
 func __newEncoder(w own io.Writer, level int) Result[__Encoder] {
-	return Ok(__Encoder{w: w, c: __newChunker(level)?, err: "", closed: false})
+	return Ok(__Encoder{w: w, c: __newChunker(level)?, err: None, closed: false})
 }
 
 func (e __Encoder) __usable() Result[void] {
-	if len(e.err) > 0 {
-		return Err(errorf("%s", e.err))
+	if Some(x) := e.err {
+		return Err(x.clone())
 	}
 	if e.closed {
-		return Err(errorf("flate: the writer is closed"))
+		return Err(errors.NewOf(Closed, "flate: the writer is closed"))
 	}
 	return Ok()
 }
@@ -182,7 +185,7 @@ func (e mut __Encoder) __append(data []byte) {
 
 // __closed reports whether the stream has been ended without trouble.
 func (e __Encoder) __closed() bool {
-	return e.closed && len(e.err) == 0
+	return e.closed && e.err.is_none()
 }
 
 // __emit writes out what has been compressed.
@@ -191,7 +194,7 @@ func (e mut __Encoder) __emit() Result[void] {
 		return Ok()
 	}
 	if Err(x) := e.w.Write(e.c.z.out) {
-		e.err = x.message().clone()
+		e.err = Some(x.clone())
 		return Err(x)
 	}
 	e.c.z.out.clear()

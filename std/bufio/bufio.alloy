@@ -18,7 +18,7 @@ type Scanner struct {
 	n     int
 	eof   bool
 	words bool
-	msg   string
+	err   Option[error]
 }
 
 // NewScanner returns a Scanner that reads lines from f. The caller's f stays
@@ -29,7 +29,7 @@ func NewScanner(f os.File) Scanner {
 
 // NewScannerFrom scans any reader, which it keeps.
 func NewScannerFrom(f own io.Reader) Scanner {
-	return Scanner{f: f, buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, msg: ""}
+	return Scanner{f: f, buf: make([]byte, 65536), pos: 0, end: 0, at: 0, n: 0, eof: false, words: false, err: None}
 }
 
 // SplitWords makes Scan return words separated by white space instead of
@@ -57,18 +57,21 @@ func (s mut Scanner) __fill() {
 	}
 	got := match s.f.Read(s.buf[rest:size]) {
 		Ok(n) => n
-		Err(_) => -1
+		Err(e) => {
+			s.err = Some(e.context("bufio.Scanner: read failed"))
+			0
+		}
 	}
 	if got <= 0 {
 		s.eof = true
 		if got < 0 {
-			s.msg = "bufio.Scanner: read failed"
+			s.err = Some(errorf("bufio.Scanner: read failed"))
 		}
 		return
 	}
 	if got > size - rest {
 		s.eof = true
-		s.msg = "bufio.Scanner: Read returned impossible count"
+		s.err = Some(errorf("bufio.Scanner: Read returned impossible count"))
 		return
 	}
 	s.end = rest + got
@@ -157,10 +160,7 @@ func (s Scanner) Bytes() &[]byte {
 
 // Err is the read error that stopped Scan, or None at a normal end of input.
 func (s Scanner) Err() Option[error] {
-	if len(s.msg) == 0 {
-		return None
-	}
-	return Some(errorf("%s", s.msg))
+	return s.err.clone()
 }
 
 // Reader reads lines as owned strings and reports errors.
@@ -184,8 +184,8 @@ func (r mut Reader) ReadLine() Result[Option[string]] {
 	if r.sc.Scan() {
 		return Ok(Some(r.sc.Text().clone()))
 	}
-	if len(r.sc.msg) > 0 {
-		return Err(errorf("%s", r.sc.msg))
+	if Some(e) := r.sc.err {
+		return Err(e.clone())
 	}
 	return Ok(None)
 }

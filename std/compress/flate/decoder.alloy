@@ -116,7 +116,7 @@ func (d mut __Decoder) __read(buf mut []byte) Result[int] {
 			return Ok(0)
 		}
 		if status == __needInput && !d.__more()? {
-			return Err(errorf("flate: unexpected end of input"))
+			return Err(errors.NewOf(EOF, "flate: unexpected end of input"))
 		}
 	}
 }
@@ -142,7 +142,7 @@ func (d mut __Decoder) __all(out mut []byte, limit int) Result[void] {
 		}
 		if status == __needInput {
 			if !d.__more()? {
-				return Err(errorf("flate: unexpected end of input"))
+				return Err(errors.NewOf(EOF, "flate: unexpected end of input"))
 			}
 		} else if d.z.op >= list_cap(out) - __room {
 			out.__grow(list_cap(out) + 4096)

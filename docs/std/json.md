@@ -55,6 +55,31 @@ Valid reports whether text is one JSON value.
 
 ## Types
 
+### Error
+
+```
+type Error struct {
+	Line int
+	Column int
+	Problem string
+	// unexported fields
+}
+```
+
+Error is why a text couldn't be decoded, and where in it.
+
+```
+func (e Error) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (e Error) Kind() errors.Kind
+```
+
+Kind is EOF if the text ended too early, for errors.Is.
+
 ### Value
 
 ```

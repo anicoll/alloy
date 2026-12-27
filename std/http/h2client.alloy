@@ -2,6 +2,7 @@ package http
 
 import (
 	"errors"
+	"fmt"
 	"crypto/tls"
 	"io"
 	"net"
@@ -86,7 +87,7 @@ type __Host struct {
 // yet whether they will share it.
 type __Dial struct {
 	over chan bool // closed at its end
-	why  shared[Mutex[string]]
+	why  shared[Mutex[Option[error]]]
 }
 
 // __H2Request is one request's stream. Dropping it resets the stream, if it
@@ -272,7 +273,7 @@ func (h shared[__H2Conn]) __read(at int) int {
 				if net.IsTimeout(e) || net.IsCancelled(e) {
 					quiet = true
 				} else {
-					why = "http: " + e.message()
+					why = fmt.Sprintf("http: %v", e)
 				}
 			}
 		}
@@ -392,7 +393,7 @@ func (s mut __H2State) __reset(id int, data []byte) int {
 	}
 	code := __get32(data, 0)
 	s.mux.streams[i].refused = code == __eRefused && s.mux.streams[i].status == 0
-	s.mux.streams[i].why = errorf("http: the server reset the stream (error %d)", code).message().clone()
+	s.mux.streams[i].why = fmt.Sprintf("http: the server reset the stream (error %d)", code)
 	s.mux.__kill(i)
 	return __eNone
 }
@@ -412,7 +413,7 @@ func (s mut __H2State) __goaway(id int, data []byte) int {
 	for i := 0; i < len(s.mux.streams); i++ {
 		if s.mux.streams[i].id > last && !s.mux.streams[i].reset && !s.mux.streams[i].ended {
 			s.mux.streams[i].refused = s.mux.streams[i].status == 0
-			s.mux.streams[i].why = errorf("http: the server closed the connection before the request (GOAWAY %d)", __get32(data, 4)).message().clone()
+			s.mux.streams[i].why = fmt.Sprintf("http: the server closed the connection before the request (GOAWAY %d)", __get32(data, 4))
 			s.mux.__kill(i)
 		}
 	}
@@ -976,7 +977,7 @@ func __pick(pool mut __Pool, key string, spare mut []shared[__H2Conn]) __Pick {
 		} else if Some(d) := host.dial {
 			out.wait = Some(__Dial{over: d.over.clone(), why: d.why.clone()})
 		} else {
-			d := __Dial{over: make(chan bool), why: shared(mutex(""))}
+			d := __Dial{over: make(chan bool), why: shared(mutex(None))}
 			host.dial = Some(__Dial{over: d.over.clone(), why: d.why.clone()})
 			out.dial = Some(d)
 		}
@@ -985,7 +986,7 @@ func __pick(pool mut __Pool, key string, spare mut []shared[__H2Conn]) __Pick {
 }
 
 // __dialed ends a dial: the others may go on.
-func (c Client) __dialed(key string, gen int, d __Dial, why string) {
+func (c Client) __dialed(key string, gen int, d __Dial, why Option[error]) {
 	d.why.get().set(why.clone())
 	c.pool.get().with(func(p mut __Pool) {
 		if p.gen == gen {
@@ -1035,9 +1036,8 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 		}
 		if Some(d) := pick.wait {
 			_ = __await(d.over, at)
-			why := d.why.get().get()
-			if len(why) > 0 {
-				return Err(errorf("%s", why))
+			if Some(e) := d.why.get().get() {
+				return Err(e)
 			}
 			continue
 		}
@@ -1052,9 +1052,9 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 				if Some(d) := pick.dial {
 					// A failure that isn't about this request's limits is the
 					// others' too.
-					why := ""
+					var why Option[error]
 					if !net.IsTimeout(e) && !net.IsCancelled(e) {
-						why = e.message().clone()
+						why = Some(e.clone())
 					}
 					c.__dialed(key, pick.gen, d, why)
 				}
@@ -1064,7 +1064,7 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 				if conn.ConnectionState().NegotiatedProtocol != "h2" {
 					c.__chose(key, pick.gen, true, None)
 					if Some(d) := pick.dial {
-						c.__dialed(key, pick.gen, d, "")
+						c.__dialed(key, pick.gen, d, None)
 					}
 					return Ok(__H2Got{request: None, plain: Some(__Secure{conn}), gen: pick.gen, reused: false})
 				}
@@ -1077,10 +1077,10 @@ func (c Client) __h2_get(u __URL, key string, block []byte, method string, end b
 					c.__chose(key, pick.gen, false, Some(h.clone()))
 				}
 				if Some(d) := pick.dial {
-					why := ""
+					var why Option[error]
 					if Err(e) := greeted {
 						if !net.IsTimeout(e) && !net.IsCancelled(e) {
-							why = e.message().clone()
+							why = Some(e.clone())
 						}
 					}
 					c.__dialed(key, pick.gen, d, why)
