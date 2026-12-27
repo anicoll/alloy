@@ -95,7 +95,7 @@ func TestDocLends(t *testing.T) {
 	if list != want || status != 0 {
 		t.Errorf("status %d, got\n%swant\n%s", status, list, want)
 	}
-	if !strings.Contains(note, "not listed, as the package doesn't use them itself: Longer\n") {
+	if !strings.Contains(note, "as the package doesn't use them itself: Longer\n") {
 		t.Errorf("no word of Longer: %q", note)
 	}
 
@@ -113,7 +113,42 @@ func TestDocLends(t *testing.T) {
 	if text, _, status := output(t, lib); status != 0 || !strings.Contains(text, "func New(src string) Lexer") {
 		t.Errorf("status %d for a package with errors:\n%s", status, text)
 	}
-	if _, note, status := output(t, "-lends", lib); status != 1 || !strings.Contains(note, "the package has errors") {
+	if _, note, status := output(t, "-lends", lib); status != 1 || !strings.Contains(note, "lex.alloy:16:10: error:") {
 		t.Errorf("status %d, %q for a package with errors", status, note)
+	}
+
+	// What another package can reach though its name is private, several
+	// functions on a line, and one name for what all types of a generic lend.
+	write("lex/lex.alloy", `package lex
+
+type base struct { src &string }
+type Outer struct { base }
+func (b mut base) Set(s string) { b.src = s }
+func (b base) reset() {}
+
+func F(a string) &string { return a }; func G(b string) int { return len(b) }; func H(c string) &string { return c[1:] }
+func Pick[T any](a T, b T, n int) &T { if n > 0 { return a }; return b }
+func use(s string) int { return len(Pick([]int{1}, []int{2}, 3)) + len(Pick([]Option[&string]{Some(s[:])}, []Option[&string]{}, 1)) }
+`)
+	list, note, status = output(t, lib, "-lends")
+	if status == 0 {
+		t.Errorf("-lends taken as a symbol:\n%s", list)
+	}
+	for range 5 {
+		list, note, status = output(t, "-lends", lib)
+		if want := "F: borrows a\nH: borrows c\nPick: borrows a and what it borrows, b and what it borrows\nbase.Set: b keeps s\n"; list != want || status != 0 {
+			t.Fatalf("status %d, got\n%swant\n%s%s", status, list, want, note)
+		}
+	}
+	if !strings.Contains(note, "for the types that the package uses them with: Pick\n") {
+		t.Errorf("no word of the types of Pick: %q", note)
+	}
+	if diff, _, status := output(t, "-lends", lib, "-against", old); diff == "" || status != 1 {
+		t.Errorf("status %d with -against last:\n%s", status, diff)
+	}
+	for _, args := range [][]string{{"-lends", lib, "F"}, {"-lends", "-against"}, {"-lends", "-all", lib}} {
+		if _, note, status := output(t, args...); status != 2 || !strings.Contains(note, "usage:") {
+			t.Errorf("%q: status %d, %q", args, status, note)
+		}
 	}
 }

@@ -24,6 +24,7 @@ type Symbol struct {
 	Doc  string
 	File string
 	Line int
+	Col  int
 	// Lends says what the result borrows and what is kept of the arguments.
 	// Whoever makes the package fills it in: it takes a compiler.
 	Lends []string
@@ -31,9 +32,12 @@ type Symbol struct {
 
 // Package is what there is to say about a package.
 type Package struct {
-	Name    string
-	Dir     string // "" for a standard package
-	Doc     string
+	Name string
+	Dir  string // "" for a standard package
+	Doc  string
+	// Hidden are the public methods of private types, which others can still
+	// call: on what a function returns, or through a type that embeds one.
+	Hidden  []Symbol
 	Symbols []Symbol // types with their methods after them, then the rest by kind
 }
 
@@ -174,7 +178,7 @@ func load(files []source, prelude bool) (*Package, error) {
 			}
 		}
 		add := func(s Symbol, pos ast.Pos) {
-			s.File, s.Line, s.Doc = pos.File, pos.Line, CommentLines(lines, pos.Line)
+			s.File, s.Line, s.Col, s.Doc = pos.File, pos.Line, pos.Col, CommentLines(lines, pos.Line)
 			p.Symbols = append(p.Symbols, s)
 		}
 		for _, decl := range tree.Decls {
@@ -185,8 +189,15 @@ func load(files []source, prelude bool) (*Package, error) {
 				}
 				if x.Recv == nil {
 					add(Symbol{Name: x.Name, Kind: "func", Sig: Signature(x)}, x.Pos)
-				} else if r := receiver(x.Recv.Type); strings.HasPrefix(r, "[]") || public(r) || r == "string" || r == "error" {
-					add(Symbol{Name: r + "." + x.Name, Recv: r, Kind: "method", Sig: Signature(x)}, x.Pos)
+					continue
+				}
+				r := receiver(x.Recv.Type)
+				s := Symbol{Name: r + "." + x.Name, Recv: r, Kind: "method", Sig: Signature(x)}
+				if strings.HasPrefix(r, "[]") || public(r) || r == "string" || r == "error" {
+					add(s, x.Pos)
+				} else {
+					s.File, s.Line, s.Col = x.Pos.File, x.Pos.Line, x.Pos.Col
+					p.Hidden = append(p.Hidden, s)
 				}
 			case *ast.ConstDecl:
 				if public(x.Name) {

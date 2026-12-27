@@ -46,7 +46,7 @@ func (p *Package) Text(symbols []Symbol) string {
 // their names: "Parser.next: borrows what p borrows".
 func (p *Package) Borrowing() string {
 	var out []string
-	for _, s := range p.Symbols {
+	for _, s := range slices.Concat(p.Symbols, p.Hidden) {
 		if len(s.Lends) > 0 {
 			out = append(out, s.Name+": "+strings.Join(s.Lends, "; ")+"\n")
 		}
