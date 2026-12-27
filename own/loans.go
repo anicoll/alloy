@@ -32,7 +32,7 @@ type borrows struct {
 	relent map[*mir.Operand]int // loans made by copying a &func of a changer
 	holds  []bool               // locals that can carry loans
 	env    []bool               // raw pointers that turn back into something checked (trackRaw)
-	window []bool               // headers of mutable windows (trackRaw)
+	window []bool               // values that are or have a mutable window of a list
 	sticky []bool               // Hold holders: assignment never clears them
 	in     map[*mir.Block]*lstate
 	// finding: this is findLent at work, found that it added something.
@@ -44,6 +44,7 @@ type borrows struct {
 // lstate maps each local to the set of loans it carries.
 // at holds, for a local of reference type, the part of of that says where the
 // reference itself points; the rest is what the values there borrow. nil: all.
+// For a window it holds the loans of the list that it is of.
 // After the locals, of has what the referent of each parameter borrows: at first
 // the parameter's own loan, then also what was stored there (beyond).
 type lstate struct{ of, at []flow.Bits }
@@ -91,6 +92,9 @@ func newBorrows(c *checker) *borrows {
 		b.holds[i] = l.Type.HoldsBorrow()
 	}
 	b.trackRaw()
+	for i, l := range f.Locals {
+		b.window[i] = b.window[i] || l.Type.Kind != types.Ref && lendsOn(l.Type, false)
+	}
 	for i := 1; i <= f.NParams; i++ {
 		if b.holds[i] && !ownsFuncs(f.Locals[i].Type) {
 			b.loans = append(b.loans, loan{place: mir.L(mir.LocalID(i)), param: i, pos: f.Locals[i].Pos})
@@ -309,7 +313,7 @@ func (b *borrows) loaded(s *lstate, o *mir.Operand) flow.Bits {
 			or(out, b.within(s, l.place.Local))
 			return
 		}
-		or(out, s.of[l.place.Local])
+		or(out, b.values(s, l.place))
 	})
 	return out
 }
@@ -356,7 +360,7 @@ func (b *borrows) entry() *lstate {
 	for i, h := range b.holds {
 		if h {
 			s.of[i] = b.set()
-			if b.f.Locals[i].Type.Kind == types.Ref {
+			if b.f.Locals[i].Type.Kind == types.Ref || b.window[i] || b.env[i] {
 				s.at[i] = b.set()
 			}
 		}
@@ -395,7 +399,7 @@ func (b *borrows) operand(s *lstate, o *mir.Operand) flow.Bits {
 		n.Set(i)
 		return n
 	}
-	if t := b.f.Locals[l].Type; len(o.Place.Proj) > 0 && t.Kind == types.Ref && s.at[l] != nil && hasRef(b.f.PlaceType(o.Place)) {
+	if t := b.f.PlaceType(o.Place); len(o.Place.Proj) > 0 && s.at[l] != nil && !b.env[l] && hasRef(t) && !lendsOn(t, false) {
 		return b.within(s, l)
 	}
 	return s.of[l]
@@ -418,10 +422,19 @@ func (b *borrows) within(s *lstate, r mir.LocalID) flow.Bits {
 		case l.view != nil:
 			out.Set(i)
 		case !b.far(l):
-			or(out, s.of[l.place.Local])
+			or(out, b.values(s, l.place))
 		}
 	})
 	return out
+}
+
+// values returns what the local of p holds. For a place in a window that is what
+// the elements borrow, without the list.
+func (b *borrows) values(s *lstate, p mir.Place) flow.Bits {
+	if b.window[p.Local] && !lendsOn(b.f.PlaceType(p), false) {
+		return b.within(s, p.Local)
+	}
+	return s.of[p.Local]
 }
 
 // shared returns the index of the last projection of p that goes through a
@@ -461,13 +474,25 @@ func (b *borrows) points(s *lstate, a *mir.Assign, v flow.Bits) flow.Bits {
 			}
 			t = j.Type
 		}
-		if n > 0 {
-			if s.at[p.Local] == nil {
-				return v
-			}
+		if n > 0 && s.at[p.Local] == nil {
+			return v
+		}
+		if n > 0 || b.window[p.Local] && !lendsOn(b.f.PlaceType(p), false) {
 			or(out, s.at[p.Local])
 		}
 		return out
+	}
+	from := func(o *mir.Operand) flow.Bits {
+		if o.Kind == mir.OpConst || s.at[o.Place.Local] == nil {
+			return v
+		}
+		if _, ok := b.relent[o]; ok {
+			return v
+		}
+		if len(o.Place.Proj) == 0 || b.window[o.Place.Local] && lendsOn(b.f.PlaceType(o.Place), false) {
+			return s.at[o.Place.Local]
+		}
+		return v
 	}
 	switch r := a.X.(type) {
 	case *mir.Ref:
@@ -475,14 +500,39 @@ func (b *borrows) points(s *lstate, a *mir.Assign, v flow.Bits) flow.Bits {
 	case *mir.Window:
 		return ref(r.Place)
 	case *mir.Use:
-		if r.X.Kind != mir.OpConst && len(r.X.Place.Proj) == 0 && s.at[r.X.Place.Local] != nil {
-			if _, ok := b.relent[&r.X]; ok {
-				return v
-			}
-			return s.at[r.X.Place.Local]
+		return from(&r.X)
+	case *mir.Cast:
+		return from(&r.X)
+	case *mir.Intrinsic:
+		if windowHeader(r) {
+			return from(&r.Args[0])
+		}
+		if o := &r.Args; r.Op == hir.ListPtr && b.env[a.Dst.Local] {
+			return b.lists(s, &(*o)[0], v)
 		}
 	}
 	return v
+}
+
+// lists returns the loans of the lists that o is a window of, or refers to: for
+// a reference to a window, those of the window's list. all: if that isn't known.
+func (b *borrows) lists(s *lstate, o *mir.Operand, all flow.Bits) flow.Bits {
+	if o.Kind == mir.OpConst || len(o.Place.Proj) > 0 || s.at[o.Place.Local] == nil {
+		return all
+	}
+	at := s.at[o.Place.Local]
+	if b.f.Locals[o.Place.Local].Type.Kind != types.Ref {
+		return at
+	}
+	out := b.set()
+	at.Each(func(i int) {
+		if l := &b.loans[i]; l.param < 0 && l.view == nil && !b.far(l) && b.window[l.place.Local] {
+			or(out, s.at[l.place.Local])
+		} else {
+			out.Set(i)
+		}
+	})
+	return out
 }
 
 func or(dst, src flow.Bits) {
@@ -634,6 +684,9 @@ func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos)
 		}
 		return
 	}
+	if b.window[l] && lendsOn(b.f.PlaceType(dst), false) {
+		s.at[l].Or(at)
+	}
 	if in.Empty() {
 		return
 	}
@@ -642,9 +695,9 @@ func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos)
 		return
 	}
 	if b.holds[l] {
-		b.selfBorrow(l, in, pos, false)
-		if on, w := b.lentOn(s, l, in, false); on != nil {
-			b.reach(s, on, in, pos, false, w, map[mir.LocalID]bool{l: true})
+		b.selfBorrow(l, in, pos)
+		if on := b.lentOn(s, l, in, false); on != nil {
+			b.reach(s, on, in, pos, false, map[mir.LocalID]bool{l: true})
 		}
 		s.of[l].Or(in)
 	}
@@ -652,18 +705,13 @@ func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos)
 
 // selfBorrow refuses a value that borrows from itself: it could be moved, and
 // the borrow would point to where it was.
-func (b *borrows) selfBorrow(l mir.LocalID, in flow.Bits, pos ast.Pos, window bool) {
+func (b *borrows) selfBorrow(l mir.LocalID, in flow.Bits, pos ast.Pos) {
 	if !hasRef(b.f.Locals[l].Type) || b.sticky[l] {
 		return
 	}
 	in.Each(func(i int) {
 		if k := &b.loans[i]; k.param < 0 && k.view == nil && k.place.Local == l && !b.far(k) {
-			name := placeName(b.f, mir.L(l))
-			help := "store a copy made with .clone(), or keep the two in separate variables"
-			if window {
-				help = fmt.Sprintf("to copy an element that borrows from one window to another, index %q instead of the windows", name)
-			}
-			b.report(pos, fmt.Sprintf("%q can't hold a borrow of itself", name), help)
+			b.report(pos, fmt.Sprintf("%q can't hold a borrow of itself", placeName(b.f, mir.L(l))), "store a copy made with .clone(), or keep the two in separate variables")
 		}
 	})
 }
@@ -675,18 +723,43 @@ func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.P
 	if !b.holds[r] {
 		return // raw pointer in std code
 	}
-	at := s.at[r]
+	b.reach(s, b.targets(s, r), in, pos, deep, map[mir.LocalID]bool{})
+	s.of[r].Or(in)
+}
+
+// targets returns the loans of what a store through the local r can change. The
+// set of a &mut can have shared loans in it: of what is in the value it refers
+// to.
+func (b *borrows) targets(s *lstate, r mir.LocalID) flow.Bits {
+	at, t := s.at[r], b.f.Locals[r].Type
 	if at == nil {
 		at = s.of[r]
 	}
-	b.reach(s, at, in, pos, deep, false, map[mir.LocalID]bool{})
-	s.of[r].Or(in)
+	if t.Kind == types.RawPtr {
+		return s.of[r]
+	}
+	if t.Kind == types.Ref && !t.Mut {
+		return at
+	}
+	out := b.set()
+	at.Each(func(i int) {
+		l := &b.loans[i]
+		if pt := b.f.Locals[l.place.Local].Type; l.param < 0 && !l.mut && l.view == nil ||
+			l.param >= 0 && pt.Kind == types.Ref && !pt.Mut && !mixes(pt) {
+			return
+		}
+		out.Set(i)
+	})
+	if out.Empty() {
+		return at
+	}
+	return out
 }
 
 // reach stores in into the places that the loans of a reference stand for, and
 // into the lists that a window among them is of. With deep, the store may also
 // go through a &mut kept in such a place.
-func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep, window bool, seen map[mir.LocalID]bool) {
+func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, seen map[mir.LocalID]bool) {
 	external := -1
 	var roots []mir.LocalID
 	var behind []flow.Bits // a &mut stored behind a parameter
@@ -703,7 +776,7 @@ func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep, windo
 					t = t.Elem
 				}
 				if lendsOn(t, deep) {
-					behind = append(behind, b.writable(set, in, false))
+					behind = append(behind, b.writable(set, in))
 				}
 				set.Or(in)
 				s.of[p].Or(in)
@@ -725,38 +798,40 @@ func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep, windo
 		return
 	}
 	for _, t := range roots {
-		b.selfBorrow(t, in, pos, window)
-		on, w := b.lentOn(s, t, in, deep)
+		b.selfBorrow(t, in, pos)
+		on := b.lentOn(s, t, in, deep)
 		s.of[t].Or(in)
 		if on != nil {
-			b.reach(s, on, in, pos, deep, w, seen)
+			b.reach(s, on, in, pos, deep, seen)
 		}
 	}
 	for _, on := range behind {
-		b.reach(s, on, in, pos, deep, false, seen)
+		b.reach(s, on, in, pos, deep, seen)
 	}
 }
 
 // lentOn returns the loans that a store into the local l goes on to: those of
 // the list that l is a window of, and with deep of what a &mut in l refers to.
-func (b *borrows) lentOn(s *lstate, l mir.LocalID, in flow.Bits, deep bool) (on flow.Bits, window bool) {
+func (b *borrows) lentOn(s *lstate, l mir.LocalID, in flow.Bits, deep bool) flow.Bits {
 	t := b.f.Locals[l].Type
-	window = b.window[l] || lendsOn(t, false)
-	if t.Kind == types.Ref || !window && !lendsOn(t, deep) {
-		return nil, false
+	switch {
+	case t.Kind == types.Ref:
+	case b.window[l]:
+		return b.writable(s.at[l], b.set())
+	case lendsOn(t, deep):
+		return b.writable(s.of[l], in)
 	}
-	return b.writable(s.of[l], in, window), window
+	return nil
 }
 
 // writable returns those of the loans in set that something can be stored
 // through: exclusive ones, and those of parameters that can be changed. What is
-// being stored, in, isn't yet there to go through, except for a window: that
-// can be of the same list as the window an element comes from.
-func (b *borrows) writable(set, in flow.Bits, window bool) flow.Bits {
+// being stored, in, isn't yet there to go through.
+func (b *borrows) writable(set, in flow.Bits) flow.Bits {
 	out := b.set()
 	set.Each(func(i int) {
 		k := &b.loans[i]
-		if k.param < 0 && k.mut && (window || !in.Has(i)) {
+		if k.param < 0 && k.mut && !in.Has(i) {
 			out.Set(i)
 		}
 		if k.param >= 0 {
@@ -769,6 +844,19 @@ func (b *borrows) writable(set, in flow.Bits, window bool) flow.Bits {
 	return out
 }
 
+// path collects the local that loan i is of, and those that the reference it
+// goes through was taken of.
+func (b *borrows) path(s *lstate, i int, seen map[mir.LocalID]bool) {
+	l := &b.loans[i]
+	if seen[l.place.Local] {
+		return
+	}
+	seen[l.place.Local] = true
+	if at := s.at[l.place.Local]; at != nil && l.param < 0 && b.far(l) {
+		at.Each(func(j int) { b.path(s, j, seen) })
+	}
+}
+
 // mix handles a call that may store what the argument o holds through a &mut
 // that o holds as well.
 func (b *borrows) mix(s *lstate, o *mir.Operand, pos ast.Pos) {
@@ -776,17 +864,24 @@ func (b *borrows) mix(s *lstate, o *mir.Operand, pos ast.Pos) {
 	if held == nil {
 		return
 	}
-	b.writable(held, b.set(), true).Each(func(i int) {
-		k, in := &b.loans[i], held.Clone()
+	b.writable(held, b.set()).Each(func(i int) {
+		// Without the loans that make up this &mut: of its target, and of the
+		// references it was taken through.
+		in, path := held.Clone(), map[mir.LocalID]bool{}
+		b.path(s, i, path)
 		held.Each(func(j int) {
-			if l := &b.loans[j]; k.param < 0 && l.param < 0 && l.place.Local == k.place.Local {
-				in.Clear(j)
+			other := map[mir.LocalID]bool{}
+			b.path(s, j, other)
+			for l := range other {
+				if path[l] {
+					in.Clear(j)
+				}
 			}
 		})
 		if !in.Empty() {
 			on := b.set()
 			on.Set(i)
-			b.reach(s, on, in, pos, true, false, map[mir.LocalID]bool{})
+			b.reach(s, on, in, pos, true, map[mir.LocalID]bool{})
 		}
 	})
 }
@@ -805,7 +900,8 @@ func lendsOn(t *types.Type, deep bool) bool {
 	case types.Tuple:
 		return any(t.Elems)
 	case types.Struct, types.Enum:
-		return strings.HasPrefix(t.Named.Name, "__Window[") && t.Named.Args[0].HoldsBorrow() || any(t.Named.Args)
+		n := t.Named.Name
+		return (strings.HasPrefix(n, "__Window[") || strings.HasPrefix(n, "__Chunks[")) && t.Named.Args[0].HoldsBorrow() || any(t.Named.Args)
 	}
 	return false
 }
@@ -930,7 +1026,16 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 				all = b.set()
 				or(all, b.operand(s, ops[0]))
 			}
-			b.store(s, st.Dst, all, all, st.Pos)
+			at := all
+			if len(st.Dst.Proj) == 0 && b.window[st.Dst.Local] && to != nil && to.Lends.Written {
+				at = b.set()
+				for _, o := range ops {
+					if o.Kind != mir.OpConst && b.holds[o.Place.Local] {
+						or(at, b.lists(s, o, b.operand(s, o)))
+					}
+				}
+			}
+			b.store(s, st.Dst, all, at, st.Pos)
 		}
 	case *mir.Hold:
 		for i := range st.Args {
@@ -947,7 +1052,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 // inside returns the loans of what o refers to, or of o itself if it is no
 // reference.
 func (b *borrows) inside(s *lstate, o *mir.Operand) flow.Bits {
-	if o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && s.at[o.Place.Local] != nil {
+	if o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && s.at[o.Place.Local] != nil && b.f.Locals[o.Place.Local].Type.Kind == types.Ref {
 		return b.within(s, o.Place.Local)
 	}
 	return b.operand(s, o)

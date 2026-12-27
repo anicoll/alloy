@@ -256,8 +256,7 @@ result, channel element and `own` parameter:
    so do `replace(w, v)` and `swap(w, v)`, which would take the list away.
    For windows that don't overlap, `a, b := xs.split_at_mut(i)` gives `xs[:i]`
    and `xs[i:]`, and `for w := range xs.chunks_mut(n)` pieces of `n` elements.
-   Such a window is a value that borrows `xs` exclusively. An element that holds
-   a borrow can't be copied from one to the other. A window can be indexed,
+   Such a window is a value that borrows `xs` exclusively. It can be indexed,
    ranged over, sliced, and passed as `[]T` or `mut []T`, but not resized or
    stored. `go f(w)` moves it into the task. The elements must be copied types.
    `parallel_mut(xs, f)` calls `f func(mut T)` on every element of any list.
