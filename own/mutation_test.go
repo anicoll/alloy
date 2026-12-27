@@ -32,8 +32,8 @@ var mutations = []mutation{
 	{"move out of a borrow", "moves.go", "j.Kind == mir.ProjDeref && t.Kind == types.Ref:", "false:"},
 	{"move of an element", "moves.go", "j.Kind == mir.ProjIndex && t.Kind != types.Array:", "false:"},
 	{"loans meet at a join", "loans.go", "if b != nil && s.of[i].Or(b) {", "if b != nil && false && s.of[i].Or(b) {"},
-	{"loan of a Ref", "loans.go", "case *mir.Ref:\n\t\tout.Set(b.site[a])", "case *mir.Ref:"},
-	{"loan of a window", "loans.go", "case *mir.Window:\n\t\tout.Set(b.site[a])", "case *mir.Window:"},
+	{"loan of a Ref", "loans.go", "case *mir.Ref:\n\t\tif b.reborrow(s, r.Place, out) {\n\t\t\tbreak\n\t\t}\n\t\tout.Set(b.site[a])", "case *mir.Ref:\n\t\tif b.reborrow(s, r.Place, out) {\n\t\t\tbreak\n\t\t}"},
+	{"loan of a window", "loans.go", "case *mir.Window:\n\t\tif b.reborrow(s, r.Place, out) {\n\t\t\tbreak\n\t\t}\n\t\tout.Set(b.site[a])", "case *mir.Window:\n\t\tif b.reborrow(s, r.Place, out) {\n\t\t\tbreak\n\t\t}"},
 	{"loans of parameters", "loans.go", "s.of[l.param].Set(i)", "_ = i"},
 	{"changing closure is exclusive", "loans.go", "l.mut = true\n\t\t\t\t}", "}"},
 	{"copies of a changing closure", "loans.go", "b.relend(s)", "_ = b.relend"},
@@ -45,7 +45,7 @@ var mutations = []mutation{
 	{"store through a reference", "loans.go", "for _, t := range roots {\n\t\tif b.holds[t] {", "for _, t := range roots {\n\t\tif false {"},
 	{"borrow in a task result", "loans.go", "len(g.Elems) == 1 && b.opType(&g.Elems[0]).Kind == types.RawPtr", "false"},
 	{"callee stores into an argument", "loans.go", "if !others.Empty() && o.Kind != mir.OpConst {", "if false {"},
-	{"borrow in a call result", "loans.go", "b.store(s, st.Dst, all, st.Pos)", "_ = all"},
+	{"borrow in a call result", "loans.go", "b.store(s, st.Dst, all, all, st.Pos)", "_ = all"},
 	{"closure handed back by a call", "loans.go", "case ot.Mut: // replace and the like hand back what was there\n\t\t\t\t\t\tor(all, b.contents(s, o))", "case ot.Mut:"},
 	{"tasks hold borrows", "loans.go", "or(s.of[st.Holder], b.operand(s, &st.Args[i]))", "_ = i"},
 	{"tasks hold them until the scope ends", "loans.go", "b.sticky[s.Holder] = true", "b.sticky[s.Holder] = false"},
@@ -62,6 +62,16 @@ var mutations = []mutation{
 	{"drop methods see borrows", "live.go", "if t.Named.DropFn != \"\" {\n\t\t\treturn true\n\t\t}\n\t\tfor _, f", "for _, f"},
 	{"a closure's drop sees borrows", "live.go", "case types.Func:\n\t\treturn true", "case types.Func:\n\t\treturn false"},
 	{"replaced through a mutable borrow", "live.go", "ok && r.Mut {\n\t\t\t\t\t\tnot(r.Place.Local)", "ok && false {\n\t\t\t\t\t\tnot(r.Place.Local)"},
+	{"what a parameter borrows", "loans.go", "if t := f.Locals[i].Type; t.Kind == types.Ref && hasRef(t.Elem) {", "if false {"},
+	{"a task stores an argument in another", "loans.go", "if !in.Empty() {\n\t\t\t\t\tb.storeThrough(s, o.Place.Local, in, st.Pos)", "if false {\n\t\t\t\t\tb.storeThrough(s, o.Place.Local, in, st.Pos)"},
+	{"a reborrow borrows what the reference does", "loans.go", "or(out, b.operand(s, &mir.Operand{Kind: mir.OpCopy, Place: mir.Place{Local: p.Local, Proj: p.Proj[:i]}}))", "_ = i"},
+	{"found: the result", "lends.go", "b.find(&f.Lends.Result[l.param-1], b.part(l))", "_ = f"},
+	{"found: an argument itself or what it borrows", "lends.go", "\treturn hir.Itself\n}", "\treturn hir.Inside\n}"},
+	{"found: what is stored", "lends.go", "b.find(&b.f.Lends.Store[p-1][l.param-1], b.part(l))", "_ = p"},
+	{"found: again for the callers", "lends.go", "if !queued[g] {", "if false {"},
+	{"a store of a local", "lends.go", "ok = ok && b.throughRef(l.place, 0)", "_ = l"},
+	{"a store of an argument in itself", "lends.go", "ok = false // itself", "_ = l"},
+	{"a store into a captured variable", "lends.go", "ok := !b.f.IsClosure || p != env", "ok := true"},
 	{"changers in tasks", "funcs.go", "task = task || has(&s.Args[i])", "task = task || false && has(&s.Args[i])"},
 	{"changers as arguments", "funcs.go", "c.mark(g, mir.LocalID(i+1))", "_ = i"},
 	{"exclusive captures", "funcs.go", "from = has(&r.Env) || changesEnv(r.Env.Type)", "from = has(&r.Env)"},
@@ -144,7 +154,7 @@ func TestMutations(t *testing.T) {
 			// Cheap tests first.
 			for _, args := range [][]string{
 				{"test", "-count=1", "-timeout", "10m", "-skip", "Mutation", "./own"},
-				{"test", "-count=1", "-timeout", "10m", "-run", "TestCorpus/fail", "./tests"},
+				{"test", "-count=1", "-timeout", "10m", "-run", "TestCorpus/fail|TestLendMistakes", "./tests"},
 			} {
 				cmd := exec.Command("go", args...)
 				cmd.Dir = root

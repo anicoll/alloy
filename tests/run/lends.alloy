@@ -1,0 +1,72 @@
+package main
+
+// What a call borrows is worked out from the bodies: these all compile because
+// a function hands on less than its signature allows, or stores what it is given.
+
+import "fmt"
+
+// The text, a position, a buffer of its own, and some pieces of the text.
+type Parser = (Option[&string], int, string, []Option[&string])
+
+func str(i int) string { return "abc" + fmt.Sprint(123456789 + i) }
+
+func parser(s string) Parser { return (Some(s), 0, "buffer", []Option[&string]{}) }
+
+func text(o Option[&string]) &string { return match o { Some(s) => s, None => "" } }
+
+// Borrows s, not prefix.
+func cut(s string, prefix string) &string {
+	if len(prefix) < len(s) { return s[len(prefix):] }
+	return s
+}
+
+// Borrows the text, not the parser.
+func next(p mut Parser) &string {
+	p.1++
+	return text(p.0)[p.1 - 1:p.1]
+}
+
+func skip(p mut Parser, n int) &string {
+	if n == 0 { return next(p) }
+	p.1++
+	return skip(p, n - 1)
+}
+
+// Keeps s.
+func reset(p mut Parser, s string) {
+	p.0 = Some(s)
+	p.1 = 0
+}
+
+func add(ts mut []Option[&string], s string) { ts.append(Some(s)) }
+
+func first(xs []Option[&string]) &string { return text(xs[0]) }
+
+// Borrows the parser itself.
+func buffer(p Parser) &string { return p.2 }
+
+func main() {
+	a, b := str(1), "z" + str(2)
+	rest := a[:]
+	{
+		prefix := "ab" + ""
+		rest = cut(a, prefix)
+	}
+	fmt.Println(rest)
+
+	p := parser(a)
+	x := next(p)
+	y := skip(p, 3)
+	reset(p, b) // x and y borrow a, not p
+	z := next(p)
+	fmt.Println(x, y, z, buffer(p))
+	add(p.3, a)
+	add(p.3, b[1:])
+	p.2 = "new"
+	fmt.Println(p.3, x)
+
+	ts := []Option[&string]{Some(a), None}
+	ts[1] = Some(first(ts)) // what ts borrows, not ts
+	moved := ts
+	fmt.Println(moved)
+}

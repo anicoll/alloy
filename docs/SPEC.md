@@ -231,8 +231,18 @@ result, channel element and `own` parameter:
    of a captured variable or a `mut` parameter (`replace`, `swap`) counts as one
    that borrows, unless it was in a list, box or struct.
 7. A function may return a borrow (`-> &T` in the signature, written
-   `func first(xs []User) &User`). The result borrows from every borrowed
-   parameter. Returning a borrow of a local is an error.
+   `func first(xs []User) &User`), and may store a borrow in a `mut` parameter
+   that can hold one. What it hands on is worked out from its body, and from the
+   bodies of the functions it calls. An argument and what the argument borrows
+   are told apart: with `t (Option[&string], string)`, a result made from `t.0`
+   borrows the text that `t.0` does, and one made from `t.1` borrows `t`. The
+   caller then keeps those sources borrowed for as long as the result, or the
+   value it was stored in, is used. Returning a borrow of a local is an error.
+   Where the body isn't known, because the call goes through a func value or an
+   interface value, the result borrows every borrowed argument, and any argument
+   may be stored in any `mut` one. For the standard library the signature
+   decides: the result borrows what the arguments do, and the arguments
+   themselves only if its type is written with a borrow, as in `&T`.
 8. While a borrow is still going to be used, its source can't be moved,
    written or dropped, and can't be read either if the borrow is mutable.
    A borrow ends at its last use, not at the end of its block.

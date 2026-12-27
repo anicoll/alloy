@@ -9,6 +9,12 @@ promises.
 
 ### Added
 
+- The borrow checker works out from a function's body what its result borrows, and
+  accepts more programs. `func cut(s string, prefix string) &string` borrows only
+  `s` if that is all it returns a piece of. A function may also store a borrow in
+  a `mut` parameter that can hold one, such as `ts mut []Option[&string]`.
+  Changing what the body of an exported function returns can now make its callers
+  fail to compile, and the error says where the borrow comes from.
 - `ServeTLS` and `ListenAndServeTLS` of `http.Server` speak HTTP/2 to clients
   that ask for it, with the same handlers. `Server.HTTP2 = false` turns it off.
   `MaxConns` then limits connections, each with up to 100 requests at once.
