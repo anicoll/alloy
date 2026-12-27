@@ -33,14 +33,10 @@ func Compress(data []byte, level int) Result[[]byte] {
 // __compressTo is Compress appending to out.
 func __compressTo(out own []byte, data []byte, level int) Result[[]byte] {
 	z := __newDeflater(level, len(data))?
-	return Ok(z.__whole(out, data))
-}
-
-func (z mut __Deflater) __whole(out own []byte, data []byte) []byte {
 	z.out = out
 	z.__compress(list_ptr(data), 0, len(data), true)
 	z.__align()
-	return replace(z.out, []byte{})
+	return Ok(replace(z.out, []byte{}))
 }
 
 // Decompress gives what a DEFLATE stream holds. It is an Err if that is more
@@ -91,15 +87,15 @@ const __pendingSize = 131072
 // __Chunker compresses what it is given a large piece at a time, into memory:
 // the part of a writer that doesn't write.
 type __Chunker struct {
-	z    __Deflater
-	buf  []byte // the window, then input that is not compressed yet
-	hist int    // bytes of window in front
+	z    *__Deflater // in a box: http makes one deep in a connection's stack
+	buf  []byte      // the window, then input that is not compressed yet
+	hist int         // bytes of window in front
 	end  int
 }
 
 func __newChunker(level int) Result[__Chunker] {
 	z := __newDeflater(level, __pendingSize)?
-	return Ok(__Chunker{z: z, buf: make([]byte, __window + __pendingSize), hist: 0, end: 0})
+	return Ok(__Chunker{z: box(z), buf: make([]byte, __window + __pendingSize), hist: 0, end: 0})
 }
 
 func (c mut __Chunker) __run(final bool) {
