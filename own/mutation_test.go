@@ -94,6 +94,7 @@ var mutations = []mutation{
 	{"windows that are swapped", "loans.go", "!(next[d] && b.f.Locals[d].Name == \"\") {", "false {"},
 	{"windows from a function", "loans.go", "!g.Lends.Written {", "false {"},
 	{"what is beside a window", "loans.go", "b.window[o.Place.Local] && lendsOn(b.opType(o), false) {", "b.window[o.Place.Local] || true {"},
+	{"a copy of a changing closure from a call", "lends.go", "b.changer(o.Place) && carriesFunc(t)", "false"},
 	{"found: the result", "lends.go", "b.find(&f.Lends.Result[l.param-1], b.part(l))", "_ = f"},
 	{"found: an argument itself or what it borrows", "lends.go", "\treturn hir.Itself\n}", "\treturn hir.Inside\n}"},
 	{"found: what is stored", "lends.go", "b.find(&b.f.Lends.Store[p-1][l.param-1], b.part(l))", "_ = p"},
