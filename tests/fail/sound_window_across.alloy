@@ -1,4 +1,4 @@
-// error: cannot change "s" while "xs" still refers to it
+// error: "s" does not live long enough: "xs" still refers to it after it is gone
 // From one window to the other.
 package main
 

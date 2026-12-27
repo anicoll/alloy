@@ -45,17 +45,17 @@ func main() { fmt.Println(f().text) }`,
 	{"next_after_parser_gone_src_gone", `func main() { t := Tok{text: "x"}; { s := str(); p := mk(s); t = p.next() }; fmt.Println(t.text) }`,
 		`"s" does not live long enough: "t" still refers to it after it is gone`},
 	{"outlive_block", `func main() { t := Tok{text: "x"}; { s := str(); t = Tok{text: s} }; fmt.Println(t.text) }`,
-		`cannot change "s" while "t" still refers to it`},
+		`"s" does not live long enough: "t" still refers to it after it is gone`},
 	{"outlive_block_field", `func main() { t := Tok{text: "x"}; { s := str(); t.text = s }; fmt.Println(t.text) }`,
-		`cannot change "s" while "t" still refers to it`},
+		`"s" does not live long enough: "t" still refers to it after it is gone`},
 	{"outlive_box", `func main() { b := box(Tok{text: "x"}); { s := str(); b.text = s }; fmt.Println(b.text) }`,
-		`cannot change "s" while "b" still refers to it`},
+		`"s" does not live long enough: "b" still refers to it after it is gone`},
 	{"outlive_list", `func main() { ts := []Tok{}; { s := str(); ts.append(Tok{text: s}) }; fmt.Println(ts[0].text) }`,
-		`cannot change "s" while "ts" still refers to it`},
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"outlive_map", `func main() { m := map[string]Tok{}; { s := str(); m["a"] = Tok{text: s} }; fmt.Println(m["a"].unwrap().text) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 	{"list_elem_text_src", `func main() { ts := []Tok{}; x := ""; _ = x; { s := str(); ts.append(Tok{text: s}); }; for _, t := range ts { fmt.Println(t.text) } }`,
-		`cannot change "s" while "ts" still refers to it`},
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"loop_carried", `func main() { p := mk("x"); for i := 0; i < 2; i++ { s := str(); fmt.Println(p.src); p = mk(s) } }`,
 		`cannot change "s" while "p" still refers to it`},
 	{"from_used", `func pick(a string, b string) &string { return a }
@@ -63,7 +63,7 @@ func main() { a := str(); k := pick(a, "b"); a += "x"; fmt.Println(k) }`,
 		`cannot change "a" while "k" still refers to it`},
 	{"anon", `func mkt(s string) struct{ x &string } { return struct{ x &string }{x: s} }
 func main() { h := mkt("x"); { s := str(); h = mkt(s) }; fmt.Println(h.x) }`,
-		`cannot change "s" while "h" still refers to it`},
+		`"s" does not live long enough: "h" still refers to it after it is gone`},
 	{"type_cycle", `type A struct {
 	b Option[*B]
 	x &string
@@ -84,7 +84,7 @@ func main() {
 		None => fmt.Println("None")
 	}
 }`,
-		`cannot change "s" while "b" still refers to it`},
+		`"s" does not live long enough: "b" still refers to it after it is gone`},
 	{"local_type", `func opt(s string) Option[&string] { return Some(s) }
 
 func f[T any](v own T, mk func(string) T) string {
@@ -98,11 +98,11 @@ func f[T any](v own T, mk func(string) T) string {
 }
 
 func main() { fmt.Println(f(opt("a"), opt)) }`,
-		`cannot change "s" while "h" still refers to it`},
+		`"s" does not live long enough: "h" still refers to it after it is gone`},
 	{"drop_sees", `type D struct { t &string }
 func (d mut D) drop() { fmt.Println(d.t) }
 func main() { d := D{t: "x"}; { s := str(); d = D{t: s} } }`,
-		`cannot change "s" while "d" still refers to it`},
+		`"s" does not live long enough: "d" still refers to it after it is gone`},
 
 	// A result borrows from the value itself, or from what it holds.
 	{"from_then_change", `func (p P) key() &string { return p.buf }
@@ -157,7 +157,7 @@ func main() { p := mk("x"); fmt.Println(use(func(q) => q.buf, p)) }`,
 		`cannot change "p.buf" while "k" still refers to it`},
 	{"opt_ret", `func f(a string, b string) Option[&string] { if len(a) > 3 { return Some(b) }; return None }
 func main() { a := str(); k := Some(a[:]); { b := str(); k = f(a, b) }; fmt.Println(k, str()) }`,
-		`cannot change "b" while "k" still refers to it`},
+		`"b" does not live long enough: "k" still refers to it after it is gone`},
 	{"rec_ret_self", `func (p mut P) f(n int) &string { if n == 0 { return p.buf }; if n == 1 { return p.src }; return p.f(n - 1) }
 func main() { p := mk("x"); k := p.f(5); p.buf = str(); fmt.Println(k) }`,
 		`cannot change "p.buf" while "k" still refers to it`},
@@ -197,16 +197,16 @@ func main() { s := str(); q := Stack[Tok]{}; q.push(Tok{text: s}); t := q.pop().
 	// A call stores what it is given.
 	{"store_param", `func (p mut P) reset(s string) { p.src = s }
 func main() { p := mk("x"); { s := str(); p.reset(s) }; fmt.Println(p.src) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_param_tok", `func (p mut P) add(t Tok) { p.toks.append(t) }
 func main() { p := mk("x"); { s := str(); p.add(Tok{text: s}) }; fmt.Println(p.toks[0].text) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_param_whole", `func (p mut P) set(q P) { p.src = q.src }
 func main() { p := mk("x"); { s := str(); p.set(mk(s)) }; fmt.Println(p.src) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_param_replace", `func (p mut P) set(t own Tok) Tok { return replace(p.toks[0], t) }
 func main() { p := mk("x"); p.toks.append(Tok{text: "x"}); { s := str(); p.set(Tok{text: s}) }; fmt.Println(p.toks[0].text) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_param_swap", `func sw(p mut P, q mut P) { swap(p, q) }
 func main() { p := mk("x"); { s := str(); q := mk(s); sw(p, q) }; fmt.Println(p.src) }`,
 		`"s" does not live long enough: "p" still refers to it after it is gone`},
@@ -215,13 +215,13 @@ func main() { p := mk("x"); p.add(str()); fmt.Println(p.src, str()) }`,
 		`cannot store a borrowed value through "p", which outlives this function`},
 	{"store_own_contents_buf", `func (p mut P) add(q P) { p.src = q.buf }
 func main() { p := mk("x"); { q := mk("y"); p.add(q) }; fmt.Println(p.src, str()) }`,
-		`cannot change "q" while "p" still refers to it`},
+		`"q" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_optionlist", `func (p mut P) add(ts []Tok) { for _, t := range ts { p.toks.append(t) } }
 func main() { p := mk("x"); { s := str(); p.add([]Tok{Tok{text: s}}) }; fmt.Println(p.toks[0].text, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_plain_in_opt", `func (p mut P) add(o Option[&string]) { if Some(s) := o { p.src = s } }
 func main() { p := mk("x"); { s := str(); p.add(Some(s)) }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_ptr_tok", `type Q struct { t &P }
 func set(q mut Q, p P) { q.t = p }
 func main() { a := mk("x"); q := Q{t: a}; { p := mk(str()); set(q, p) }; fmt.Println(q.t.buf, str()) }`,
@@ -240,11 +240,11 @@ func main() { fmt.Println(f().text, str()) }`,
 		`cannot return a reference to local variable "s"`},
 	{"assign_whole_param", `func re(p mut P, q own P) { p = q }
 func main() { p := mk("x"); { s := str(); re(p, mk(s)) }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"chain_store", `func a(p mut P, t Tok) { b(p, t) }
 func b(p mut P, t Tok) { p.toks.append(t) }
 func main() { p := mk("x"); { s := str(); a(p, Tok{text: s}) }; fmt.Println(p.toks[0].text, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"reset_change", `func (p mut P) reset(s string) { p.src = s }
 func main() { p := mk("x"); s := str(); p.reset(s); s += "more"; fmt.Println(p.src, str()) }`,
 		`cannot change "s" while "p" still refers to it`},
@@ -256,26 +256,26 @@ func main() { p := mk("x"); for i := 0; i < 3; i++ { s := str(); p.add(Tok{text:
 		`cannot change "s" while "p" still refers to it`},
 	{"match_bind_store", `func (p mut P) add(t Tok) { match p.toks[0] { x => { x.text = t.text } } }
 func main() { p := mk("x"); p.toks.append(Tok{text: "x"}); { s := str(); p.add(Tok{text: s}) }; fmt.Println(p.toks[0].text, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"list_push_plain", `func push(ts mut []Tok, s string) { ts.append(Tok{text: s}) }
 func main() { ts := []Tok{}; { s := str(); push(ts, s) }; fmt.Println(ts[0].text, str()) }`,
-		`cannot change "s" while "ts" still refers to it`},
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"map_put", `func put(m mut map[string]Tok, s string) { m[s.clone()] = Tok{text: s} }
 func main() { m := map[string]Tok{}; { s := str(); put(m, s) }; fmt.Println(m, str()) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 	{"rec_store", `func f(p mut P, s string, n int) { if n == 0 { p.src = s; return }; f(p, s, n - 1) }
 func main() { p := mk("x"); { s := str(); f(p, s, 3) }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"mut_rec_store", `func f(p mut P, s string, n int) { if n > 0 { g(s, p, n) } }
 func g(s string, p mut P, n int) { if n == 1 { p.src = s } else { f(p, s, n - 1) } }
 func main() { p := mk("x"); { s := str(); f(p, s, 3) }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"g_push", `type Stack[T any] struct { items []T }
 func (s mut Stack[T]) push(v own T) { s.items.append(v) }
 func (s mut Stack[T]) pop() Option[T] { return s.items.pop() }
 func (s Stack[T]) top() &T { return s.items[0] }
 func main() { q := Stack[Tok]{}; { s := str(); q.push(Tok{text: s}) }; fmt.Println(q.top().text, str()) }`,
-		`cannot change "s" while "q" still refers to it`},
+		`"s" does not live long enough: "q" still refers to it after it is gone`},
 	{"replace_out", `func main() { p := mk("x"); { s := str(); q := mk(s); o := replace(p, q); fmt.Println(o.src) }; fmt.Println(p.src, str()) }`,
 		`"s" does not live long enough: "p" still refers to it after it is gone`},
 
@@ -305,14 +305,14 @@ func main() { p := mk("x"); f := key; k := f(p); p.buf = str(); fmt.Println(k) }
 		`cannot change "p.buf" while "k" still refers to it`},
 	{"fnval_store", `func reset(p mut P, s string) { p.src = s }
 func main() { p := mk("x"); f := reset; { s := str(); f(p, s) }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"fnref_store", `func add(p mut P, t Tok) { p.toks.append(t) }
 func main() { p := mk("x"); f := add; { s := str(); f(p, Tok{text: s}) }; fmt.Println(p.toks[0].text, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"fnarg_store", `func reset(p mut P, s string) { p.src = s }
 func ap(f func(mut P, string), p mut P, s string) { f(p, s) }
 func main() { p := mk("x"); { s := str(); ap(reset, p, s) }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"iface_generic", `type R interface { get(s string) &string }
 type A struct { b string }
 func (a A) get(s string) &string { return a.b }
@@ -328,21 +328,21 @@ func main() { rs := []R{A{b: str()}}; k := rs[0].get("x"); rs.clear(); fmt.Print
 type A struct { n int }
 func (a A) fill(ts mut []Tok, s string) { ts.append(Tok{text: s, n: a.n}) }
 func main() { rs := []R{A{n: 1}}; ts := []Tok{}; { s := str(); rs[0].fill(ts, s) }; fmt.Println(ts[0].text, str()) }`,
-		`cannot change "s" while "ts" still refers to it`},
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"closure_calls", `func reset(p mut P, s string) { p.src = s }
 func main() { p := mk("x"); f := func(s string) { reset(p, s) }; { s := str(); f(s) }; fmt.Println(p.src, str()) }`,
 		`cannot store a borrowed value into a captured variable, which outlives this function`},
 	{"closure_param_store", `func main() { p := mk("x"); f := func(q mut P, t Tok) { q.toks.append(t) }; { s := str(); f(p, Tok{text: s}) }; fmt.Println(p.toks[0].text, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_closure", `func main() { p := mk("x"); f := func(s string) { p.src = s }; { s := str(); f(s) }; fmt.Println(p.src) }`,
 		`cannot store a borrowed value into a captured variable, which outlives this function`},
 	{"store_local_fn", `func main() { p := mk("x"); func set(s string) { p.src = s }; { s := str(); set(s) }; fmt.Println(p.src) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"local_calls", `func reset(p mut P, s string) { p.src = s }
 func main() { p := mk("x"); func f(s string) { reset(p, s) }; { s := str(); f(s) }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"local_func_store", `func main() { p := mk("x"); func add(t Tok) { p.toks.append(t) }; { s := str(); add(Tok{text: s}) }; fmt.Println(p.toks[0].text, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 
 	// Closures that change what they hand out.
 	{"chg_direct", `func main() { xs := []string{str()}; f := func(g bool) &string { if g { xs = []string{str()} }; return xs[0] }; a := f(false); b := f(true); fmt.Println(a, b) }`,
@@ -403,13 +403,13 @@ func main() {
 	// Tasks and deferred calls store later.
 	{"task_add", `func add(p mut P, t Tok) { p.toks.append(t) }
 func main() { p := mk("x"); { s := str(); scope { go add(p, Tok{text: s}) } }; fmt.Println(p.toks[0].text, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"task_plain", `func reset(p mut P, s string) { p.src = s }
 func main() { p := mk("x"); { s := str(); scope { go reset(p, s) } }; fmt.Println(p.src, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"task_store", `func f(ts mut []Tok, t Tok) { ts.append(t) }
 func main() { ts := []Tok{}; { s := str(); scope { go f(ts, Tok{text: s}) } }; fmt.Println(ts[0].text) }`,
-		`cannot change "s" while "ts" still refers to it`},
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"task_std_store", `func main() { ts := []Tok{}; { s := str(); t := Tok{text: s}; scope { go func() { ts.append(t) }() } }; fmt.Println(ts[0].text, str()) }`,
 		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"task_src_changed", `func f(t Tok) { fmt.Println(t.text) }
@@ -446,7 +446,7 @@ func main() { fmt.Println(f().text, str()) }`,
 func main() { fmt.Println(f()[0].text, str()) }`,
 		`map would return []Tok, and a list can't hold borrows`},
 	{"mutex", `func main() { m := mutex(Tok{text: "x"}); { s := str(); m.set(Tok{text: s}) }; fmt.Println(m.get().text) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 	{"shared", `func f() shared[Tok] { s := str(); return shared(Tok{text: s}) }
 func main() { fmt.Println(f().get().text) }`,
 		`cannot return a reference to local variable "s"`},
@@ -484,16 +484,16 @@ func main() { }`,
 	{"declared_list", `type Us []U
 type U struct { text &string; n int }
 func main() { us := Us{}; { s := str(); us.append(U{text: s}) }; fmt.Println(us[0].text, str()) }`,
-		`cannot change "s" while "us" still refers to it`},
+		`"s" does not live long enough: "us" still refers to it after it is gone`},
 	{"declared_list_unnamed", `type Us []struct { x &string }
 func main() { us := Us{}; { s := str(); us.append(struct { x &string }{x: s}) }; fmt.Println(us[0].x, str()) }`,
-		`cannot change "s" while "us" still refers to it`},
+		`"s" does not live long enough: "us" still refers to it after it is gone`},
 	{"declared_list_local", `func main() { type Us []struct { y &string }; us := Us{}; { s := str(); us.append(struct { y &string }{y: s}) }; fmt.Println(us[0].y, str()) }`,
-		`cannot change "s" while "us" still refers to it`},
+		`"s" does not live long enough: "us" still refers to it after it is gone`},
 	{"declared_list_in_itself", `type Kids []U
 type U struct { kids Kids; text &string }
 func main() { u := U{kids: Kids{}, text: "a"}; { s := str(); u.kids.append(U{kids: Kids{}, text: s}) }; fmt.Println(u.kids[0].text, str()) }`,
-		`cannot change "s" while "u" still refers to it`},
+		`"s" does not live long enough: "u" still refers to it after it is gone`},
 	{"declared_func", `type F func(string) U
 type U struct { text &string }
 func f() U { s := str(); return U{text: s} }
@@ -502,16 +502,16 @@ func main() { fmt.Println(f().text, str()) }`,
 	{"declared_map", `type M map[string]U
 type U struct { text &string }
 func main() { u := U{text: "x"}; { s := str(); u = U{text: s} }; fmt.Println(u.text, str()) }`,
-		`cannot change "s" while "u" still refers to it`},
+		`"s" does not live long enough: "u" still refers to it after it is gone`},
 	{"declared_array", `type A [2]U
 type U struct { text &string }
 func main() { u := U{text: "x"}; { s := str(); u = U{text: s} }; fmt.Println(u.text, str()) }`,
-		`cannot change "s" while "u" still refers to it`},
+		`"s" does not live long enough: "u" still refers to it after it is gone`},
 	{"declared_map_generic", `type M map[string]Option[*Pair[int, U]]
 type Pair[A any, B any] struct { a A; b B }
 type U struct { text &string }
 func main() { u := Pair[int, U]{a: 1, b: U{text: "a"}}; { s := str(); u = Pair[int, U]{a: 1, b: U{text: s}} }; fmt.Println(u.b.text, str()) }`,
-		`cannot change "s" while "u" still refers to it`},
+		`"s" does not live long enough: "u" still refers to it after it is gone`},
 	{"declared_list_iface", `type I interface { show() string }
 type Us []U
 type U struct { text &string }
@@ -530,7 +530,7 @@ func main() { ts := []Tok{Tok{text: "a"}, Tok{text: "b"}}; { s := str(); fill(ts
 		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"window_tasks", `func fill(ts mut []Tok, s string) { ts[0] = Tok{text: s} }
 func main() { ts := []Tok{Tok{text: "a"}, Tok{text: "b"}}; { s := str(); scope { for w := range ts.chunks_mut(1) { go fill(w, s) } } }; fmt.Println(ts, str()) }`,
-		`cannot change "s" while "ts" still refers to it`},
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"window_of_a_field", `func (p mut P) bad() { s := str(); put(p.toks[1:], s) }
 func put(ts mut []Tok, s string) { ts[0].text = s }
 func main() { p := mk("a"); p.toks = []Tok{Tok{text: "a"}, Tok{text: "b"}}; p.bad(); fmt.Println(p.toks, str()) }`,
@@ -560,10 +560,10 @@ func main() { p := mk("x"); xs := []string{str()}; f(p, xs); fmt.Println(p.src, 
 		`cannot change "xs" while "p" still refers to it`},
 	{"kept_and_read_back", `func f(p mut P, s string) &string { p.toks.append(Tok{text: s}); if Some(t) := p.toks.last() { return t.text }; return "" }
 func main() { k := ""[:]; { s := str(); p := mk("x"); k = f(p, s) }; fmt.Println(k, str()) }`,
-		`cannot change "s" while "k" still refers to it`},
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
 	{"through_get_mut", `func set(o own Option[&mut Tok], s string) { if Some(t) := o { t.text = s } }
 func main() { m := map[int]Tok{1: Tok{text: "x"}}; { s := str(); set(m.get_mut(1), s) }; fmt.Println(m[1].unwrap().text, str()) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 
 	// Put somewhere by a call, a window or a method.
 	{"changing_closure_put_by_a_method", `type H struct { f &func(bool) &string }
@@ -595,7 +595,7 @@ func main() { q := Q{m: map[int]Tok{1: Tok{text: "x"}}, buf: str()}; o := q.m.ge
 	{"through_a_kept_mut", `func ref(t mut Tok) &mut Tok { return t }
 func f(x mut (&mut Tok, int), y mut Tok, s string) { x = (ref(y), 1); x.0.text = s }
 func main() { a := Tok{text: "a"}; b := Tok{text: "b"}; { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(b, str()) }`,
-		`cannot change "s" while "b" still refers to it`},
+		`"s" does not live long enough: "b" still refers to it after it is gone`},
 }
 
 func TestViewMistakes(t *testing.T) {

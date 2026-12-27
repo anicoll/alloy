@@ -112,9 +112,30 @@ func (b *borrows) checkStmt(lv *liveness, s *lstate, st mir.Stmt, after flow.Bit
 			if a == flow.Drop && !b.f.PlaceType(p).NeedsDrop() {
 				return
 			}
+			if a == flow.Drop && len(p.Proj) == 0 && ends(where, p.Local) {
+				a = flow.Dead // for the message
+			}
 			b.access(s, held, nil, p, a, where)
 		})
 	}
+}
+
+// ends reports a drop at the end of the scope of l, as opposed to one that makes
+// room for another value.
+func ends(w at, l mir.LocalID) bool {
+	for _, s := range w.b.Stmts[w.i+1:] {
+		switch s := s.(type) {
+		case *mir.StorageDead:
+			if s.Local == l {
+				return true
+			}
+		case *mir.Assign:
+			if s.Dst.Local == l {
+				return false
+			}
+		}
+	}
+	return false
 }
 
 func (b *borrows) checkCall(s *lstate, c *mir.Call, held flow.Bits, where at) {

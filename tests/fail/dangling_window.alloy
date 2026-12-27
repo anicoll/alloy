@@ -1,4 +1,4 @@
-// error: borrow
+// error: "xs" does not live long enough: "w_" still refers to it after it is gone
 package main
 
 import "fmt"

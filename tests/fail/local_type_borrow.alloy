@@ -1,4 +1,4 @@
-// error: cannot change "s" while "h" still refers to it
+// error: "s" does not live long enough: "h" still refers to it after it is gone
 // The borrow comes from the type argument of the function around the type.
 package main
 

@@ -70,7 +70,7 @@ func main() { fmt.Println(f(), str()) }`,
 	// A call stores what it is given.
 	{"store", `func reset(p mut P, s string) { p.0 = Some(s) }
 func main() { p := mk("x"); { s := str(); reset(p, s) }; fmt.Println(p.0, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_changed", `func reset(p mut P, s string) { p.0 = Some(s) }
 func main() { p := mk("x"); s := str(); reset(p, s); s += "x"; fmt.Println(p.0) }`,
 		`cannot change "s" while "p" still refers to it`},
@@ -82,11 +82,11 @@ func main() { p := mk("x"); q := mk("y"); take(p, q); q.2 = str(); fmt.Println(p
 		`cannot change "q" while "p" still refers to it`},
 	{"store_in_list", `func add(ts mut []Option[&string], s string) { ts.append(Some(s)) }
 func main() { ts := []Option[&string]{}; { s := str(); add(ts, s) }; fmt.Println(ts, str()) }`,
-		`cannot change "s" while "ts" still refers to it`},
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
 	{"store_recursion", `func f(p mut P, s string, n int) { if n > 0 { g(s, p, n) } }
 func g(s string, p mut P, n int) { if n == 1 { p.0 = Some(s) } else { f(p, s, n - 1) } }
 func main() { p := mk("x"); { s := str(); f(p, s, 3) }; fmt.Println(p.0, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"store_swap", `func sw(p mut P, q mut P) { swap(p, q) }
 func main() { p := mk("x"); { s := str(); q := mk(s); sw(p, q) }; fmt.Println(p.0) }`,
 		`"s" does not live long enough: "p" still refers to it after it is gone`},
@@ -103,14 +103,14 @@ func main() { p := mk("x"); link(p); q := p; q.2 = str(); fmt.Println(q.0) }`,
 	// Later, or by a function that isn't known.
 	{"task", `func reset(p mut P, s string) { p.0 = Some(s) }
 func main() { p := mk("x"); { s := str(); scope { go reset(p, s) } }; fmt.Println(p.0, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"deferred", `func reset(p mut P, s string) { p.0 = Some(s) }
 func g(p mut P) { s := str(); defer reset(p, s) }
 func main() { p := mk("x"); g(p); fmt.Println(p.0) }`,
 		`cannot store a borrowed value through "p", which outlives this function`},
 	{"func_value", `func reset(p mut P, s string) { p.0 = Some(s) }
 func main() { p := mk("x"); f := reset; { s := str(); f(p, s) }; fmt.Println(p.0, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"func_value_result", `func key(p P) &string { return p.2 }
 func main() { p := mk("x"); f := key; k := f(p); p.2 = str(); fmt.Println(k) }`,
 		`cannot change "p" while "k" still refers to it`},
@@ -121,7 +121,7 @@ func main() { p := mk("x"); s := str(); ap(func(q, t) { q.0 = Some(t) }, p, s); 
 type A struct { n int }
 func (a A) fill(p mut P, s string) { p.0 = Some(s) }
 func main() { rs := []R{A{n: 1}}; p := mk("x"); { s := str(); rs[0].fill(p, s) }; fmt.Println(p.0, str()) }`,
-		`cannot change "s" while "p" still refers to it`},
+		`"s" does not live long enough: "p" still refers to it after it is gone`},
 	{"interface_result", `type R interface { get(s string) &string }
 type A struct { b string }
 func (a A) get(s string) &string { return a.b }
@@ -170,38 +170,38 @@ func main() { p := mk("x"); s := str(); g(p, s); fmt.Println(text(p.0), str()) }
 	{"read_back", `func id[T any](x T) &T { return x }
 func f(p mut P, s string) &string { p.0 = Some(s); r := id(p); return text(r.0) }
 func main() { p := mk("x"); k := ""[:]; { s := str(); k = f(p, s) }; fmt.Println(k, str()) }`,
-		`cannot change "s" while "k" still refers to it`},
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
 	{"read_back_last", `func f(p mut P, s string) &string { p.3.append(Some(s)); if Some(t) := p.3.last() { return text(t) }; return "" }
 func main() { p := mk("x"); k := ""[:]; { s := str(); k = f(p, s) }; fmt.Println(k, str()) }`,
-		`cannot change "s" while "k" still refers to it`},
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
 	{"read_back_map", `func f(m mut map[string]Option[&string], s string) &string { m["a"] = Some(s); return text(m.get("a").unwrap()) }
 func main() { k := ""[:]; { s := str(); m := map[string]Option[&string]{}; k = f(m, s) }; fmt.Println(k, str()) }`,
-		`cannot change "s" while "k" still refers to it`},
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
 
 	// Through a &mut inside an argument, a window, or a func variable.
 	{"stored_in_an_option", `func set(o own Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
 func main() { m := map[int]Option[&string]{1: None}; { s := str(); set(m.get_mut(1), s) }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 	{"stored_in_a_mut_option", `func set(o mut Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
 func main() { m := map[int]Option[&string]{1: None}; { s := str(); g := m.get_mut(1); set(g, s) }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 	{"stored_in_an_option_by_a_task", `func set(o own Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
 func main() { m := map[int]Option[&string]{1: None}; { s := str(); scope { go set(m.get_mut(1), s) } }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 	{"stored_in_an_option_by_a_closure", `func main() { m := map[int]Option[&string]{1: None}
 	f := func(o own Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
 	{ s := str(); f(m.get_mut(1), s) }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
-		`cannot change "s" while "m" still refers to it`},
+		`"s" does not live long enough: "m" still refers to it after it is gone`},
 	{"stored_in_a_window", `func fill(w mut []Option[&string], s string) { w[0] = Some(s) }
 func main() { xs := []Option[&string]{None, None}; { s := str(); fill(xs[0:1], s) }; fmt.Println(xs[0].unwrap(), str()) }`,
 		`"s" does not live long enough: "xs" still refers to it after it is gone`},
 	{"stored_in_chunks", `func fill(xs mut []Option[&string], s string) { for w := range xs.chunks_mut(1) { w[0] = Some(s) } }
 func main() { xs := []Option[&string]{None, None}; { s := str(); fill(xs, s) }; fmt.Println(xs[0].unwrap(), str()) }`,
-		`cannot change "s" while "xs" still refers to it`},
+		`"s" does not live long enough: "xs" still refers to it after it is gone`},
 	{"stored_in_a_window_of_a_parameter", `func fill(w mut []Option[&string], s string) { w[0] = Some(s) }
 func f(xs mut []Option[&string], s string) { fill(xs[0:1], s) }
 func main() { xs := []Option[&string]{None, None}; { s := str(); f(xs, s) }; fmt.Println(xs[0].unwrap(), str()) }`,
-		`cannot change "s" while "xs" still refers to it`},
+		`"s" does not live long enough: "xs" still refers to it after it is gone`},
 	{"swapped_funcs", `func sw(a mut func() int, b mut func() int) { swap(a, b) }
 func main() { f := func() int { return 1 }; { s := str(); g := func() int { return len(s) + int(s[0]) }; sw(f, g) }; t := str(); fmt.Println(f(), t) }`,
 		`"this value" does not live long enough: "f" still refers to it after it is gone`},
@@ -232,19 +232,19 @@ func main() { xs := []Option[&string]{None, None}; s := str(); l, _ := xs.split_
 		`cannot change "s" while "k" still refers to it`},
 	{"windows_swapped", `func main() { xs := []Option[&string]{None, None}; ys := []Option[&string]{None, None}
 	{ s := str(); a, _ := xs.split_at_mut(1); b, _ := ys.split_at_mut(1); swap(a, b); a[0] = Some(s) }; fmt.Println(xs, ys, str()) }`,
-		`cannot change "s" while "xs" still refers to it`},
+		`"s" does not live long enough: "xs" still refers to it after it is gone`},
 	{"assigned_whole", `func main() { a := str(); var q (Option[&string], Option[&Option[&string]]) = (Some(a), None)
 	t := q; t.1 = Some(q.0); q = t; k := q; { u := str(); k = replace(q, (Some(u), None)) }; fmt.Println(k, str()) }`,
 		`"q" can't hold a borrow of itself`},
 	{"stored_behind_a_stored_mut", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
 func f(x mut (&mut Option[&string], int), y mut Option[&string], s string) { x = (ref(y), 1); x.0 = Some(s) }
 func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(text(b), str()) }`,
-		`cannot change "s" while "b" still refers to it`},
+		`"s" does not live long enough: "b" still refers to it after it is gone`},
 	{"stored_behind_a_swapped_mut", `func ref(t mut Option[&string]) &mut Option[&string] { return t }
 func set(x mut Option[&mut Option[&string]], s string) { if Some(t) := x { t = Some(s) } }
 func f(x mut Option[&mut Option[&string]], y mut Option[&mut Option[&string]], s string) { swap(x, y); set(x, s) }
 func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); var o Option[&mut Option[&string]] = Some(ref(a)); var q Option[&mut Option[&string]] = Some(ref(b)); f(o, q, s) }; fmt.Println(text(b), str()) }`,
-		`cannot change "s" while "b" still refers to it`},
+		`"s" does not live long enough: "b" still refers to it after it is gone`},
 	{"stored_in_what_it_borrows", `func ref(t mut (Option[&string], string)) &mut (Option[&string], string) { return t }
 func g(o own Option[&mut (Option[&string], string)]) { if Some(t) := o { t.0 = Some(t.1) } }
 func main() { x := (Some(""[:]), str()); g(Some(ref(x))); y := x; y.1 = str(); fmt.Println(text(y.0), str()) }`,
@@ -254,7 +254,7 @@ func link(x mut (&mut Option[&string], int), y mut Option[&string]) { x = (ref(y
 func set(x mut (&mut Option[&string], int), s string) { x.0 = Some(s) }
 func f(x mut (&mut Option[&string], int), y mut Option[&string], s string) { link(x, y); set(x, s) }
 func main() { a := Some(""[:]); b := Some(""[:]); { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(text(b), str()) }`,
-		`cannot change "s" while "b" still refers to it`},
+		`"s" does not live long enough: "b" still refers to it after it is gone`},
 
 	// Copies and what a func gives back.
 	{"copied_list", `func main() { k := []Option[&string]{}; { s := str(); ts := []Option[&string]{Some(s)}; k = ts.clone() }; fmt.Println(k[0].unwrap(), str()) }`,
