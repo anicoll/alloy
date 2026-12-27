@@ -1,0 +1,22 @@
+// error: "this value" does not live long enough: "f" still refers to it after it is gone
+// A task can store one argument's borrow in another, as a call can.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func swapped(a mut func() int, b mut func() int) { swap(a, b) }
+
+func main() {
+	f := func() int { return 1 }
+	{
+		s := str()
+		g := func() int { return len(s) + int(s[0]) }
+		scope {
+			go swapped(f, g)
+		}
+	}
+	t := str()
+	fmt.Println(f(), t)
+}

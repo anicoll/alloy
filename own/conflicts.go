@@ -198,6 +198,12 @@ func (b *borrows) access(s *lstate, held, extra flow.Bits, p mir.Place, a flow.A
 			}
 		})
 	}
+	// What was stored behind a parameter is there after the function returns.
+	for p := 1; p <= b.f.NParams && !done; p++ {
+		if set := b.beyond(s, p); set != nil {
+			done = check(set, p)
+		}
+	}
 	if !done && extra != nil {
 		check(extra, -1)
 	}

@@ -46,7 +46,8 @@ type Func struct {
 	Facts     Facts
 	// Lends is what a call hands on: from hir for the library, found by own for
 	// the rest. nil: anything may happen.
-	Lends *hir.Lends
+	Lends  *hir.Lends
+	Clones bool // as in hir
 }
 
 // Facts are what the passes proved, for codegen.

@@ -17,6 +17,7 @@ import (
 func Check(p *mir.Program, d *diag.List) {
 	ch := findChangers(p)
 	findLends(p, ch)
+	checkClones(p, d)
 	for _, f := range p.Funcs {
 		if f.Extern || len(f.Blocks) == 0 {
 			continue

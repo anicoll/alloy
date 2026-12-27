@@ -52,6 +52,10 @@ promises.
   parts, as in `q.1 = Some(q.0)` or `xs[0].1 = Some(xs[1].0)`. Such programs were
   accepted, and read freed memory once the value had moved. Keep the two in
   separate variables, or store a copy made with `.clone()`.
+- A borrow stored through a window from `split_at_mut` or `chunks_mut`, as in
+  `w[0] = Some(s)`, counts as a borrow that the list holds, and a task that is
+  given two func variables can no longer swap a closure into the one that lives
+  longer. Both were missed, so the program could read freed memory.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`
