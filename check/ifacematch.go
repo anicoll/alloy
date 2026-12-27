@@ -596,8 +596,10 @@ func (f *fn) mustNarrow(o *opd, from, to *types.Type) bool {
 	c := f.c
 	why := c.narrows(from, to)
 	if c.isPrelude(to, "__Failure") && why != "" {
-		f.errf(o.pos, "%s can't be used as an error: %s", c.ts(from), why).Help =
-			"an error can be cloned, so the interface must ask for clone() " + c.ts(from)
+		d := f.errf(o.pos, "%s can't be used as an error: %s", c.ts(from), why)
+		if !c.selfClone(from) {
+			d.Help = "an error can be cloned, so the interface must ask for clone() " + c.ts(from)
+		}
 		return false
 	}
 	if why != "" {

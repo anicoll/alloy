@@ -290,16 +290,33 @@ func __encodeHeader(h Header, level int) Result[[]byte] {
 // Compress gives data as a gzip stream of one member, without a name or time.
 // level is as for flate.NewWriter. Err only if it isn't a level.
 func Compress(data []byte, level int) Result[[]byte] {
+	return Ok(__ended(flate.__compressTo(__started(level), data, level)?, data))
+}
+
+// __compress is Compress for http, which calls it deep in a connection's stack:
+// the compressor is too large for that, so it is in a box.
+func __compress(data []byte, level int) []byte {
+	z := box(flate.__newDeflater(level, len(data)).unwrap())
+	return __ended(z.__whole(__started(level), data), data)
+}
+
+// __started is a header without a name or time.
+func __started(level int) []byte {
 	start := []byte{0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255}
 	if level == flate.BestCompression {
 		start[8] = 2
 	} else if level == flate.BestSpeed {
 		start[8] = 4
 	}
-	out := flate.__compressTo(start, data, level)?
-	__putLE(out, crc32.ChecksumIEEE(data), 4)
-	__putLE(out, uint32(len(data)), 4)
-	return Ok(out)
+	return start
+}
+
+// __ended is the member out with the trailer for data.
+func __ended(out own []byte, data []byte) []byte {
+	x := out
+	__putLE(x, crc32.ChecksumIEEE(data), 4)
+	__putLE(x, uint32(len(data)), 4)
+	return x
 }
 
 // Writer compresses what is written to it into one gzip member. Set the Header
