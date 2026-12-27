@@ -2,6 +2,32 @@
 // Parse borrow the text for the whole call.
 package json
 
+import (
+	"errors"
+	"strconv"
+)
+
+// Error is why a text couldn't be decoded, and where in it.
+type Error struct {
+	Line    int
+	Column  int
+	Problem string
+	ended   bool // the text ended too early
+}
+
+// Error is the text of the error.
+func (e Error) Error() string {
+	return "json: line " + strconv.Itoa(e.Line) + ", column " + strconv.Itoa(e.Column) + ": " + e.Problem
+}
+
+// Kind is EOF if the text ended too early, for errors.Is.
+func (e Error) Kind() errors.Kind {
+	return match e.ended {
+		true => EOF
+		false => Other
+	}
+}
+
 // Deeper input is refused: decoding recurses and a task's stack is small.
 const __max_depth = 256
 
@@ -22,6 +48,16 @@ func __dec(text string) __Dec {
 
 // __errorAt names the line and column of byte at.
 func (d __Dec) __errorAt(at int, msg string) error {
+	return d.__located(at, msg, false)
+}
+
+// __syntax is __errorAt for a byte that can't stand there, or that is missing
+// because the text ended.
+func (d __Dec) __syntax(at int, msg string) error {
+	return d.__located(at, msg, at >= d.n)
+}
+
+func (d __Dec) __located(at int, msg string, ended bool) error {
 	line := 1
 	col := 1
 	for i := 0; i < at && i < d.n; i++ {
@@ -33,7 +69,7 @@ func (d __Dec) __errorAt(at int, msg string) error {
 			col++
 		}
 	}
-	return errorf("json: line %d, column %d: %s", line, col, msg)
+	return Error{Line: line, Column: col, Problem: msg.clone(), ended: ended}
 }
 
 func (d __Dec) __error(msg string) error {
@@ -88,11 +124,14 @@ func (d __Dec) __kind_at() string {
 // __mismatch is the error for a value of the wrong kind, or bad syntax.
 func (d __Dec) __mismatch(want string) error {
 	k := d.__kind_at()
+	if d.__cut() {
+		return d.__syntax(d.n, "unexpected end of input")
+	}
 	if k == "end of input" {
-		return d.__error("unexpected end of input")
+		return d.__syntax(d.i, "unexpected end of input")
 	}
 	if k == "invalid character" {
-		return d.__error("invalid character")
+		return d.__syntax(d.i, "invalid character")
 	}
 	return d.__error("cannot decode " + k + " into " + want)
 }
@@ -112,6 +151,17 @@ func (d mut __Dec) __word(w string) bool {
 	}
 	d.i += m
 	return true
+}
+
+// __cut reports whether the text ends inside a true, false or null.
+func (d __Dec) __cut() bool {
+	m := d.n - d.i
+	for _, w := range [3]string{"true", "false", "null"} {
+		if m > 0 && m < len(w) && memcmp(ptr_add(d.p, d.i), str_ptr(w), uint(m)) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // __null consumes a null if one is next.
@@ -161,14 +211,14 @@ func (d mut __Dec) __scan() Result[bool] {
 			i++
 		}
 	} else {
-		return Err(d.__errorAt(i, "invalid number"))
+		return Err(d.__syntax(i, "invalid number"))
 	}
 	float := false
 	if d.__at(i) == '.' {
 		float = true
 		i++
 		if !__isdigit(d.__at(i)) {
-			return Err(d.__errorAt(i, "invalid number"))
+			return Err(d.__syntax(i, "invalid number"))
 		}
 		for __isdigit(d.__at(i)) {
 			i++
@@ -181,7 +231,7 @@ func (d mut __Dec) __scan() Result[bool] {
 			i++
 		}
 		if !__isdigit(d.__at(i)) {
-			return Err(d.__errorAt(i, "invalid number"))
+			return Err(d.__syntax(i, "invalid number"))
 		}
 		for __isdigit(d.__at(i)) {
 			i++
@@ -300,7 +350,7 @@ func (d mut __Dec) __string_body(out mut []byte) Result[void] {
 			d.i += k
 		}
 		if d.i >= d.n {
-			return Err(d.__error("unexpected end of input in a string"))
+			return Err(d.__syntax(d.i, "unexpected end of input in a string"))
 		}
 		c := ptr_load(ptr_add(d.p, d.i))
 		if c == '"' {
@@ -309,6 +359,9 @@ func (d mut __Dec) __string_body(out mut []byte) Result[void] {
 		}
 		if c != '\\' {
 			return Err(d.__error("control character in a string"))
+		}
+		if d.i + 1 >= d.n {
+			return Err(d.__syntax(d.n, "unexpected end of input in a string"))
 		}
 		e := d.__at(d.i + 1)
 		d.i += 2
@@ -378,7 +431,7 @@ func (d mut __Dec) __hex4() Result[int] {
 		} else if c | 32 >= 'a' && c | 32 <= 'f' {
 			x = int(c | 32) - 'a' + 10
 		} else {
-			return Err(d.__error("invalid \\u escape in a string"))
+			return Err(d.__syntax(d.i, "invalid \\u escape in a string"))
 		}
 		v = v * 16 + x
 		d.i++
@@ -453,18 +506,18 @@ func (d mut __Dec) __more(close byte) Result[bool] {
 		return Ok(false)
 	}
 	if c == 0 {
-		return Err(d.__error("unexpected end of input"))
+		return Err(d.__syntax(d.i, "unexpected end of input"))
 	}
 	if close == '}' {
-		return Err(d.__error("expected , or } after a member"))
+		return Err(d.__syntax(d.i, "expected , or } after a member"))
 	}
-	return Err(d.__error("expected , or ] after an element"))
+	return Err(d.__syntax(d.i, "expected , or ] after an element"))
 }
 
 // __close consumes exactly the closing bracket.
 func (d mut __Dec) __close(close byte, want string) Result[void] {
 	if !d.__empty(close) {
-		return Err(d.__error("expected the end of " + want))
+		return Err(d.__syntax(d.i, "expected the end of " + want))
 	}
 	return Ok()
 }
@@ -472,7 +525,7 @@ func (d mut __Dec) __close(close byte, want string) Result[void] {
 // __comma consumes the comma between two payloads.
 func (d mut __Dec) __comma(want string) Result[void] {
 	if d.__peek() != ',' {
-		return Err(d.__error("expected another value for " + want))
+		return Err(d.__syntax(d.i, "expected another value for " + want))
 	}
 	d.i++
 	return Ok()
@@ -481,12 +534,12 @@ func (d mut __Dec) __comma(want string) Result[void] {
 // __read_key reads a member's name and the colon. The name stays in kp and kn.
 func (d mut __Dec) __read_key() Result[void] {
 	if d.__peek() != '"' {
-		return Err(d.__error("expected a quoted key"))
+		return Err(d.__syntax(d.i, "expected a quoted key"))
 	}
 	d.i++
 	d.__key_body()?
 	if d.__peek() != ':' {
-		return Err(d.__error("expected : after a key"))
+		return Err(d.__syntax(d.i, "expected : after a key"))
 	}
 	d.i++
 	return Ok()
@@ -580,10 +633,13 @@ func (d mut __Dec) __skip() Result[void] {
 		} else if c == '-' || __isdigit(c) {
 			_ = d.__scan()?
 		} else if !(c == 't' && d.__word("true") || c == 'f' && d.__word("false") || c == 'n' && d.__word("null")) {
-			if c == 0 {
-				return Err(d.__error("unexpected end of input"))
+			if d.__cut() {
+				return Err(d.__syntax(d.n, "unexpected end of input"))
 			}
-			return Err(d.__error("invalid character"))
+			if c == 0 {
+				return Err(d.__syntax(d.i, "unexpected end of input"))
+			}
+			return Err(d.__syntax(d.i, "invalid character"))
 		}
 		// The value is done: close what it completes.
 		for {
@@ -601,9 +657,9 @@ func (d mut __Dec) __skip() Result[void] {
 			}
 			if x != close {
 				if x == 0 {
-					return Err(d.__error("unexpected end of input"))
+					return Err(d.__syntax(d.i, "unexpected end of input"))
 				}
-				return Err(d.__error("expected , or the end of the list or object"))
+				return Err(d.__syntax(d.i, "expected , or the end of the list or object"))
 			}
 			d.i++
 			_ = stack.pop()

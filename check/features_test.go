@@ -70,7 +70,7 @@ func init() {
 	reject(ifaceTypes+`func main() { s := mk(); match s { c C if len(c.L) > 1 => {}, n Named if n.Name() == "" => {} } }`,
 		`match is not exhaustive: a Shape can hold a value of another type`)
 	reject(ifaceTypes+`func main() { s := mk(); match s { Z => {}, _ => {} } }`, `a Shape never holds a Z: it has no method Area`)
-	reject(ifaceTypes+`func main() { x := 3; match x { c C => fmt.Println(c.L), _ => {} } }`, `a type pattern needs an interface value, not a int`)
+	reject(ifaceTypes+`func main() { x := 3; match x { c C => fmt.Println(c.L), _ => {} } }`, `a type pattern needs an interface value, not an int`)
 	reject(ifaceTypes+`func main() { s := Some(mk()); match s { Some(c C) => fmt.Println(c.L), _ => {} } }`,
 		`a type pattern can't be inside another pattern; bind the part to a name and match on that`)
 	reject(ifaceTypes+`func main() { s := mk(); match s { C | Named => {}, _ => {} } }`,

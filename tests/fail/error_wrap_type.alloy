@@ -1,0 +1,4 @@
+// error: errorf: %w needs an error, not
+package main
+
+func main() { _ = errorf("x: %w", 3) }

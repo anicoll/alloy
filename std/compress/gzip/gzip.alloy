@@ -11,6 +11,7 @@
 package gzip
 
 import (
+	"errors"
 	"compress/flate"
 	"hash/crc32"
 	"io"
@@ -34,7 +35,7 @@ const __maxText = 511
 // ---- reading ----
 
 func __short() error {
-	return errorf("gzip: unexpected end of input")
+	return errors.NewOf(EOF, "gzip: unexpected end of input")
 }
 
 func __byte(d mut flate.__Decoder, seen mut []byte) Result[byte] {
@@ -164,7 +165,7 @@ type Reader struct {
 	crc  uint32
 	size uint32
 	done bool
-	err  string // why it failed
+	err  Option[error] // why it failed
 }
 
 // NewReader decompresses what comes from r, which it keeps. It reads the first
@@ -175,7 +176,7 @@ func NewReader(r own io.Reader) Result[Reader] {
 		Some(h) => h
 		None => return Err(__short())
 	}
-	return Ok(Reader{Header: h, d: d, crc: 0, size: 0, done: false, err: ""})
+	return Ok(Reader{Header: h, d: d, crc: 0, size: 0, done: false, err: None})
 }
 
 func (z mut Reader) __read(buf mut []byte) Result[int] {
@@ -203,8 +204,8 @@ func (z mut Reader) __read(buf mut []byte) Result[int] {
 // before an Err may be wrong. After an Err every Read gives the same one.
 // Nothing limits the total: count it, if the source isn't trusted.
 func (z mut Reader) Read(buf mut []byte) Result[int] {
-	if len(z.err) > 0 {
-		return Err(errorf("%s", z.err))
+	if Some(e) := z.err {
+		return Err(e.clone())
 	}
 	if len(buf) == 0 {
 		return Ok(0)
@@ -212,7 +213,7 @@ func (z mut Reader) Read(buf mut []byte) Result[int] {
 	match z.__read(buf) {
 		Ok(n) => return Ok(n)
 		Err(e) => {
-			z.err = e.message().clone()
+			z.err = Some(e.clone())
 			return Err(e)
 		}
 	}

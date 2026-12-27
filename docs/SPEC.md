@@ -112,7 +112,7 @@ extern func getpid() int32          // C function, no body
 | `(A, B)` | tuple, mainly for several results: `a, b := f()` |
 | `func(A, mut B, own C) R` | function value; closures allowed |
 | `Option[T]` = `None \| Some(T)`, `Result[T]` = `Ok(T) \| Err(error)` | in the prelude |
-| `error` | an owned message. `errorf("..", args)`, `e.message()` |
+| `error` | an owned text, or a value of any type with `Error() string`. See §4.2 |
 | `chan T`, `Task[T]`, `shared[T]`, `Mutex[T]`, `Atomic` | see §8 |
 | `&T`, `&mut T` | **borrow**. Only allowed as a function result, possibly inside `Option`, `Result` or a tuple. Locals get it by inference. |
 
@@ -196,11 +196,63 @@ result, channel element and `own` parameter:
   be called, but it can't be replaced as a whole.
 - A function can't return a borrow of a value it lent as an interface itself:
   the pair lives in its frame.
-- `clone` exists only if the interface declares it. `%v` uses the interface's
+- `clone` exists only if the interface declares it. An interface `I` with
+  `clone() I` is implemented by every type that can be cloned and has the other
+  methods; the copy becomes an `I` too. A `clone` of the type's own must return
+  that type or an interface value that can be an `I`. `%v` uses the interface's
   `String() string`; without one the value can't be printed.
 - An interface can't have methods declared on it.
 - The vtable is a constant `{drop, size, align, type id, methods in interface
   order}`, so LLVM can call directly where it sees which value it is.
+
+### 4.2 Errors
+
+An `error` holds a text, or a value of any type that has a method
+`Error() string`, and the context added to it on the way:
+
+```go
+type BadLine struct {
+    File string
+    Line int
+}
+
+func (b BadLine) Error() string { return fmt.Sprintf("%s:%d: not a setting", b.File, b.Line) }
+
+func read(file string) Result[int] {
+    text := os.ReadTextFile(file).context("read")?
+    if !strings.Contains(text, "=") { return Err(BadLine{File: file.clone(), Line: 1}) }
+    return Ok(len(text))
+}
+
+if b BadLine := e { fmt.Println("fix line", b.Line) }
+```
+
+- A value becomes an `error` wherever one is expected, such as in `Err(..)`,
+  which **moves** it in. Its type must have `Error() string`, which only reads
+  the value, and it must be possible to clone it. A value that holds a borrow, or
+  one in a box (`&BadLine{..}`), can't become an error. A variable isn't lent to a
+  parameter `e error`: store it as an `error` first, or pass a copy. An interface
+  value can become an `error` if its interface asks for `Error() string` and for
+  its own `clone`.
+- `errorf("..", args)` and `errors.New` make an error that is only a text.
+- **Type patterns** (§4.1) on an `error` look at the value inside, whatever
+  context was added. An error that is only a text matches none of them. A `match`
+  needs an arm for everything else. Taking the value out of an error drops the
+  context.
+- `e.context("start")` puts text in front, with a colon and a space, and changes
+  nothing else. So do `context` on a `Result`, `errors.Wrap(e, "start")` and
+  `errorf("start: %w", e)`; the last two copy `e`.
+  `%w` must be the last thing in the format, after a colon and a space, and its
+  argument an error. `errorf("start: %v", e)` makes a new error that is only a
+  text.
+- `e.message()`, `%v` and `main` (§3) give the context followed by what `Error()`
+  says, which is called each time somebody asks.
+- A type may have a field of type `error`, for what caused it. A pattern doesn't
+  look into it by itself. A struct that embeds one has its `Error`, so it can be
+  an error too and prints as that text.
+- `error` is not an interface: a function `func f(e error)` is compiled once. It
+  can be cloned and can't be compared. It is one pointer, so that `Result[void]`
+  is one too.
 
 ## 5. Ownership
 
@@ -424,6 +476,17 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   compress/zlib hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.
+- `errors.Is(e, NotFound)` tells what sort of failure an error is, whichever
+  package it came from. The kinds are those of `errors.Kind`: `NotFound`,
+  `Denied`, `Exists`, `Timeout`, `Cancelled`, `Closed`, `EOF` (the input ended too
+  early), `TooLarge`, and `Other`. More may be added, so a `match` on one needs an
+  arm for the rest. A type joins in with a method `Kind() errors.Kind`; an error
+  of a type without one, or that is only a text, is `Other`. `errors.Of(e)` gives
+  the kind, `errors.NewOf(Timeout, "..")` makes a text with one, and
+  `errors.Has[os.Error](e)` tests the type (§4.2) inside a longer condition.
+- `os.Error`, `net.Error`, `exec.Error` and `json.Error` hold what failed and
+  where. Other errors of std are texts, some with a kind. The wording of an error
+  is not promised ([STABILITY.md](STABILITY.md)).
 - A standard-library function with a `// Deprecated: ...` comment warns at
   every call from another package; it still works. Removal follows
   [STABILITY.md](STABILITY.md). `crypto/sha1.New` and `crypto/sha1.Sum` are
@@ -488,7 +551,7 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   from the optimiser. `b.StartTimer`, `StopTimer`, `ResetTimer`, `SetBytes`,
   `Errorf` and `Fatalf` work as in Go. There is no coverage report.
 
-`fmt.Println`, `Print`, `Printf`, `Sprintf`, `Appendf`, `Eprintln`, `Eprintf` and `errorf` are
+`fmt.Println`, `Print`, `Printf`, `Sprintf`, `Appendf`, `Eprintln`, `Eprintf` and `errorf` (`%w`: §4.2) are
 expanded at compile time from the static argument types. The format string
 must be a constant. Verbs: `%v %d %s %q %x %X %o %b %c %t %f %e %g %p %%` with width,
 precision, `-`, `0`, `+`. A `*` width or precision beyond a million is written as
