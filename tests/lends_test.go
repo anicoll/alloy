@@ -132,7 +132,90 @@ func main() { p := mk("x"); f := func(s string) { reset(p, s) }; { s := str(); f
 		`cannot store a borrowed value into a captured variable, which outlives this function`},
 	{"changed_capture", `func ap(f func(bool) &string, g bool) &string { return f(g) }
 func main() { xs := []string{str()}; f := func(g bool) &string { if g { xs = []string{str()} }; return xs[0] }; a := ap(f, false); b := ap(f, true); fmt.Println(a, b) }`,
-		`cannot use "f" while "a" has exclusive access to it`}}
+		`cannot use "f" while "a" has exclusive access to it`},
+
+	// What is stored in an argument is there after the call.
+	{"stored_then_cleared", `func g(p mut P, xs mut []string) { p.0 = Some(xs[0]); xs.clear() }
+func main() { p := mk("x"); xs := []string{str()}; g(p, xs); fmt.Println(text(p.0), str()) }`,
+		`cannot change "xs" while "p" still refers to it`},
+	{"stored_then_changed", `func g(p mut P, s mut string) { p.0 = Some(s); s += str() }
+func main() { p := mk("x"); s := str(); g(p, s); fmt.Println(text(p.0), str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"stored_part_then_changed", `func g(p mut P, q mut P) { p.0 = Some(q.2); q.2 = str() }
+func main() { p := mk("x"); q := mk("y"); g(p, q); fmt.Println(text(p.0), str()) }`,
+		`cannot change "q" while "p" still refers to it`},
+	{"stored_by_a_call_then_changed", `func set(p mut P, s string) { p.0 = Some(s) }
+func g(p mut P, s mut string) { set(p, s); s += str() }
+func main() { p := mk("x"); s := str(); g(p, s); fmt.Println(text(p.0), str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"stored_whole_then_changed", `func g(a mut Option[&string], b mut string) { a = Some(b); b = "new" }
+func main() { a := Some(""[:]); s := str(); g(a, s); fmt.Println(text(a), str()) }`,
+		`cannot change "b" while "a" still refers to it`},
+	{"stored_then_deferred", `func empty(s mut string) { s = str() }
+func g(p mut P, s mut string) { p.0 = Some(s); defer empty(s) }
+func main() { p := mk("x"); s := str(); g(p, s); fmt.Println(text(p.0), str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+	{"stored_in_a_closure", `func main() { p := mk("x"); s := str()
+	g := func(q mut P, t mut string) { q.0 = Some(t); t += str() }
+	g(p, s); fmt.Println(text(p.0), str()) }`,
+		`cannot change "t" while "q" still refers to it`},
+	{"stored_in_a_loop", `func g(p mut P, s mut string) { for range 2 { s += "x"; p.0 = Some(s) } }
+func main() { p := mk("x"); s := str(); g(p, s); fmt.Println(text(p.0), str()) }`,
+		`cannot change "s" while "p" still refers to it`},
+
+	// And it can be read back.
+	{"read_back", `func id[T any](x T) &T { return x }
+func f(p mut P, s string) &string { p.0 = Some(s); r := id(p); return text(r.0) }
+func main() { p := mk("x"); k := ""[:]; { s := str(); k = f(p, s) }; fmt.Println(k, str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"read_back_last", `func f(p mut P, s string) &string { p.3.append(Some(s)); if Some(t) := p.3.last() { return text(t) }; return "" }
+func main() { p := mk("x"); k := ""[:]; { s := str(); k = f(p, s) }; fmt.Println(k, str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"read_back_map", `func f(m mut map[string]Option[&string], s string) &string { m["a"] = Some(s); return text(m.get("a").unwrap()) }
+func main() { k := ""[:]; { s := str(); m := map[string]Option[&string]{}; k = f(m, s) }; fmt.Println(k, str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+
+	// Through a &mut inside an argument, a window, or a func variable.
+	{"stored_in_an_option", `func set(o own Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
+func main() { m := map[int]Option[&string]{1: None}; { s := str(); set(m.get_mut(1), s) }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
+		`cannot change "s" while "m" still refers to it`},
+	{"stored_in_a_mut_option", `func set(o mut Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
+func main() { m := map[int]Option[&string]{1: None}; { s := str(); g := m.get_mut(1); set(g, s) }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
+		`cannot change "s" while "m" still refers to it`},
+	{"stored_in_an_option_by_a_task", `func set(o own Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
+func main() { m := map[int]Option[&string]{1: None}; { s := str(); scope { go set(m.get_mut(1), s) } }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
+		`cannot change "s" while "m" still refers to it`},
+	{"stored_in_an_option_by_a_closure", `func main() { m := map[int]Option[&string]{1: None}
+	f := func(o own Option[&mut Option[&string]], s string) { if Some(t) := o { t = Some(s) } }
+	{ s := str(); f(m.get_mut(1), s) }; fmt.Println(m[1].unwrap().unwrap(), str()) }`,
+		`cannot change "s" while "m" still refers to it`},
+	{"stored_in_a_window", `func fill(w mut []Option[&string], s string) { w[0] = Some(s) }
+func main() { xs := []Option[&string]{None, None}; { s := str(); fill(xs[0:1], s) }; fmt.Println(xs[0].unwrap(), str()) }`,
+		`"s" does not live long enough: "xs" still refers to it after it is gone`},
+	{"stored_in_chunks", `func fill(xs mut []Option[&string], s string) { for w := range xs.chunks_mut(1) { w[0] = Some(s) } }
+func main() { xs := []Option[&string]{None, None}; { s := str(); fill(xs, s) }; fmt.Println(xs[0].unwrap(), str()) }`,
+		`cannot change "s" while "xs" still refers to it`},
+	{"stored_in_a_window_of_a_parameter", `func fill(w mut []Option[&string], s string) { w[0] = Some(s) }
+func f(xs mut []Option[&string], s string) { fill(xs[0:1], s) }
+func main() { xs := []Option[&string]{None, None}; { s := str(); f(xs, s) }; fmt.Println(xs[0].unwrap(), str()) }`,
+		`cannot change "s" while "xs" still refers to it`},
+	{"swapped_funcs", `func sw(a mut func() int, b mut func() int) { swap(a, b) }
+func main() { f := func() int { return 1 }; { s := str(); g := func() int { return len(s) + int(s[0]) }; sw(f, g) }; t := str(); fmt.Println(f(), t) }`,
+		`"this value" does not live long enough: "f" still refers to it after it is gone`},
+	{"closure_into_a_parameter", `func g(a mut func() int, s string) { a = func() int { return len(s) } }
+func main() { f := func() int { return 1 }; { s := str(); g(f, s) }; fmt.Println(f(), str()) }`,
+		`cannot store a borrowed value through "a", which outlives this function`},
+
+	// Copies and what a func gives back.
+	{"copied_list", `func main() { k := []Option[&string]{}; { s := str(); ts := []Option[&string]{Some(s)}; k = ts.clone() }; fmt.Println(k[0].unwrap(), str()) }`,
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
+	{"copied_array", `func main() { k := [1][]Option[&string]{}; { s := str(); ts := [1][]Option[&string]{[]Option[&string]{Some(s)}}; k = ts.clone() }; fmt.Println(k[0][0].unwrap(), str()) }`,
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
+	{"copied_tuple", `func main() { k := mk(""); { s := str(); p := mk(s); p.3.append(Some(s)); k = p.clone() }; fmt.Println(k.3[0].unwrap(), str()) }`,
+		`"s" does not live long enough: "k" still refers to it after it is gone`},
+	{"folded", `func main() { xs := []string{str()}; none := Some(""[:]); k := xs.fold(none, func(a, x) => Some(x)); xs.clear(); fmt.Println(k.unwrap(), str()) }`,
+		`cannot change "xs" while "k" still refers to it`},
+}
 
 func TestLendMistakes(t *testing.T) {
 	dir := t.TempDir()

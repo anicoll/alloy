@@ -242,7 +242,10 @@ result, channel element and `own` parameter:
    interface value, the result borrows every borrowed argument, and any argument
    may be stored in any `mut` one. For the standard library the signature
    decides: the result borrows what the arguments do, and the arguments
-   themselves only if its type is written with a borrow, as in `&T`.
+   themselves only if its type is written with a borrow, as in `&T`, or a func
+   that is lent their elements makes it, as in `fold`. What a function stores in
+   a `mut` parameter is there when it returns, so its source can't be changed
+   later in that function either.
 8. While a borrow is still going to be used, its source can't be moved,
    written or dropped, and can't be read either if the borrow is mutable.
    A borrow ends at its last use, not at the end of its block.

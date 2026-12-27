@@ -565,13 +565,8 @@ func (b *borrows) reborrow(s *lstate, p mir.Place, out flow.Bits) bool {
 // is about to point somewhere else. The loans on what it pointed to stay.
 func (b *borrows) kill(s *lstate, l mir.LocalID, in flow.Bits) {
 	for i := range b.loans {
-<<<<<<< HEAD
 		if b.loans[i].param < 0 && b.loans[i].place.Local == l && b.far(&b.loans[i]) {
 			for j, set := range s.of {
-=======
-		if b.loans[i].param < 0 && b.loans[i].place.Local == l && b.far(&b.loans[i]) {
-			for _, set := range s.of {
->>>>>>> claude/282-self-borrow
 				if set != nil {
 					set.Clear(i)
 				}
