@@ -451,6 +451,11 @@ func (c *checker) make1(kind string, p, res *types.Type, body func(f *fn, self *
 		return h
 	}
 	h := &hir.Func{Sym: sym, Result: res, Inline: true}
+	if res.Kind == types.Ref {
+		// The body goes through a raw pointer, which the borrow checker doesn't follow.
+		h.Lends = hir.NewLends(1)
+		h.Lends.Written, h.Lends.Result[0] = true, hir.Itself|hir.Inside
+	}
 	c.gen[sym] = h
 	f := c.synth(h, h.Pos)
 	l := &hir.Local{Name: "self", Type: p}
