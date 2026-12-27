@@ -172,7 +172,7 @@ func (b *borrows) handsOver(p int, in flow.Bits) bool {
 		case b.f.IsClosure && l.param == env, l.view != nil:
 			ok = false
 		case l.param < 0:
-			ok = ok && b.throughRef(l.place, 0)
+			ok = ok && b.far(l)
 		case l.param == p && b.part(l) == hir.Itself:
 			ok = false // itself
 		}

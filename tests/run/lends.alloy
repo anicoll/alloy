@@ -38,6 +38,37 @@ func reset(p mut Parser, s string) {
 	p.1 = 0
 }
 
+// Stores through a borrow in an Option, and reads back what it stored.
+func set(o own Option[&mut Option[&string]], s string) {
+	if Some(t) := o { t = Some(s) }
+}
+
+func swapped(p mut Parser, s string) &string {
+	old := text(p.0)
+	p.0 = Some(s)
+	fmt.Println(text(p.0), next(p))
+	return old
+}
+
+func fill(w mut []Option[&string], s string) {
+	for i := range len(w) { w[i] = Some(s) }
+}
+
+func more(a string, b string) {
+	p := parser(a)
+	old := swapped(p, b)
+	q := p.clone()
+	p.3.clear()
+	m := map[int]Option[&string]{1: None}
+	set(m.get_mut(1), a)
+	xs := []Option[&string]{None, None, None}
+	fill(xs[1:], b)
+	l, r := xs.split_at_mut(1)
+	fill(l, text(r[0]))
+	longest := xs.fold(Some(a), func(x, y) => match len(text(x)) > len(text(y)) { true => x, false => y })
+	fmt.Println(old, text(q.0), m, xs, longest, xs.clone())
+}
+
 func add(ts mut []Option[&string], s string) { ts.append(Some(s)) }
 
 func first(xs []Option[&string]) &string { return text(xs[0]) }
@@ -69,4 +100,5 @@ func main() {
 	ts[1] = Some(first(ts)) // what ts borrows, not ts
 	moved := ts
 	fmt.Println(moved)
+	more(a, b)
 }
