@@ -1,5 +1,5 @@
-// error: H can't contain a borrow
-// The borrow checker doesn't look into fields: this would read a freed string.
+// error: cannot return a reference to local variable "s"
+// A struct borrows what its fields do.
 package main
 
 import "fmt"

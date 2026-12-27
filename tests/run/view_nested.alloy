@@ -1,0 +1,58 @@
+package main
+
+// Views in lists, maps, boxes, other views and generic types.
+
+import "fmt"
+
+type Iter[T any] struct{ xs &[]T; i int }
+func iter[T any](xs []T) Iter[T] { return Iter{xs: xs} }
+func (it mut Iter[T]) next() Option[&T] {
+	if it.i == len(it.xs) { return None }
+	it.i++
+	return Some(it.xs[it.i-1])
+}
+
+func generic_iter() {
+	xs := []string{"a" + "b", "c" + "d"}
+	it := iter(xs)
+	a := it.next().unwrap()
+	b := it.next().unwrap()
+	fmt.Println(a, b, it.next().is_none())
+	m := map[string]Iter[string]{}
+	m["x"] = iter(xs)
+	fmt.Println(len(m))
+}
+
+type Pair struct{ key &string; val &string }
+type Doc struct{ pairs []Pair; raw &string; extra *Pair }
+func doc(s string) Doc {
+	d := Doc{raw: s, extra: box(Pair{key: s, val: s})}
+	d.pairs.append(Pair{key: s[:1], val: s[1:]})
+	return d
+}
+func (d Doc) get(k string) Option[&string] {
+	for _, p := range d.pairs { if p.key == k { return Some(p.val) } }
+	return None
+}
+func count(d Doc) int { return len(d.pairs) }
+
+func nested_map_task() {
+	s := "kvv" + fmt.Sprint(1)
+	d := doc(s)
+	n := 0
+	scope { t := go count(d); n = t.wait() }
+	k := "k" + ""
+	v := d.get(k)
+	fmt.Println(n, d.extra.key)
+	fmt.Println(v)
+	m := map[string]Pair{}
+	for _, p := range d.pairs { m[p.key.clone()] = p }
+	_ = move(d)
+	fmt.Println(m, v)
+	fmt.Println(m["k"].unwrap().val)
+}
+
+func main() {
+	generic_iter()
+	nested_map_task()
+}

@@ -1,0 +1,5 @@
+{1 let} xyz = false
+6 {1 12345}
+[{Word(ab) 1} {Num(3) 1} {Word(cd) 1} {Num(6) 1} {Word(9) 1} {Num(7) 1} {Word(if) 1} {Word(else) 1}]
+zz
+ab de f1

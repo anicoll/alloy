@@ -1,4 +1,4 @@
-// error: H can't contain a borrow
+// error: cannot change "s" while "h" still refers to it
 // The borrow comes from the type argument of the function around the type.
 package main
 

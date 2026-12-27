@@ -1,0 +1,79 @@
+package main
+
+// Lexers and parsers whose tokens borrow the text, not the parser.
+
+import "fmt"
+
+type Token struct{ line int; text &string }
+type Parser struct{ src &string; pos int; line int }
+func newParser(s string) Parser { return Parser{src: s, line: 1} }
+func (p mut Parser) next() Option[Token] {
+	for p.pos < len(p.src) && p.src[p.pos] == ' ' { p.pos++ }
+	if p.pos == len(p.src) { return None }
+	a := p.pos
+	for p.pos < len(p.src) && p.src[p.pos] != ' ' { p.pos++ }
+	return Some(Token{line: p.line, text: p.src[a:p.pos]})
+}
+func (p mut Parser) word() &string { return p.next().unwrap().text }
+func run(s string) int {
+	p := newParser(s)
+	a := p.next().unwrap()
+	b := p.next().unwrap()
+	c := p.word()
+	fmt.Println(a, b.text, c, a.text == b.text)
+	return len(a.text) + len(b.text)
+}
+func longest(s string) Token {
+	p := newParser(s)
+	best := p.next().unwrap()
+	for Some(t) := p.next() { if len(t.text) > len(best.text) { best = t } }
+	return best
+}
+
+func parser_two() {
+	s := "let xyz = " + fmt.Sprint(12345)
+	fmt.Println(run(s), longest(s))
+}
+
+type Kind enum{ Word(&string); Num(int) }
+type Tok struct{ kind Kind; line int }
+type Lexer struct{ src &string; pos int; toks []Tok }
+func (l mut Lexer) add(k own Kind) { l.toks.append(Tok{kind: k, line: 1}) }
+func (l mut Lexer) take() &string { a := l.pos; for l.pos < len(l.src) && l.src[l.pos] != ' ' { l.pos++ }; r := l.src[a:l.pos]; if l.pos < len(l.src) { l.pos++ }; return r }
+func (l mut Lexer) restart(q Lexer) { l.src = q.src; l.pos = 0 }
+const ops = []string{"if", "else"}
+func lex(s string) []Tok {
+	l := Lexer{src: s}
+	for l.pos < len(s) { l.add(Word(l.take())); l.add(Num(l.pos)) }
+	for _, o := range ops { l.add(Word(o)) }
+	return move(l.toks)
+}
+
+func helper_store() {
+	s := "ab cd " + fmt.Sprint(9)
+	ts := lex(s)
+	fmt.Println(ts)
+	t := "zz yy" + fmt.Sprint(9)
+	l := Lexer{src: s}
+	l.restart(Lexer{src: t})
+	fmt.Println(l.take())
+}
+
+type Cur struct{ rest &string }
+func (c mut Cur) skip(n int) { c.rest = c.rest[n:] }
+func (c mut Cur) take(n int) &string { x := c.rest[:n]; c.rest = c.rest[n:]; return x }
+
+func cursor_shrink() {
+	s := "abcdef" + fmt.Sprint(1)
+	c := Cur{rest: s}
+	a := c.take(2)
+	c.skip(1)
+	b := c.take(2)
+	fmt.Println(a, b, c.rest)
+}
+
+func main() {
+	parser_two()
+	helper_store()
+	cursor_shrink()
+}

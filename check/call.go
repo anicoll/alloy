@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"go/constant"
+	"slices"
 	"strings"
 
 	"github.com/anicoll/alloy/ast"
@@ -470,7 +471,7 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	if call.T.Ty == c.bad {
 		return c.badOpd(pos)
 	}
-	if !f.pkgStd() && listOfBorrows(in.result) {
+	if !f.pkgStd() && (listOfFuncs(in.result) || holdsRef(in.result) && c.fills(fo)) {
 		return f.bad(pos, "%s would return %s, and a list can't hold borrows", name, c.ts(in.result)).
 			help(f, "return owned values from the function you pass, for example with .clone()")
 	}
@@ -482,8 +483,23 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 
 func (f *fn) pkgStd() bool { return f.pkg == nil || f.pkg.std() }
 
-func listOfBorrows(t *types.Type) bool {
-	return (t.Kind == types.List || t.Kind == types.Array) && t.Elem.Kind != types.Func && t.Elem.HoldsBorrow()
+// listOfFuncs reports a list of values with a func in them that may borrow.
+func listOfFuncs(t *types.Type) bool {
+	return (t.Kind == types.List || t.Kind == types.Array) && t.Elem.Kind != types.Func && holdsFunc(t.Elem)
+}
+
+func holdsFunc(t *types.Type) bool {
+	switch t.Kind {
+	case types.Func:
+		return true
+	case types.Array, types.List, types.Box:
+		return holdsFunc(t.Elem)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, holdsFunc)
+	case types.Struct, types.Enum:
+		return slices.ContainsFunc(t.Named.Args, holdsFunc)
+	}
+	return false
 }
 
 // trackFunc records where func values that change their captures go.

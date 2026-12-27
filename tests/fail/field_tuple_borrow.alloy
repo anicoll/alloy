@@ -1,4 +1,4 @@
-// error: H can't contain a borrow
+// error: cannot change "s" while "h" still refers to it
 // A borrow in a tuple, through an alias, in a local type.
 package main
 
@@ -8,7 +8,8 @@ type Pair = (int, (int, &string))
 
 func main() {
 	type H struct{ x Pair }
-	s := "a"
+	s := "abc" + fmt.Sprint(12345678)
 	h := H{x: (1, (2, s[0:]))}
+	s += "x"
 	fmt.Println(h.x)
 }

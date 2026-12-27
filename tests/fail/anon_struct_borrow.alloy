@@ -1,4 +1,4 @@
-// error: a struct can't contain a borrow
+// error: cannot return a reference to local variable "s"
 // A struct type without a name.
 package main
 

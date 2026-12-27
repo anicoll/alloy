@@ -1,4 +1,4 @@
-// error: H can't contain a borrow
+// error: cannot return a reference to local variable "s"
 // The payload of an enum.
 package main
 

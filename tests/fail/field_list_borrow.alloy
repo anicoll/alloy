@@ -1,4 +1,4 @@
-// error: H can't contain a borrow
+// error: cannot return a reference to local variable "s"
 // A list of Options that borrow.
 package main
 
@@ -6,8 +6,9 @@ import "fmt"
 
 type H struct{ x []Option[&string] }
 
-func main() {
-	s := "a"
-	h := H{x: []Option[&string]{Some(s)}}
-	fmt.Println(h.x)
+func mk() H {
+	s := "abc" + fmt.Sprint(12345678)
+	return H{x: []Option[&string]{Some(s)}}
 }
+
+func main() { fmt.Println(mk().x) }

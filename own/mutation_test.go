@@ -85,6 +85,8 @@ var mutations = []mutation{
 	{"a &mut inside a parameter", "lends.go", "lendsOn(t, true) || ", ""},
 	{"a &mut inside an argument", "loans.go", "if !lendsOn(t, true) {", "if true {"},
 	{"funcs in a parameter", "lends.go", "ok = false // callers", "ok = ok // callers"},
+	{"a closure behind a field", "funcs.go", "|| t.Named.View &&", "|| false &&"},
+	{"a clone that borrows", "lends.go", "f.Lends.Result[0]&hir.Itself != 0", "false"},
 	{"stored through a &mut behind a parameter", "loans.go", "if lendsOn(t, d.deep) {\n\t\t\t\t\tbehind", "if false {\n\t\t\t\t\tbehind"},
 	{"one part of a parameter stored through another", "lends.go", "(b.part(l) == hir.Itself || mixes(b.f.Locals[p].Type))", "b.part(l) == hir.Itself"},
 	{"a method of an interface value may store its receiver", "loans.go", "|| b.method[c.Ptr.Place.Local]", ""},
@@ -188,7 +190,7 @@ func TestMutations(t *testing.T) {
 			// Cheap tests first.
 			for _, args := range [][]string{
 				{"test", "-count=1", "-timeout", "10m", "-skip", "Mutation", "./own"},
-				{"test", "-count=1", "-timeout", "10m", "-run", "TestCorpus/fail|TestLendMistakes", "./tests"},
+				{"test", "-count=1", "-timeout", "10m", "-run", "TestCorpus/fail|TestLendMistakes|TestViewMistakes", "./tests"},
 			} {
 				cmd := exec.Command("go", args...)
 				cmd.Dir = root

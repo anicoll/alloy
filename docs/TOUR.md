@@ -134,8 +134,49 @@ Ann [admin]
 Ann Bo
 ```
 
-A struct, list or map cannot hold a borrow. Keep an owned copy, or an index
-into a list.
+A struct can hold a borrow too: write `&string` for the type of the field. That
+saves copies in a parser, say. The struct then counts as a borrow itself, so the
+text must stay as it is for as long as the tokens are used. You write nothing
+else: the compiler sees that `next` borrows the text and not the parser.
+
+```go
+package main
+
+import "fmt"
+
+type Token struct {
+	text &string
+}
+
+type Parser struct {
+	src &string
+	pos int
+}
+
+func (p mut Parser) next() Token {
+	start := p.pos
+	for p.pos < len(p.src) && p.src[p.pos] != ' ' {
+		p.pos++
+	}
+	t := Token{text: p.src[start:p.pos]}
+	p.pos++
+	return t
+}
+
+func main() {
+	text := "let x"
+	p := Parser{src: text}
+	a := p.next()
+	b := p.next()
+	fmt.Println(a.text, b.text)
+}
+```
+
+```text
+let x
+```
+
+For something that has to outlive the text, keep a copy made with `.clone()`.
 
 ## Errors
 

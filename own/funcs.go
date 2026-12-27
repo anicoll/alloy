@@ -84,8 +84,12 @@ func carries(t *types.Type, stored bool, seen map[*types.Type]bool) bool {
 			return false
 		}
 		seen[t] = true
-		stored = stored || t.Kind == types.Struct
-		return slices.ContainsFunc(t.Named.Args, func(t *types.Type) bool { return carries(t, stored, seen) }) // fields can't hold borrowing closures
+		any := func(ts []*types.Type, stored bool) bool {
+			return slices.ContainsFunc(ts, func(t *types.Type) bool { return carries(t, stored, seen) })
+		}
+		return any(t.Named.Args, stored || t.Kind == types.Struct) || t.Named.View &&
+			(slices.ContainsFunc(t.Named.Fields, func(f types.Field) bool { return carries(f.Type, true, seen) }) ||
+				slices.ContainsFunc(t.Named.Variants, func(v types.Variant) bool { return any(v.Types, true) }))
 	}
 	return false
 }

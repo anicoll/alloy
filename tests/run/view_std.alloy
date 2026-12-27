@@ -1,0 +1,91 @@
+package main
+
+// Views in what the library does with values: lists, maps, ==, printing, JSON,
+// cloning and drop methods.
+
+import (
+	"fmt"
+	"json"
+)
+
+type Tok struct {
+	Text &string
+	N    int
+}
+
+type Loud struct{ of &string }
+
+func (l mut Loud) drop() { fmt.Println("drop", l.of) }
+
+type Named struct {
+	Tok
+	name string
+}
+
+func (t Tok) upper() &string { return t.Text }
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func lists() {
+	s := str()
+	ts := []Tok{Tok{Text: s, N: 1}, Tok{Text: s[1:], N: 2}}
+	a := ts.pop().unwrap()
+	b := ts.remove(0)
+	ts.append(a)
+	ts.append(b)
+	c := ts[1]
+	d := ts.first().unwrap().Text
+	copied := ts.clone()
+	ts.clear()
+	fmt.Println(a.Text, b.Text, c.Text, d, copied)
+	copied.sort_by(func(a, b) => a.Text < b.Text)
+	fmt.Println(copied.filter(func(t) => t.N == 1), copied)
+}
+
+func maps() {
+	s := str()
+	m := map[string]Tok{}
+	m["a"] = Tok{Text: s, N: 1}
+	v := m.remove("a").unwrap()
+	m["b"] = v
+	w := m["b"].unwrap().Text
+	all := m.values()
+	m.clear()
+	fmt.Println(v.Text, w, all)
+	keys := map[Tok]int{}
+	keys[Tok{Text: s, N: 1}] = 2
+	keys[Tok{Text: "abc123456789", N: 1}] += 3
+	fmt.Println(keys)
+}
+
+func values() {
+	s := str()
+	a, b := Tok{Text: s, N: 1}, Tok{Text: "abc123456789", N: 1}
+	fmt.Println(a == b, a < b, a.clone())
+	fmt.Println(json.Encode(a))
+	n := Named{Tok: a, name: "n"}
+	t := n.upper()
+	_ = move(n)
+	fmt.Println(t)
+	old := replace(a, Tok{Text: s[2:], N: 3})
+	fmt.Println(old, a)
+	h := struct{ t Tok }{t: b}
+	fmt.Println(h.t.Text)
+}
+
+func drops() {
+	s := str()
+	a := Loud{of: s}
+	{
+		b := Loud{of: s[1:]}
+		_ = b.of
+	}
+	fmt.Println(a.of)
+}
+
+func main() {
+	lists()
+	maps()
+	values()
+	drops()
+}
