@@ -174,17 +174,24 @@ bigint, sha256, csvagg, raytrace and editdist are the larger programs.
 
 Where Alloy is behind:
 
-- **fft** (about 12%): the butterfly loop runs from a checked copy, and its
-  per-block test and pointer bumps cost more than C's unchecked loop.
-- **spmv** (about 7%): the index `x[m.cols[i]]` keeps its check, by design,
-  where C has none. The `vals[i]` and `cols[i]` checks are proven once per row.
+- **fft** (about 12%): the butterfly loop runs from a checked copy. Its
+  per-block test and its three pointer bumps with a countdown cost more than
+  C's unchecked loop, which shares one offset between its two accesses.
+- **spmv** (about 7%): inside `times`, not in `normalize` (the same time in
+  both). The index `x[m.cols[i]]` keeps its check, by design, but adding that
+  check to the C loop costs nothing measurable — the loop is bound by the
+  multiply-add chain. A validation scan of `cols` per row costs far more
+  (about 30%) than the check does, so the check stays. The `vals[i]` and
+  `cols[i]` checks are proven once per row, and that per-row test is the
+  likely remainder.
 - **wordmap**: the C version is a fixed-size table written for this
   program, and its words are rows of 16 bytes. In Alloy the words are strings in a
   list, so each lookup first follows a pointer to the word. The same C program with
   its words behind pointers takes as long as Alloy. Go's map was even in this
   run, and slower in others. Rust's default hash is made to resist attacks.
-- **sieve**, **stencil** and **spectralnorm** are a few percent behind C, within
-  the shape of their loops rather than any one check.
+- **sieve**, **stencil** and **spectralnorm** are a few percent behind C. Sieve's
+  loops match C's instruction for instruction; the difference is in loop shape
+  (LLVM unrolls Alloy's outer loop by two) and is within run-to-run noise.
 
 ### Apple M4 Max
 
