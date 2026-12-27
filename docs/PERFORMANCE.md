@@ -18,7 +18,9 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 - **Moves are copies of at most the header.** Drops of moved or empty values
   disappear.
 - **Bounds checks stay unless proven redundant.** `for i := 0; i < len(xs); i++`,
-  `range` and a second use of the same index need none. In the usual counted
+  `range`, a second use of the same index, and a binary-search midpoint
+  `lo + (hi-lo)/2` with `lo < hi <= len(xs)` need none; dividing a proven
+  non-negative value by a power of two becomes a shift. In the usual counted
   loops the remaining checks don't stop vectorisation: LLVM runs the vector loop
   up to the first index that would fail. There is no switch to turn checks off.
 - **List headers leave loops** (`opt/hoist.go`). In `c[i][j] += x * b[k-1][j]` the
@@ -76,6 +78,9 @@ marks, check and drop removal) have tests that they don't fire when they mustn't
 - **Loops that append every round reserve first** (`check/room.go`): `for _, x := range
   xs { out = append(out, f(x)) }` allocates `out` once. Not if the loop has a
   `break`, `continue`, `return` or `?`: then give `out` its room yourself.
+- **`make([]T, n)` asks for zeroed memory in one call**, so a large list comes
+  from `calloc` and its fresh pages are zeroed by the kernel as they are first
+  touched, not by an eager `memset`.
 - **`error` is one pointer**, so `Result[void]` and `Option[error]` are too.
 - **Maps keep string keys of up to 23 bytes in the entry.** `m[k] += 1` allocates
   only for a new key that is longer.
@@ -113,70 +118,73 @@ The machine:
 - RAM: 31 GiB
 - OS: Linux 7.3.10, x86_64
 - Toolchains: clang 23.1.5, Go 1.27.5, Rust 1.99.1
-- Date: 2026-12-26, the machine was otherwise idle
+- Date: 2026-12-27, the machine was otherwise idle
 
 Go and Rust are shown where a version exists. calcexpr, lz, logagg, dijkstra, lru,
 bigint, sha256, csvagg, raytrace and editdist are the larger programs.
 
 | Benchmark | Alloy | C | Go | Note |
 |---|---|---|---|---|
-| bigint | 0.175 | 0.177 | 0.173 | C++ |
-| binarytrees | 0.696 | 2.369 | 1.398 |  |
-| blur | 0.023 | 0.036 | - |  |
-| bsearch | 0.496 | 0.447 | - |  |
-| calcexpr | 0.158 | 0.315 | 0.317 |  |
+| bigint | 0.175 | 0.176 | 0.172 | C++ |
+| binarytrees | 0.671 | 2.246 | 1.372 |  |
+| blur | 0.023 | 0.038 | - |  |
+| bsearch | 0.446 | 0.440 | - |  |
+| calcexpr | 0.159 | 0.313 | 0.313 |  |
 | closures | 0.057 | 0.073 | - |  |
-| csvagg | 0.068 | 0.123 | 0.211 | C++ |
-| deflate | 1.316 | 4.228 | 1.013 | C is the system's zlib |
-| deflate1 | 1.175 | 2.644 | 1.416 | C is the system's zlib |
-| dijkstra | 0.121 | 0.105 | 0.134 | C++, Rust: 0.095 |
-| editdist | 0.290 | 0.424 | 0.276 | C++, Rust: 0.427 |
-| fannkuch | 2.015 | 2.056 | 2.325 |  |
-| fft | 0.065 | 0.059 | - |  |
-| histogram | 0.074 | 0.078 | - |  |
-| inflate | 0.802 | 1.354 | 2.252 | C is the system's zlib |
-| interp | 0.195 | 0.228 | - |  |
-| intmap | 0.071 | 0.109 | - |  |
-| jsonparse | 0.065 | 0.069 | 0.109 |  |
+| csvagg | 0.069 | 0.121 | 0.208 | C++ |
+| deflate | 1.307 | 4.131 | 1.006 | C is the system's zlib |
+| deflate1 | 1.124 | 2.631 | 1.418 | C is the system's zlib |
+| dijkstra | 0.121 | 0.104 | 0.136 | C++, Rust: 0.095 |
+| editdist | 0.294 | 0.425 | 0.291 | C++, Rust: 0.429 |
+| fannkuch | 1.992 | 2.032 | 2.315 |  |
+| fft | 0.065 | 0.058 | - |  |
+| histogram | 0.073 | 0.078 | - |  |
+| inflate | 0.790 | 1.350 | 2.240 | C is the system's zlib |
+| interp | 0.199 | 0.227 | - |  |
+| intmap | 0.070 | 0.108 | - |  |
+| jsonparse | 0.065 | 0.068 | 0.110 |  |
 | kmeans | 0.058 | 0.060 | - |  |
-| linkedlist | 0.063 | 0.133 | - |  |
-| logagg | 0.077 | 0.120 | 0.176 | C++ |
-| lru | 0.191 | 0.344 | 0.308 | C++ |
-| lz | 0.163 | 0.155 | 0.185 |  |
-| mandelbrot | 0.107 | 0.106 | 0.147 |  |
-| matmul | 0.099 | 0.098 | 0.341 |  |
-| matrix2d | 0.065 | 0.066 | - |  |
-| nbody | 0.213 | 0.215 | 0.448 |  |
-| parsum | 0.201 | 0.178 | - |  |
-| pingpong | 0.034 | 1.167 | 0.071 | the same |
-| prefixsum | 0.082 | 0.083 | - |  |
-| printints | 0.083 | 0.283 | - |  |
+| linkedlist | 0.063 | 0.132 | - |  |
+| logagg | 0.078 | 0.121 | 0.174 | C++ |
+| lru | 0.191 | 0.347 | 0.307 | C++ |
+| lz | 0.155 | 0.155 | 0.184 |  |
+| mandelbrot | 0.106 | 0.105 | 0.146 |  |
+| matmul | 0.097 | 0.098 | 0.308 |  |
+| matrix2d | 0.057 | 0.061 | - |  |
+| nbody | 0.208 | 0.206 | 0.446 |  |
+| parsum | 0.178 | 0.177 | - |  |
+| pingpong | 0.033 | 1.155 | 0.069 | the same |
+| prefixsum | 0.080 | 0.080 | - |  |
+| printints | 0.084 | 0.272 | - |  |
 | raytrace | 0.021 | 0.020 | 0.101 | C++ |
-| readlines | 0.130 | 0.293 | - |  |
+| readlines | 0.130 | 0.292 | - |  |
 | runes | 0.081 | 0.102 | - |  |
-| sha256 | 0.098 | 0.098 | 0.130 | Rust: 0.100 |
-| sieve | 0.327 | 0.311 | 0.323 |  |
-| sortints | 0.830 | 1.237 | 0.866 | C is `qsort`, which can't inline the comparison. C++ `std::sort`: 0.706 |
-| spawn | 0.020 | 2.076 | 0.040 | C starts OS threads: not like for like, compare with Go |
-| spectralnorm | 0.093 | 0.090 | 0.122 |  |
+| sha256 | 0.099 | 0.097 | 0.127 | Rust: 0.094 |
+| sieve | 0.315 | 0.308 | 0.318 |  |
+| sortints | 0.818 | 1.222 | 0.861 | C is `qsort`, which can't inline the comparison. C++ `std::sort`: 0.704 |
+| spawn | 0.020 | 2.057 | 0.041 | C starts OS threads: not like for like, compare with Go |
+| spectralnorm | 0.093 | 0.089 | 0.122 |  |
 | spmv | 0.092 | 0.086 | - |  |
-| stencil | 0.116 | 0.113 | - |  |
-| strbuild | 0.089 | 0.090 | 0.153 |  |
-| structlist | 0.137 | 0.135 | - |  |
+| stencil | 0.116 | 0.110 | - |  |
+| strbuild | 0.089 | 0.090 | 0.152 |  |
+| structlist | 0.137 | 0.138 | - |  |
 | tryresult | 0.027 | 0.024 | - |  |
 | vecmath | 0.083 | 0.084 | - |  |
-| wordmap | 0.109 | 0.123 | 0.168 | C: hand-written fixed-size table that borrows its keys. C++ `std::unordered_map`: 0.261, Rust `HashMap`: 0.220 |
+| wordmap | 0.109 | 0.123 | 0.167 | C: hand-written fixed-size table that borrows its keys. C++ `std::unordered_map`: 0.259, Rust `HashMap`: 0.225 |
 
 Where Alloy is behind:
 
+- **fft** (about 12%): the butterfly loop runs from a checked copy, and its
+  per-block test and pointer bumps cost more than C's unchecked loop.
+- **spmv** (about 7%): the index `x[m.cols[i]]` keeps its check, by design,
+  where C has none. The `vals[i]` and `cols[i]` checks are proven once per row.
 - **wordmap**: the C version is a fixed-size table written for this
   program, and its words are rows of 16 bytes. In Alloy the words are strings in a
   list, so each lookup first follows a pointer to the word. The same C program with
   its words behind pointers takes as long as Alloy. Go's map was even in this
   run, and slower in others. Rust's default hash is made to resist attacks.
-- **bsearch**, **parsum**, **sieve** and **spmv** are a few percent behind C.
-  The C versions are written for the benchmark, with fixed-size tables and no
-  bounds checks to prove.
+- **sieve**, **stencil** and **spectralnorm** are a few percent behind C, within
+  the shape of their loops rather than any one check.
 
 ### Apple M4 Max
 

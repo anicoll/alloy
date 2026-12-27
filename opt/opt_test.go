@@ -177,6 +177,71 @@ func TestDropElide(t *testing.T) {
 	}
 }
 
+// TestMidpointBounds builds the binary-search shape
+// mid = lo + (hi-lo)/2 with hi = len(xs): the check on mid goes, and the
+// division becomes a shift because hi-lo >= 0 is known.
+func TestMidpointBounds(t *testing.T) {
+	u := types.NewUniverse()
+	it := u.Basic(types.Int64)
+	lt := u.List(it)
+	f := &mir.Func{Sym: "find", NParams: 2}
+	f.NewLocal("", it, ast.Pos{})
+	xs := f.NewLocal("xs", u.Ref(lt), ast.Pos{})
+	want := f.NewLocal("want", it, ast.Pos{})
+	lo := f.NewLocal("lo", it, ast.Pos{})
+	hi := f.NewLocal("hi", it, ast.Pos{})
+	r := f.NewLocal("", u.Ref(lt), ast.Pos{})
+	c := f.NewLocal("", u.Basic(types.Bool), ast.Pos{})
+	mid := f.NewLocal("mid", it, ast.Pos{})
+	half := f.NewLocal("", it, ast.Pos{})
+	span := f.NewLocal("", it, ast.Pos{})
+	cmp := f.NewLocal("", u.Basic(types.Bool), ast.Pos{})
+	n := f.NewLocal("", it, ast.Pos{})
+	cp := func(id mir.LocalID) mir.Operand {
+		return mir.Operand{Kind: mir.OpCopy, Place: mir.L(id), Type: f.Locals[id].Type}
+	}
+	deref := mir.L(xs).With(mir.Proj{Kind: mir.ProjDeref, Type: lt})
+	bb0, bb1, bb2 := f.NewBlock(), f.NewBlock(), f.NewBlock()
+	bb3, bb4, bb5, bb6 := f.NewBlock(), f.NewBlock(), f.NewBlock(), f.NewBlock()
+	bb1.Loop = true
+	add := func(b *mir.Block, id mir.LocalID, x mir.Rvalue) {
+		b.Stmts = append(b.Stmts, &mir.Assign{Dst: mir.L(id), X: x})
+	}
+	add(bb0, lo, &mir.Use{X: k(it, 0)})
+	add(bb0, r, &mir.Use{X: cp(xs)})
+	add(bb0, hi, &mir.Len{Place: mir.L(r).With(mir.Proj{Kind: mir.ProjDeref, Type: lt})})
+	bb0.Term = &mir.Goto{To: bb1}
+	add(bb1, c, &mir.Binary{Op: "<", X: cp(lo), Y: cp(hi)})
+	bb1.Term = &mir.If{Cond: cp(c), Then: bb2, Else: bb3}
+	add(bb2, span, &mir.Binary{Op: "-", X: cp(hi), Y: cp(lo)})
+	add(bb2, half, &mir.Binary{Op: "/", X: cp(span), Y: k(it, 2)})
+	add(bb2, mid, &mir.Binary{Op: "+", X: cp(lo), Y: cp(half)})
+	add(bb2, n, &mir.Len{Place: deref})
+	bb2.Stmts = append(bb2.Stmts, &mir.BoundsCheck{Idx: cp(mid), Len: cp(n)})
+	add(bb2, cmp, &mir.Binary{Op: "<", X: cp(mid), Y: cp(want)})
+	bb2.Term = &mir.If{Cond: cp(cmp), Then: bb4, Else: bb5}
+	add(bb3, 0, &mir.Use{X: cp(lo)})
+	bb3.Term = &mir.Return{}
+	add(bb4, lo, &mir.Binary{Op: "+", X: cp(mid), Y: k(it, 1)})
+	bb4.Term = &mir.Goto{To: bb6}
+	add(bb5, hi, &mir.Use{X: cp(mid)})
+	bb5.Term = &mir.Goto{To: bb6}
+	bb6.Term = &mir.Goto{To: bb1}
+	run(f)
+	if got := checks(f); got != 0 {
+		t.Errorf("%d checks left, want 0", got)
+	}
+	for _, b := range f.Blocks {
+		for _, s := range b.Stmts {
+			if a, ok := s.(*mir.Assign); ok && a.Dst.Local == half {
+				if bin, ok := a.X.(*mir.Binary); ok && bin.Op != ">>" {
+					t.Errorf("half = span %s 2, want >>", bin.Op)
+				}
+			}
+		}
+	}
+}
+
 func TestForwardAndFacts(t *testing.T) {
 	u := types.NewUniverse()
 	s := u.Basic(types.String)

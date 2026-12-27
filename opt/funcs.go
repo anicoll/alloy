@@ -71,7 +71,7 @@ func markNoAlloc(p *mir.Program) {
 				case *mir.Assign:
 					if in, ok := s.X.(*mir.Intrinsic); ok {
 						switch in.Op {
-						case hir.MemAlloc, hir.MemRealloc, hir.DropAt, hir.IfaceMake:
+						case hir.MemAlloc, hir.MemAllocZero, hir.MemRealloc, hir.DropAt, hir.IfaceMake:
 							return true
 						}
 					}

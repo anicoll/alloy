@@ -43,7 +43,7 @@ func stackLists(u *types.Universe, f *mir.Func) {
 		for _, s := range b.Stmts {
 			flow.Stmt(s, visit)
 			if a, ok := s.(*mir.Assign); ok && len(a.Dst.Proj) == 0 {
-				if in, ok := a.X.(*mir.Intrinsic); ok && in.Op == hir.MemAlloc {
+				if in, ok := a.X.(*mir.Intrinsic); ok && (in.Op == hir.MemAlloc || in.Op == hir.MemAllocZero) {
 					alloc[a.Dst.Local] = a
 				}
 			}

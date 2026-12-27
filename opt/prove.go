@@ -2,6 +2,7 @@ package opt
 
 import (
 	"fmt"
+	"math/bits"
 	"slices"
 
 	"github.com/anicoll/alloy/hir"
@@ -21,6 +22,9 @@ type prover struct {
 	g *flow.Graph
 	// src is the place a local borrows, if its only definition is that Ref.
 	src map[mir.LocalID]mir.Place
+	// defn is a local's only definition, for recognising shapes such as
+	// base + (hi-base)/2 across temporaries.
+	defn map[mir.LocalID]mir.Rvalue
 	// same is the reference a local is a copy of, if both are set once.
 	same map[mir.LocalID]mir.LocalID
 	// muts lists the places a local may hold a mutable borrow of.
@@ -38,6 +42,7 @@ const maxFacts = 600 // beyond this, start again with none (always safe)
 
 func prove(f *mir.Func, o Options) {
 	p := &prover{f: f, g: flow.NewGraph(f), src: map[mir.LocalID]mir.Place{}, muts: map[mir.LocalID][]mir.Place{}, same: map[mir.LocalID]mir.LocalID{},
+		defn: map[mir.LocalID]mir.Rvalue{},
 		defs: make([]int, len(f.Locals)), exposed: make([]bool, len(f.Locals)), ids: map[string]int{}}
 	p.scan()
 	p.homes()
@@ -80,6 +85,17 @@ func prove(f *mir.Func, o Options) {
 					p.stmt(s, st)
 					continue
 				}
+			case *mir.Assign:
+				// x / 2^k is x >> k when x >= 0 is known: one shift in
+				// place of the bias sequence a signed division needs.
+				if b, ok := st.X.(*mir.Binary); ok && b.Op == "/" && !o.NoBoundsElim {
+					if a, aok := p.term(b.X); aok && s.nonNeg(a) && b.Y.Kind == mir.OpConst {
+						if c, isC := b.Y.Const.(int64); isC && c >= 2 && c&(c-1) == 0 {
+							b.Op = ">>"
+							b.Y.Const = int64(bits.TrailingZeros64(uint64(c)))
+						}
+					}
+				}
 			}
 			p.stmt(s, st)
 			out = append(out, st)
@@ -95,6 +111,7 @@ func (p *prover) scan() {
 			case *mir.Assign:
 				if len(s.Dst.Proj) == 0 {
 					p.defs[s.Dst.Local]++
+					p.defn[s.Dst.Local] = s.X
 					if u, ok := s.X.(*mir.Use); ok && u.X.Kind != mir.OpConst && len(u.X.Place.Proj) == 0 &&
 						p.f.Locals[s.Dst.Local].Type.Kind == types.Ref {
 						p.same[s.Dst.Local] = u.X.Place.Local
@@ -114,6 +131,7 @@ func (p *prover) scan() {
 		if p.defs[l] != 1 {
 			delete(p.src, mir.LocalID(l))
 			delete(p.same, mir.LocalID(l))
+			delete(p.defn, mir.LocalID(l))
 		}
 	}
 	// Follow mutable borrows through copies and aggregates.
@@ -495,45 +513,66 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 		small := b.kind == tConst && b.n >= 0 && b.n <= 1<<32
 		switch op {
 		case "+":
-			if !small || a.kind != tLocal {
-				break
-			}
-			if b.n == 0 {
-				copyOf(x.X.Place.Local)
-				break
-			}
-			// The sum must not wrap: a+1 is safe below any int, and no list
-			// is anywhere near 1<<62 long (maxListLen in check).
-			safe := false
-			var above, below []fact
-			for k := range s {
-				if (k.kind == fLT || k.kind == fLE) && k.a.kind == tConst && k.b == a {
-					below = append(below, k)
+			if small && a.kind == tLocal {
+				if b.n == 0 {
+					copyOf(x.X.Place.Local)
+					break
 				}
-				if (k.kind == fLT || k.kind == fLE) && k.a == a {
-					if k.kind == fLT {
-						above = append(above, k)
-						safe = safe || b.n == 1
+				// The sum must not wrap: a+1 is safe below any int, and no list
+				// is anywhere near 1<<62 long (maxListLen in check).
+				safe := false
+				var above, below []fact
+				for k := range s {
+					if (k.kind == fLT || k.kind == fLE) && k.a.kind == tConst && k.b == a {
+						below = append(below, k)
 					}
-					safe = safe || k.b.kind == tLen || k.b.kind == tConst && k.b.n < 1<<62
+					if (k.kind == fLT || k.kind == fLE) && k.a == a {
+						if k.kind == fLT {
+							above = append(above, k)
+							safe = safe || b.n == 1
+						}
+						safe = safe || k.b.kind == tLen || k.b.kind == tConst && k.b.n < 1<<62
+					}
 				}
-			}
-			if !safe {
+				if !safe {
+					break
+				}
+				lt(a, v)
+				// Constant lower bounds still hold, stated the same way so that
+				// they survive the join at a loop header.
+				for _, k := range below {
+					out = append(out, fact{kind: k.kind, a: k.a, b: v})
+				}
+				if s.nonNeg(a) {
+					nonneg()
+				}
+				if b.n == 1 {
+					for _, k := range above {
+						le(v, k.b)
+					}
+				}
 				break
 			}
-			lt(a, v)
-			// Constant lower bounds still hold, stated the same way so that
-			// they survive the join at a loop header.
-			for _, k := range below {
-				out = append(out, fact{kind: k.kind, a: k.a, b: v})
-			}
-			if s.nonNeg(a) {
-				nonneg()
-			}
-			if b.n == 1 {
-				for _, k := range above {
-					le(v, k.b)
+			if base, hi, strict, lens, ok := p.midpoint(s, x); ok {
+				le(base, v)
+				if strict {
+					lt(v, hi)
+				} else {
+					le(v, hi)
 				}
+				for _, l := range lens {
+					le(v, l)
+					if strict {
+						lt(v, l)
+					}
+				}
+				nonneg()
+				break
+			}
+			if a.kind == tLocal && b.kind == tLocal && s.nonNeg(a) && s.nonNeg(b) && s.bounded(a) && s.bounded(b) {
+				le(a, v)
+				le(b, v)
+				nonneg()
 			}
 		case "-":
 			if small && s.nonNeg(a) {
@@ -546,6 +585,16 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 					nonneg()
 				}
 			}
+			if a.kind == tLocal && b.kind == tLocal && s.nonNeg(a) && s.nonNeg(b) {
+				// No wrap: a-b stays within [-(1<<47), 1<<47].
+				le(v, a)
+				if s.less(b, a, false) {
+					nonneg()
+					if s.less(b, a, true) {
+						le(konst(1), v)
+					}
+				}
+			}
 		case "%":
 			if s.nonNeg(a) && s.nonNeg(b) {
 				nonneg()
@@ -556,6 +605,10 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 			if s.nonNeg(a) && s.nonNeg(b) {
 				nonneg()
 				le(v, a)
+				if s.less(konst(0), a, true) && b.kind == tConst &&
+					((op == "/" && b.n >= 2) || (op == ">>" && b.n >= 1 && b.n < 63)) {
+					lt(v, a)
+				}
 			}
 		case "&":
 			for _, m := range []term{a, b} {
@@ -578,6 +631,61 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 		}
 	}
 	return out
+}
+
+// midpoint recognises the binary-search midpoint base + (hi-base)/k (or
+// >> k) among the operands of a "+", through single-definition temporaries.
+// When 0 <= base <= hi is known and hi is bounded, nothing wraps and the
+// result t satisfies base <= t <= hi, and t < hi when base < hi, because
+// (hi-base)/k is at most hi-base-1 then. It returns the base and hi terms,
+// whether base < hi is known, and the lengths hi is at most.
+func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, bool) {
+	whole := func(o mir.Operand) (mir.LocalID, bool) {
+		l := o.Place.Local
+		return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && signed(p.f.Locals[l].Type)
+	}
+	for _, pair := range [2][2]mir.Operand{{x.X, x.Y}, {x.Y, x.X}} {
+		base, ok1 := whole(pair[0])
+		div, ok2 := whole(pair[1])
+		if !ok1 || !ok2 {
+			continue
+		}
+		d, ok := p.defn[div].(*mir.Binary)
+		if !ok || d.Y.Kind != mir.OpConst {
+			continue
+		}
+		k, isK := d.Y.Const.(int64)
+		if !isK || !(d.Op == "/" && k >= 2 || d.Op == ">>" && k >= 1 && k < 63) {
+			continue
+		}
+		span, ok := whole(d.X)
+		if !ok {
+			continue
+		}
+		sub, ok := p.defn[span].(*mir.Binary)
+		if !ok || sub.Op != "-" {
+			continue
+		}
+		hi, ok1 := whole(sub.X)
+		at, ok2 := whole(sub.Y)
+		if !ok1 || !ok2 || at != base {
+			continue
+		}
+		tb, th := local(base), local(hi)
+		if !s.nonNeg(tb) || !s.less(tb, th, false) || !s.bounded(th) {
+			continue
+		}
+		// Lengths hi is at most, so the caller can bound the result by them
+		// directly: that is what survives hi = mid at the loop-head join.
+		var lens []term
+		for k := range s {
+			if (k.kind == fLT || k.kind == fLE) && k.a == th && k.b.kind == tLen {
+				lens = append(lens, k.b)
+			}
+		}
+		return tb, th, s.less(tb, th, true), lens, true
+	}
+	return term{}, term{}, false, nil, false
 }
 
 var negate = map[string]string{"<": ">=", ">=": "<", ">": "<=", "<=": ">", "==": "!=", "!=": "=="}
