@@ -16,7 +16,7 @@ type mutation struct {
 
 var mutations = []mutation{
 	{"read under an exclusive borrow", "conflicts.go", "case flow.Read, flow.Borrow:\n\t\treturn l.mut", "case flow.Read, flow.Borrow:\n\t\treturn false"},
-	{"write under a borrow", "conflicts.go", "return !b.throughRef(l.place, len(p.Proj))", "return false"},
+	{"write under a borrow", "conflicts.go", "return !l.past && !b.throughRef(l.place, len(p.Proj))", "return false"},
 	{"move under a borrow", "conflicts.go", "len(p.Proj))\n\t}\n\treturn true", "len(p.Proj))\n\t}\n\treturn false"},
 	{"any index is the same", "conflicts.go", "x, y := a.Proj[i], b.Proj[i]", "x, y := a.Proj[i], b.Proj[i]\n\t\tif x.Kind == mir.ProjIndex {\n\t\t\treturn false\n\t\t}"},
 	{"operands of one aggregate", "conflicts.go", "or(extra, b.value(s, st))", "_ = b.value"},
@@ -36,6 +36,8 @@ var mutations = []mutation{
 	{"loan of a window", "loans.go", "case *mir.Window:\n\t\tif b.reborrow(s, r.Place, out) {\n\t\t\tbreak\n\t\t}\n\t\tout.Set(b.site[a])", "case *mir.Window:\n\t\tif b.reborrow(s, r.Place, out) {\n\t\t\tbreak\n\t\t}"},
 	{"loans of parameters", "loans.go", "s.of[l.param].Set(i)", "_ = i"},
 	{"changing closure is exclusive", "loans.go", "l.mut = true\n\t\t\t\t}", "}"},
+	{"changing closure in a value", "loans.go", "carriesFunc(t, nil) && c.changer(l.place)", "t.Kind == types.Func && c.changer(l.place)"},
+	{"copies of a value with a changing closure", "loans.go", "carriesFunc(t, nil) && hasRef(t)", "t.Kind == types.Ref && carriesFunc(t, nil)"},
 	{"copies of a changing closure", "loans.go", "b.relend(s)", "_ = b.relend"},
 	{"assignment takes the loans", "loans.go", "s.of[l] = in.Clone()", "_ = l"},
 	{"store into a field", "loans.go", "\t\ts.of[l].Or(in)\n\t}\n}", "\t}\n}"},
@@ -72,7 +74,7 @@ var mutations = []mutation{
 	{"found: an argument itself or what it borrows", "lends.go", "\treturn hir.Itself\n}", "\treturn hir.Inside\n}"},
 	{"found: what is stored", "lends.go", "b.find(&b.f.Lends.Store[p-1][l.param-1], b.part(l))", "_ = p"},
 	{"found: again for the callers", "lends.go", "if !queued[g] {", "if false {"},
-	{"a store of a local", "lends.go", "ok = ok && b.throughRef(l.place, 0)", "_ = l"},
+	{"a store of a local", "lends.go", "ok = ok && b.far(l)", "_ = l"},
 	{"a store of an argument in itself", "lends.go", "ok = false // itself", "_ = l"},
 	{"a store into a captured variable", "lends.go", "ok := !b.f.IsClosure || p != env", "ok := true"},
 	{"changers in tasks", "funcs.go", "task = task || has(&s.Args[i])", "task = task || false && has(&s.Args[i])"},

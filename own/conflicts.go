@@ -40,7 +40,7 @@ func (b *borrows) clash(l *loan, p mir.Place, a flow.Acc) bool {
 		return l.mut
 	case flow.Write, flow.Drop, flow.Dead:
 		// Replacing or discarding a reference leaves its referent alone.
-		return !b.throughRef(l.place, len(p.Proj))
+		return !l.past && !b.throughRef(l.place, len(p.Proj))
 	}
 	return true
 }
@@ -350,7 +350,7 @@ func (b *borrows) checkReturn(s *lstate, pos ast.Pos) {
 				"return the concrete type, or an owned interface value")
 			return
 		}
-		if l.param < 0 && !b.throughRef(l.place, 0) {
+		if l.param < 0 && !b.far(l) {
 			b.returnsLocal(l, pos)
 		}
 	})
