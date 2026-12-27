@@ -1,0 +1,10 @@
+// error: cannot use b (a borrowed Bad) as error
+package main
+
+type Bad struct{ s string }
+
+func (b Bad) Error() string { return "x" }
+
+func f(b Bad) Result[int] { return Err(b) }
+
+func main() { _ = f(Bad{"a"}) }

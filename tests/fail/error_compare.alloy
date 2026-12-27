@@ -1,0 +1,7 @@
+// error: errors can't be compared
+package main
+
+func main() {
+	a, b := errorf("x"), errorf("x")
+	_ = a == b
+}

@@ -95,7 +95,7 @@ starting with `__` can be called only by the checker's desugaring and by std.
 | Source | Becomes |
 |---|---|
 | `map[K]V`, `chan T`, `Task[T]`, `shared[T]`, `Mutex[T]`, `Atomic` | structs `Map[K, V]`, `Chan[T]`, `Task[T]`, `Shared[T]`, `Mutex[T]`, `Atomic` |
-| `Option[T]`, `Result[T]`, `error` | `enum Option[T] { None; Some(T) }`, `enum Result[T] { Ok(T); Err(error) }` (`Result[void]` has an empty `Ok`), `struct error { ... }` with `message() &string` |
+| `Option[T]`, `Result[T]`, `error` | `enum Option[T] { None; Some(T) }`, `enum Result[T] { Ok(T); Err(error) }` (`Result[void]` has an empty `Ok`), `struct error { body *__ErrorBody }`: the context and a `__Failure`, the interface value that type patterns look at (`__Plain` for an error that is only a text). `__error_of` makes an error of a value, `__take_failure` takes the value out |
 | `make(chan T, n)`, `make(map[K]V)`, `shared(v)`, `mutex(v)`, `atomic(n)`, `errorf` | `__chan_new[T](n)`, `__map_new[K, V]()`, functions `shared`, `mutex`, `atomic` |
 | `a + b`, `a == b`, `a < b` on strings | `__str_concat(a, b)`, `__str_eq(a, b)`, `__str_cmp(a, b) int` |
 | `s += t` | `s.append(t)`: method on `mut string` |
