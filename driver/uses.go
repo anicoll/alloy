@@ -26,7 +26,7 @@ func ReportUses(dir, module string, w io.Writer) error {
 	if err != nil || p == nil || p.Modules[module] == nil {
 		return err
 	}
-	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}, Uses: new([]check.Use), C: new([]check.CUse)}}
+	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, StdNames: stdNames(), User: map[string][]*ast.File{}, Uses: new([]check.Use), C: new([]check.CUse)}}
 	if err := l.embeddedPrelude(); err != nil {
 		return err
 	}

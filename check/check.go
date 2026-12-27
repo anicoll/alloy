@@ -23,8 +23,12 @@ import (
 type Input struct {
 	Prelude []*ast.File
 	Std     map[string][]*ast.File
-	User    map[string][]*ast.File
-	Info    *Info // filled in when not nil, for editor tools
+	// StdNames names every std package, parsed or not. Only the
+	// packages a program imports are parsed into Std, so a hint
+	// that a name is a std package must look here, not in Std.
+	StdNames map[string]bool
+	User     map[string][]*ast.File
+	Info     *Info // filled in when not nil, for editor tools
 	// Imports and Prefixes are set for a program with an alloy.mod: what each
 	// import of a package of the program's or of a module means, and what the
 	// symbols of each package of User start with.

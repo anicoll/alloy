@@ -32,6 +32,23 @@ func TestScanImports(t *testing.T) {
 	}
 }
 
+// stdNames names every std package without parsing any of them: the
+// checker's missing-import hint depends on it for packages the
+// program does not import.
+func TestStdNames(t *testing.T) {
+	names := stdNames()
+	for _, want := range []string{"strings", "compress/flate", "http"} {
+		if !names[want] {
+			t.Errorf("stdNames missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"prelude", "bogus", "fmt"} {
+		if names[unwanted] {
+			t.Errorf("stdNames has unwanted %q", unwanted)
+		}
+	}
+}
+
 // neededStd follows imports of user files into std, and std's own imports
 // in turn, without parsing the packages it is not given.
 func TestNeededStd(t *testing.T) {

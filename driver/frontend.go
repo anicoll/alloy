@@ -87,6 +87,23 @@ func (l *loader) embedded(needed map[string]bool) error {
 	})
 }
 
+// stdNames lists the import path of every std package, from the
+// tree alone: no file is read, let alone parsed. The checker needs
+// the whole list for its missing-import hints even though only the
+// imported packages are parsed into Std.
+func stdNames() map[string]bool {
+	names := map[string]bool{}
+	_ = fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && source(p) {
+			if dir := path.Dir(p); dir != "prelude" {
+				names[dir] = true
+			}
+		}
+		return nil
+	})
+	return names
+}
+
 // stdImport reports whether an import path names a std package: a plain
 // path whose first part has no dot (module paths have one) and is not
 // relative. "fmt" is not in std, but the checker treats it as one, so it
@@ -333,7 +350,7 @@ func (l *loader) failed(o *Options) bool {
 // frontend runs everything before code generation. A nil program with a nil
 // error means there is nothing left to do.
 func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
-	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, User: map[string][]*ast.File{}}, tests: o.tests}
+	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, StdNames: stdNames(), User: map[string][]*ast.File{}}, tests: o.tests}
 	l.d.Source = stdSource
 	if err := l.embeddedPrelude(); err != nil {
 		return nil, err
