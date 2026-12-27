@@ -1,0 +1,17 @@
+// error: "q" can't hold a borrow of itself
+// The borrow goes into a list in the tuple.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	a := str()
+	xs := []Option[&string]{Some(a)}
+	q := (str(), xs)
+	q.1.append(Some(q.0))
+	r := q
+	r.0 = str()
+	fmt.Println(r.1)
+}

@@ -1,0 +1,16 @@
+// error: "xs" can't hold a borrow of itself
+// One element of an array borrows from another, and the array is copied over.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	xs := [2](string, Option[&string]){(str(), none), (str(), none)}
+	xs[1].1 = Some(xs[0].0)
+	ys := xs
+	ys[0].0 = str()
+	fmt.Println(ys[1].1)
+}

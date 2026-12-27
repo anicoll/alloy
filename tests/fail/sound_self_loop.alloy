@@ -1,0 +1,19 @@
+// error: "q" can't hold a borrow of itself
+// The borrow of itself comes from an earlier round.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	q := (str(), none)
+	for i := 0; i < 2; i++ {
+		if i == 1 { fmt.Println(q.1) }
+		q.1 = Some(q.0)
+	}
+	r := q
+	r.0 = str()
+	fmt.Println(r.1)
+}

@@ -1,0 +1,17 @@
+// error: "q" can't hold a borrow of itself
+// swap puts the borrow into the tuple.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	q := (str(), none)
+	o := Some(q.0)
+	swap(q.1, o)
+	r := q
+	r.0 = str()
+	fmt.Println(r.1)
+}

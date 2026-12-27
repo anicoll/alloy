@@ -1,0 +1,17 @@
+// error: "xs" can't hold a borrow of itself
+// An element of a list borrows from the element itself. The list keeps the
+// borrow, and forgets it when it moves.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	xs := [](string, Option[&string]){(str(), none)}
+	xs[0].1 = Some(xs[0].0)
+	ys := xs
+	ys[0].0 = str()
+	fmt.Println(ys[0].1)
+}

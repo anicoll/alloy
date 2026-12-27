@@ -222,6 +222,8 @@ result, channel element and `own` parameter:
    is an error that suggests `.clone()`. A struct field or enum payload can't be
    an `Option`, tuple or other type with a borrow in it either. A local list, map
    or channel can hold an `Option` or tuple that borrows; it then borrows itself.
+   A value can't hold a borrow of one of its own parts, as in `q.1 = Some(q.0)`:
+   it could be moved, and the borrow would stay behind.
    A func type may have borrows in its signature anywhere.
    A func value that is owned or stored (in a struct, list, map or `own`
    parameter) never borrows, whatever way it got there, so a function may keep

@@ -1,0 +1,16 @@
+// error: "q" can't hold a borrow of itself
+// The borrow is of an element of a list in the tuple.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	q := ([]string{str()}, none)
+	q.1 = Some(q.0[0])
+	r := q
+	r.0[0] = str()
+	fmt.Println(r.1)
+}

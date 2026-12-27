@@ -42,6 +42,10 @@ promises.
   were accepted, and could read freed memory. A type argument of a declared
   struct or enum that borrows is now an error where it is inferred too, not only
   where it is written. Store the value itself, made with `.clone()`.
+- A tuple, list or other value that borrows can't hold a borrow of one of its own
+  parts, as in `q.1 = Some(q.0)` or `xs[0].1 = Some(xs[1].0)`. Such programs were
+  accepted, and read freed memory once the value had moved. Keep the two in
+  separate variables, or store a copy made with `.clone()`.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`

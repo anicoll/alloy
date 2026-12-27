@@ -454,8 +454,22 @@ func (b *borrows) store(s *lstate, dst mir.Place, in flow.Bits, pos ast.Pos) {
 		return
 	}
 	if b.holds[l] {
+		b.selfBorrow(l, in, pos)
 		s.of[l].Or(in)
 	}
+}
+
+// selfBorrow refuses a value that borrows from itself: it could be moved, and
+// the borrow would point to where it was.
+func (b *borrows) selfBorrow(l mir.LocalID, in flow.Bits, pos ast.Pos) {
+	if !hasRef(b.f.Locals[l].Type) || b.sticky[l] {
+		return
+	}
+	in.Each(func(i int) {
+		if k := &b.loans[i]; k.param < 0 && k.view == nil && k.place.Local == l && !b.throughRef(k.place, 0) {
+			b.report(pos, fmt.Sprintf("%q can't hold a borrow of itself", placeName(b.f, mir.L(l))), "store a copy made with .clone(), or keep the two in separate variables")
+		}
+	})
 }
 
 // storeThrough handles writing borrows to whatever the reference in r points
@@ -485,6 +499,7 @@ func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.P
 	}
 	for _, t := range roots {
 		if b.holds[t] {
+			b.selfBorrow(t, in, pos)
 			s.of[t].Or(in)
 		}
 	}

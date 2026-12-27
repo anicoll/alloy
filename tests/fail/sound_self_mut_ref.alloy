@@ -1,0 +1,17 @@
+// error: "q" can't hold a borrow of itself
+// The borrow gets into the tuple through a mutable reference to it.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	q := (str(), none)
+	m := &mut q
+	m.1 = Some(m.0)
+	r := q
+	r.0 = str()
+	fmt.Println(r.1)
+}
