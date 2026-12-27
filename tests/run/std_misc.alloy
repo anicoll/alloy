@@ -26,7 +26,7 @@ func main() {
 	r := strconv.Atoi("z").map_err(func(e error) error { return errors.Wrap(e, "outer") })
 	match r {
 		Ok(_) => {}
-		Err(e) => fmt.Println(e.message(), errors.Is(e, errors.New("x")))
+		Err(e) => fmt.Println(e.message(), errors.Is(e, NotFound))
 	}
 	s := "  Hello, World  "
 	fmt.Println(strings.IndexByte(s, 'o'), strings.IndexAny(s, "Wx"), strings.ContainsRune(s, 'W'), strings.ContainsAny(s, "xyz"))

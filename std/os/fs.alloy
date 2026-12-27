@@ -242,7 +242,7 @@ func __temp(dir string, pattern string, is_dir bool) Result[(int, string)] {
 			after = i + 1
 		}
 	}
-	if where[len(where) - 1] != '/' {  // macOS's TMPDIR ends in one
+	if where[len(where) - 1] != '/' { // macOS's TMPDIR ends in one
 		where += "/"
 	}
 	where += pattern[:at]

@@ -1,0 +1,78 @@
+// What sort of failure a request ends in, against servers that stop too early.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"http"
+	"net"
+	"time"
+)
+
+func serve(l net.Listener, reply string, hang bool) {
+	c := l.Accept().unwrap()
+	b := make([]byte, 4096)
+	_ = c.Read(b)
+	_ = c.Write([]byte(reply))
+	if hang {
+		_ = c.Read(b)
+	}
+}
+
+func one(name string, reply string, hang bool) {
+	l := net.Listen("tcp", "127.0.0.1:0").unwrap()
+	scope {
+		go serve(l, reply, hang)
+		c := http.NewClient()
+		c.Timeout = 5 * time.Second
+		if hang {
+			c.Timeout = 200 * time.Millisecond
+		}
+		c.MaxBodyBytes = 100
+		match c.Get("http://" + l.Addr() + "/") {
+			Ok(_) => fmt.Println(name, "ok")
+			Err(e) => fmt.Println(name, "|", e, "|", errors.Of(e), errors.Has[net.Error](e), net.IsTimeout(e))
+		}
+	}
+}
+
+// piecewise reads the body with Open.
+func piecewise(name string, reply string) {
+	l := net.Listen("tcp", "127.0.0.1:0").unwrap()
+	scope {
+		go serve(l, reply, false)
+		c := http.NewClient()
+		match c.Open(http.NewRequest("GET", "http://" + l.Addr() + "/")) {
+			Ok(r) => {
+				res := r
+				b := make([]byte, 100)
+				for {
+					match res.Read(b) {
+						Ok(n) => if n == 0 { break }
+						Err(e) => {
+							fmt.Println(name, "|", e, "|", errors.Of(e))
+							break
+						}
+					}
+				}
+			}
+			Err(e) => fmt.Println(name, "|", e)
+		}
+	}
+}
+
+func main() {
+	one("nothing", "", false)
+	one("half a header", "HTTP/1.1 200 OK\r\nCont", false)
+	one("cut", "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nabc", false)
+	one("cut in a chunk", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\nabc", false)
+	one("cut after a chunk", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n", false)
+	one("bad chunk", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n", true)
+	one("too large", "HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\nabc", false)
+	one("chunks too large", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n500\r\nabc", false)
+	one("silence", "", true)
+	piecewise("cut", "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nabc")
+	piecewise("cut in a chunk", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\nabc")
+	piecewise("cut after a chunk", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n")
+	piecewise("bad chunk", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nxyz\r\n")
+}

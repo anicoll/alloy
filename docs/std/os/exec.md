@@ -51,6 +51,28 @@ Uses: exec
 
 ## Types
 
+### Cancelled
+
+```
+type Cancelled struct {
+	Path string
+}
+```
+
+Cancelled is the error of a program whose task was cancelled.
+
+```
+func (c Cancelled) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (c Cancelled) Kind() errors.Kind
+```
+
+Kind says what sort of failure it is, for errors.Is.
+
 ### Cmd
 
 ```
@@ -101,6 +123,31 @@ func (c Cmd) StartAll() Result[Process]
 StartAll is Start with standard error on a pipe too.
 
 Uses: exec
+
+### Error
+
+```
+type Error struct {
+	Path string
+	Code int
+	// unexported fields
+}
+```
+
+Error is a program that couldn't be started or waited for: its name and the
+system's error number.
+
+```
+func (e Error) Error() string
+```
+
+Error is the text of the error.
+
+```
+func (e Error) Kind() errors.Kind
+```
+
+Kind says what sort of failure it is, for errors.Is.
 
 ### Output
 

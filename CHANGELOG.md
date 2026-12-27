@@ -13,6 +13,10 @@ promises.
   `Error() string` becomes an `error`, and a type pattern reads it back, as in
   `if b BadLine := e`. `context`, `errors.Wrap` and `errorf("..: %w", e)` add text
   and keep what the error is. See [`docs/SPEC.md`](docs/SPEC.md) §4.2.
+- `errors.Kind`, with `errors.Is`, `Of`, `NewOf` and `Has`, tells what sort of
+  failure an error of std is: a file that isn't there from one that may not be
+  read, a timeout, input that ended too early. `os.Error`, `net.Error`,
+  `exec.Error` and `json.Error` have fields for what failed and where.
 - An interface `I` that asks for `clone() I` is implemented by every type that
   can be cloned, not only by those that declare such a method. The same goes for
   `I` as a constraint.
@@ -33,6 +37,13 @@ promises.
   returned a borrow. A function that returns `e.message()` as `&string` must
   return `string`, and one that keeps it in a variable that holds borrows must
   make that a `string`. `.clone()` after it is no longer needed.
+- **Breaking:** `errors.Is` takes an `errors.Kind` instead of another error, whose
+  text it compared: write `errors.Is(e, NotFound)`, or a type pattern.
+- `net.IsTimeout` and `net.IsCancelled` go by the kind of an error, not by how its
+  text ends. They now know the errors of `time.WithTimeout` and `os/exec` too. An
+  error of your own that is only a text ending in "i/o timeout" is no timeout any
+  more: make it with `errors.NewOf(Timeout, "..")`.
+- `bufio` says why a read failed, not only that it did.
 - `%w` in `errorf` must come last in the format, after a colon and a space, and
   take an error. It was the same as `%v`: write that to put in only the text.
 - `http` is stricter where two programs on one HTTP/1.1 connection could read it

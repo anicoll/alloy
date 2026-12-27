@@ -29,8 +29,10 @@ const h2Driver = `package main
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"http"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -141,6 +143,13 @@ func op(c http.Client, what string) Result[string] {
 		buf := make([]byte, n)
 		got := res.Read(buf)?
 		return Ok(fmt.Sprintf("%d read %t", res.Status, got > 0))
+	}
+	if verb == "kind" {
+		// What sort of failure a request ends in.
+		match op(c, "get,0," + url) {
+			Ok(_) => return Ok("none")
+			Err(e) => return Ok(fmt.Sprintf("%v %v: %v", errors.Of(e), net.IsTimeout(e), e))
+		}
 	}
 	if verb == "cancel" {
 		timed := time.WithTimeout(time.Millisecond * time.Duration(n), func() Result[string] {
@@ -1253,4 +1262,51 @@ func TestHTTP2ClientStuck(t *testing.T) {
 		c.want(c.run("timeout=1000", "par=3", "get,0,"+gone+"/", "get,0,"+gone+"/", "get,0,"+gone+"/"),
 			timeout, timeout, timeout, ok, ok)
 	})
+}
+
+// What an error is survives the connection's shared state.
+func TestHTTP2ClientKinds(t *testing.T) {
+	c := h2DriverBuild(t)
+	u32 := func(v uint32) []byte { return binary.BigEndian.AppendUint32(nil, v) }
+	drain := func(w *h2Conn) {
+		for {
+			if _, err := w.read(); err != nil {
+				return
+			}
+		}
+	}
+	for _, k := range []struct {
+		name  string
+		serve func(w *h2Conn)
+		want  string
+	}{
+		{"closed", func(w *h2Conn) { w.request() }, "EOF false: http: the server closed the connection"},
+		{"closed in the body", func(w *h2Conn) {
+			if r, ok := w.request(); ok {
+				w.reply(r.id, 0, ":status", "200")
+				w.send(h2Data, 0, r.id, []byte("some"))
+			}
+		}, "EOF false"},
+		{"silence", func(w *h2Conn) { drain(w) }, "Timeout true"},
+		{"a body too large", func(w *h2Conn) {
+			if r, ok := w.request(); ok {
+				w.reply(r.id, 0, ":status", "200", "content-length", "2000")
+				drain(w)
+			}
+		}, "TooLarge false"},
+		{"reset", func(w *h2Conn) {
+			if r, ok := w.request(); ok {
+				w.send(h2Reset, 0, r.id, u32(8))
+				drain(w)
+			}
+		}, "Other false: http: the server reset the stream (error 8)"},
+	} {
+		u := c.frames(func(w *h2Conn) {
+			w.send(h2Settings, 0, 0, nil)
+			k.serve(w)
+		})
+		if got := c.run("timeout=1000", "max=1000", "kind,0,"+u+"/"); len(got) != 1 || !strings.HasPrefix(got[0], k.want) {
+			t.Errorf("%s: %q, want %q", k.name, got, k.want)
+		}
+	}
 }
