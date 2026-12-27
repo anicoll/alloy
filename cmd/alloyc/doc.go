@@ -4,11 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/doc"
+	"github.com/anicoll/alloy/driver"
 	"github.com/anicoll/alloy/mod"
 )
 
@@ -18,6 +20,9 @@ func docCommand(args []string) int {
 		fmt.Println("standard packages: " + strings.Join(doc.StdPackages(), " "))
 		fmt.Println("alloyc doc <package>[.<symbol>] or alloyc doc <directory> [symbol]")
 		return 0
+	}
+	if args[0] == "-lends" {
+		return lendsCommand(args[1:])
 	}
 	what, symbol := args[0], ""
 	if len(args) > 1 {
@@ -50,6 +55,9 @@ func docCommand(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "alloyc:", err)
 		return 1
+	}
+	if p.Dir != "" {
+		addLends(p) // left out when the package has errors
 	}
 	var found []doc.Symbol
 	if symbol != "" {
@@ -91,4 +99,74 @@ func modulePackage(what, symbol string) (*doc.Package, string, error) {
 		}
 	}
 	return p, symbol, err
+}
+
+func addLends(p *doc.Package) error {
+	lends, err := driver.Lends(p.Dir)
+	if err != nil {
+		return err
+	}
+	at := map[string][]string{}
+	for pos, l := range lends {
+		at[fmt.Sprint(filepath.Clean(pos.File), ":", pos.Line)] = l
+	}
+	for i := range p.Symbols {
+		s := &p.Symbols[i]
+		s.Lends = at[fmt.Sprint(filepath.Clean(s.File), ":", s.Line)]
+	}
+	return nil
+}
+
+// lendsCommand prints what the public functions of a package borrow and keep,
+// or how that differs from an earlier listing. A caller can stop compiling when
+// it changes, and it isn't in a signature.
+func lendsCommand(args []string) int {
+	against, dir := "", "."
+	if len(args) > 1 && args[0] == "-against" {
+		against, args = args[1], args[2:]
+	}
+	if len(args) > 0 {
+		dir = args[0]
+	}
+	p, err := doc.Dir(dir)
+	if err == nil {
+		err = addLends(p)
+	}
+	if errors.Is(err, driver.ErrDiagnostics) {
+		err = fmt.Errorf("the package has errors: see alloyc check %s", dir)
+	}
+	var old []byte
+	if err == nil && against != "" {
+		old, err = os.ReadFile(against)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "alloyc:", err)
+		return 1
+	}
+	now := p.Borrowing()
+	if against == "" {
+		fmt.Print(diag.Escape(now))
+		return 0
+	}
+	lines := func(s string) []string {
+		return strings.Split(strings.TrimSpace(strings.ReplaceAll(s, "\r", "")), "\n")
+	}
+	was, is := lines(string(old)), lines(now)
+	same := true
+	for _, l := range was {
+		if l != "" && !slices.Contains(is, l) {
+			fmt.Println(diag.Escape("- " + l))
+			same = false
+		}
+	}
+	for _, l := range is {
+		if l != "" && !slices.Contains(was, l) {
+			fmt.Println(diag.Escape("+ " + l))
+			same = false
+		}
+	}
+	if !same {
+		return 1
+	}
+	return 0
 }

@@ -24,11 +24,15 @@ type Symbol struct {
 	Doc  string
 	File string
 	Line int
+	// Lends says what the result borrows and what is kept of the arguments.
+	// Whoever makes the package fills it in: it takes a compiler.
+	Lends []string
 }
 
 // Package is what there is to say about a package.
 type Package struct {
 	Name    string
+	Dir     string // "" for a standard package
 	Doc     string
 	Symbols []Symbol // types with their methods after them, then the rest by kind
 }
@@ -115,7 +119,11 @@ func Dir(dir string) (*Package, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("%s: no .alloy files", dir)
 	}
-	return load(files, false)
+	p, err := load(files, false)
+	if p != nil {
+		p.Dir = dir
+	}
+	return p, err
 }
 
 func isSource(name string) bool {
