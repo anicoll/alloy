@@ -561,7 +561,7 @@ func (f *fn) noMember(o *opd, name string, pos ast.Pos) *opd {
 	for t.Kind == types.Ref || t.Kind == types.Box {
 		t = t.Elem
 	}
-	r := f.bad(pos, "%s has no field or method %s (it's a %s)", o.text(), name, c.ts(t))
+	r := f.bad(pos, "%s has no field or method %s (it's %s)", o.text(), name, an(c.ts(t)))
 	switch {
 	case (c.isPrelude(t, "Option") || c.isPrelude(t, "Result")) && f.hasMember(t.Named.Args[0], name):
 		r.help(f, "the value inside has it; take it out with ?, match, if Some(x) := .. or .unwrap()")
@@ -767,7 +767,7 @@ func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	}
 	o := f.container(base)
 	if o == nil {
-		return f.bad(e.Pos, "%s can't be indexed (it's a %s)", base.text(), c.ts(f.noRef(base).t))
+		return f.bad(e.Pos, "%s can't be indexed (it's %s)", base.text(), an(c.ts(f.noRef(base).t)))
 	}
 	if o.t.Kind == types.Struct {
 		return f.callMethod(o, "get", []arg{{e: e.Args[0]}}, nil, e.Pos)
@@ -803,7 +803,7 @@ func (f *fn) slice(e *ast.Slice) *opd {
 	}
 	o := f.container(base)
 	if o == nil || o.t.Kind == types.Struct {
-		return f.bad(e.Pos, "%s can't be sliced (it's a %s)", base.text(), c.ts(f.noRef(base).t))
+		return f.bad(e.Pos, "%s can't be sliced (it's %s)", base.text(), an(c.ts(f.noRef(base).t)))
 	}
 	p := f.asPlace(o)
 	w := &hir.Window{Place: p.x}

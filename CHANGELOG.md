@@ -18,7 +18,8 @@ promises.
   read, a timeout, input that ended too early. `os.Error`, `net.Error`,
   `exec.Error` and `json.Error` have fields for what failed and where.
 - An interface `I` that asks for `clone() I` is implemented by every type that
-  can be cloned, not only by those that declare such a method.
+  can be cloned, not only by those that declare such a method. The same goes for
+  `I` as a constraint.
 - `ServeTLS` and `ListenAndServeTLS` of `http.Server` speak HTTP/2 to clients
   that ask for it, with the same handlers. `Server.HTTP2 = false` turns it off.
   `MaxConns` then limits connections, each with up to 100 requests at once.
@@ -34,7 +35,8 @@ promises.
 
 - **Breaking:** `message()` of an `error` returns a string of its own, where it
   returned a borrow. A function that returns `e.message()` as `&string` must
-  return `string`; `.clone()` after it is no longer needed.
+  return `string`, and one that keeps it in a variable that holds borrows must
+  make that a `string`. `.clone()` after it is no longer needed.
 - **Breaking:** `errors.Is` takes an `errors.Kind` instead of another error, whose
   text it compared: write `errors.Is(e, NotFound)`, or a type pattern.
 - `net.IsTimeout` and `net.IsCancelled` go by the kind of an error, not by how its
