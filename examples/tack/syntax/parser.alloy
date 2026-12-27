@@ -69,11 +69,11 @@ func (p mut parser) expect(w string) Result[void] {
 	return Err(p.unexpected("\"" + w + "\""))
 }
 
-func (p mut parser) ident() Result[string] {
+func (p mut parser) ident() Result[&string] {
 	match p.tokens[p.pos].kind {
 		name(s) => {
 			p.pos++
-			return Ok(s.clone())
+			return Ok(s)
 		}
 		_ => return Err(p.unexpected("a name"))
 	}
@@ -370,7 +370,7 @@ func (p mut parser) postfix() Result[Expr] {
 			p.expect("]")?
 			e = Index(box(e), box(key), line)
 		} else if p.accept(".") {
-			key := Expr.Text(shared(p.ident()?))
+			key := Expr.Text(shared(p.ident()?.clone()))
 			e = Index(box(e), box(key), line)
 		} else {
 			return Ok(e)

@@ -8,10 +8,10 @@ import (
 )
 
 type tokenKind enum {
-	name(string)
+	name(&string)
 	number(float64)
 	text(string)
-	word(string) // a keyword, operator or bracket
+	word(&string) // a keyword, operator or bracket
 	newline      // the end of a statement
 	end          // the end of the script
 }
@@ -48,14 +48,14 @@ func (t token) endsStatement() bool {
 }
 
 type lexer struct {
-	src    string
+	src    &string
 	pos    int
 	line   int
 	tokens []token
 }
 
 func lex(src string) Result[[]token] {
-	l := lexer{src: src.clone(), line: 1}
+	l := lexer{src: src, line: 1}
 	for l.pos < len(src) {
 		l.next()?
 	}
@@ -104,7 +104,7 @@ func (l mut lexer) next() Result[void] {
 		rest := l.src[l.pos:]
 		for _, op := range operators {
 			if strings.HasPrefix(rest, op) {
-				l.add(word(op.clone()))
+				l.add(word(op))
 				l.pos += len(op)
 				return Ok()
 			}
@@ -115,12 +115,12 @@ func (l mut lexer) next() Result[void] {
 }
 
 // take reads the bytes for which want holds.
-func (l mut lexer) take(want func(byte) bool) string {
+func (l mut lexer) take(want func(byte) bool) &string {
 	start := l.pos
 	for l.pos < len(l.src) && want(l.src[l.pos]) {
 		l.pos++
 	}
-	return l.src[start:l.pos].clone()
+	return l.src[start:l.pos]
 }
 
 // str reads a string literal with the escapes \n, \t, \" and \\.

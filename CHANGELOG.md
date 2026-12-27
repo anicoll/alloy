@@ -9,6 +9,10 @@ promises.
 
 ### Added
 
+- `alloyc doc` says what the result of each function of your own package borrows,
+  and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
+  with `-against FILE` compares it with an earlier listing, for libraries. See
+  [`docs/STABILITY.md`](docs/STABILITY.md#what-a-function-borrows).
 - Structs and enums can hold a borrow, as in `type Token struct { text &string }`,
   so a parser needn't copy the text it cuts up. Such a value counts as a borrow of
   what its fields borrow. `&mut` in a field stays an error. The value can't go into

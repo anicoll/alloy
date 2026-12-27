@@ -2,6 +2,7 @@ package doc
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -29,6 +30,9 @@ func (p *Package) Text(symbols []Symbol) string {
 	}
 	for _, s := range symbols {
 		b.WriteString("\n" + s.Sig + "\n")
+		for _, l := range s.Lends {
+			b.WriteString("    (" + l + ")\n")
+		}
 		for _, l := range strings.Split(s.Doc, "\n") {
 			if l != "" {
 				b.WriteString("    " + l + "\n")
@@ -36,6 +40,19 @@ func (p *Package) Text(symbols []Symbol) string {
 		}
 	}
 	return b.String()
+}
+
+// Borrowing is a line for each symbol with something in Lends, in the order of
+// their names: "Parser.next: borrows what p borrows".
+func (p *Package) Borrowing() string {
+	var out []string
+	for _, s := range slices.Concat(p.Symbols, p.Hidden) {
+		if len(s.Lends) > 0 {
+			out = append(out, s.Name+": "+strings.Join(s.Lends, "; ")+"\n")
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, "")
 }
 
 // Page is the Markdown reference for one standard package, written to

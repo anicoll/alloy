@@ -124,6 +124,7 @@ Hello, world!
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
 | `alloyc doc [pkg[.Symbol] or dir [Symbol]]` | documentation from comments; the whole standard library is in [docs/std/](docs/std/) |
+| `alloyc doc -lends [-against file] [dir or path]` | lists what each public function's result borrows and what it keeps, or how that differs from an earlier listing |
 | `alloyc version`, `alloyc help` | |
 
 `-O0` and `-O1` build faster. An unchanged program isn't built twice.

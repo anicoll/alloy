@@ -60,6 +60,32 @@ Removal happens in steps, never at once:
 Deprecation is marked in the source, next to the declaration, so it is
 visible to readers of the standard library as well as to the compiler.
 
+## What a function borrows
+
+What the result of a function borrows is worked out from its body
+([SPEC](SPEC.md) §5 rule 7) and isn't in its signature. A caller can stop
+compiling when it changes, so for a public function it is part of what a
+library promises. For a package that compiles, `alloyc doc` says it under the
+signature, and a listing shows what a release changes:
+
+```sh
+alloyc doc -lends > lends.txt         # save it with a release
+alloyc doc -lends -against lends.txt  # before the next: prints what differs
+```
+
+The second command exits with 1 if anything differs, so CI can run it. A
+result that borrows more, or a parameter that keeps more, can break callers.
+Less of either can't. The public methods of private types are listed too, as
+another package may reach them through a type that embeds one.
+
+What a generic function lends depends on its types, and only those that the
+package uses it with, outside its tests, are looked at. A function with a
+parameter of an interface type counts as one. `-lends` names on the error
+output those that it could look at for some types or for none. A change in them
+can break a caller without a difference in the listing.
+
+The listing is for one package. It follows the rules for tool output above.
+
 ## Language version of a project
 
 There is no project file yet (see #226), so a project cannot name the

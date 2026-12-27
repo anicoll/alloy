@@ -46,6 +46,8 @@ type Input struct {
 	// Uses is filled in when not nil, with what every dependency uses. Nothing
 	// is reported then for what Allow lacks.
 	Uses *[]Use
+	// All keeps the functions of the main package that main doesn't need too.
+	All bool
 }
 
 // Import is an import of the path Path in the package with the key From.
@@ -667,7 +669,9 @@ func (c *checker) reachable(main *hir.Func) []*hir.Func {
 	}
 	visit(main)
 	for _, f := range c.funcs {
-		if c.deps[f] != nil && strings.HasSuffix(f.Sym, ".drop") {
+		p := c.owners[f].pkg
+		all := c.in.All && p != nil && p.kind == pkgUser && p.path == ""
+		if c.deps[f] != nil && (all || strings.HasSuffix(f.Sym, ".drop")) {
 			visit(f)
 		}
 	}

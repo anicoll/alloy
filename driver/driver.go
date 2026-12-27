@@ -39,6 +39,7 @@ type Options struct {
 	NoLTO bool
 
 	running    bool     // the program is run and thrown away
+	all        bool     // keep the functions of the package that main doesn't need
 	tests      bool     // include _test.alloy files and replace main
 	testNames  []string // filled in by the frontend when tests is set
 	benchNames []string
