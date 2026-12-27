@@ -254,6 +254,24 @@ func main() { p := (Some(""[:]), str()); (a, b) := pair(p); set(a, b); p.1 = str
 	{"window_beside_by_a_call", `func pr[A any, B any](a own A, b own B) (A, B) { return (a, b) }
 func main() { xs := []Option[&string]{None, None}; s := str(); l, _ := xs.split_at_mut(1); t := pr(l, Some(s[:])); k := t.1; s = str(); fmt.Println(text(k), str()) }`,
 		`cannot change "s" while "k" still refers to it`},
+	{"window_replaced_by_a_call", `func set[T any](a mut T, b own T) { a = b }
+func main() { xs := []Option[&string]{None, None}; ys := []Option[&string]{None, None}; s := str(); { a, _ := xs.split_at_mut(1); b, _ := ys.split_at_mut(1); set(a, b); a[0] = Some(s) }; s = str(); fmt.Println(ys) }`,
+		`cannot change "s" while "ys" still refers to it`},
+	{"chunks_from_a_call", `func id[T any](a own T) T { return a }
+func main() { xs := []Option[&string]{None, None}; s := str(); { c := id(xs.chunks_mut(1)); for w := range c { w[0] = Some(s) } }; s = str(); fmt.Println(xs) }`,
+		`cannot change "s" while "xs" still refers to it`},
+	{"chunks_replaced_by_a_call", `func set[T any](a mut T, b own T) { a = b }
+func main() { xs := []Option[&string]{None, None}; ys := []Option[&string]{None, None}; s := str(); { a := xs.chunks_mut(1); b := ys.chunks_mut(1); set(a, b); for w := range a { w[0] = Some(s) } }; s = str(); fmt.Println(ys) }`,
+		`cannot change "s" while "ys" still refers to it`},
+	{"taken_from_beside_a_window", `func main() { xs := []Option[&string]{None, None}; s := str(); l, _ := xs.split_at_mut(1); t := (l, Some(s[:])); k := replace(t.1, None); s = str(); fmt.Println(k, str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"text_beside_a_window", `func main() { xs := []Option[&string]{None, None}; s := str(); l, _ := xs.split_at_mut(1); t := (l, s[:]); k := t.1; s = str(); fmt.Println(k, str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+	{"interface_receiver", `type W interface { put(xs mut []Option[&string]) }
+type A struct { t string }
+func (a A) put(xs mut []Option[&string]) { xs[0] = Some(a.t) }
+func main() { xs := []Option[&string]{None}; var w W = A{str()}; w.put(xs); w = A{"b"}; fmt.Println(xs) }`,
+		`cannot change "w" while "xs" still refers to it`},
 	{"windows_swapped", `func main() { xs := []Option[&string]{None, None}; ys := []Option[&string]{None, None}
 	{ s := str(); a, _ := xs.split_at_mut(1); b, _ := ys.split_at_mut(1); swap(a, b); a[0] = Some(s) }; fmt.Println(xs, ys, str()) }`,
 		`"s" does not live long enough: "xs" still refers to it after it is gone`},
