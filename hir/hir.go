@@ -62,6 +62,7 @@ type Func struct {
 	// Lends is set for library functions, whose bodies work through raw pointers.
 	// The checks work it out for the others.
 	Lends  *Lends
+	Clones bool // a clone method: the library takes its result for a value of its own
 	HasGo  bool // contains a task scope of its own (SPEC 8)
 	Inline bool // small prelude function: always inline
 	Cold   bool

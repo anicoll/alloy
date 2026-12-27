@@ -1,0 +1,20 @@
+// error: cannot store a borrowed value through "xs", which outlives this function
+// The list is a parameter.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func fill(xs mut []Option[&string]) {
+	s := str()
+	for w := range xs.chunks_mut(1) {
+		w[0] = Some(s)
+	}
+}
+
+func main() {
+	xs := []Option[&string]{None, None}
+	fill(xs)
+	fmt.Println(xs[0].unwrap(), str())
+}

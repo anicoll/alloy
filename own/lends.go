@@ -3,6 +3,7 @@ package own
 import (
 	"fmt"
 
+	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/mir"
 	"github.com/anicoll/alloy/own/flow"
@@ -59,7 +60,7 @@ func handsOn(f *mir.Func) bool {
 		return true
 	}
 	for _, l := range f.Locals[1 : 1+f.NParams] {
-		if t := l.Type; t.Kind == types.Ref && hasRef(t.Elem) && (t.Mut || changesShared(t.Elem)) {
+		if t := l.Type; lendsOn(t, true) || t.Kind == types.Ref && hasRef(t.Elem) && changesShared(t.Elem) {
 			return true
 		}
 	}
@@ -163,13 +164,16 @@ func (b *borrows) explain(s *lstate, f *mir.Func, i int, o *mir.Operand) {
 func (b *borrows) handsOver(p int, in flow.Bits) bool {
 	env := b.f.NParams // of a closure
 	ok := !b.f.IsClosure || p != env
+	if t := b.f.Locals[p].Type; t.Kind == types.Ref && ownsFuncs(t.Elem) {
+		ok = false // callers go by what func values hold (contents)
+	}
 	in.Each(func(k int) {
 		switch l := &b.loans[k]; {
 		case b.f.IsClosure && l.param == env, l.view != nil:
 			ok = false
 		case l.param < 0:
 			ok = ok && b.throughRef(l.place, 0)
-		case l.param == p && !l.inner:
+		case l.param == p && b.part(l) == hir.Itself:
 			ok = false // itself
 		}
 	})
@@ -182,4 +186,16 @@ func (b *borrows) handsOver(p int, in flow.Bits) bool {
 		}
 	})
 	return true
+}
+
+// checkClones refuses a clone method that hands back a borrow of what it was
+// called on. The library copies lists and maps with it, and their copies may
+// not depend on the original.
+func checkClones(p *mir.Program, d *diag.List) {
+	for _, f := range p.Funcs {
+		if f.Clones && f.Lends != nil && f.NParams == 1 && f.Lends.Result[0]&hir.Itself != 0 {
+			d.Errorf(f.Lends.Where[0], "clone can't return a borrow of %q itself: the copy has to do without the original", f.Locals[1].Name).
+				Help = "copy what is borrowed too, or give the method another name"
+		}
+	}
 }

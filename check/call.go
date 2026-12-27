@@ -991,7 +991,7 @@ func (c *checker) checkBody(in *inst) {
 	for range 200 {
 		inf.again = false
 		n, nf := len(c.d.Diags), len(c.funcs)
-		*start = hir.Func{Sym: start.Sym, Pos: d.Pos, Result: in.result, Detached: start.Detached, Lends: start.Lends}
+		*start = hir.Func{Sym: start.Sym, Pos: d.Pos, Result: in.result, Detached: start.Detached, Lends: start.Lends, Clones: start.Clones}
 		f := &fn{c: c, tscope: tscope{pkg: in.obj.pkg, file: in.obj.file, env: in.env}, info: inf, hf: start, result: in.result, note: in.note}
 		f.runBody(params, in.params, d.Body, d)
 		if !inf.again {

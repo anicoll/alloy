@@ -2,6 +2,7 @@ package own
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/anicoll/alloy/ast"
@@ -30,6 +31,7 @@ type borrows struct {
 	relent map[*mir.Operand]int // loans made by copying a &func of a changer
 	holds  []bool               // locals that can carry loans
 	env    []bool               // raw pointers that turn back into something checked (trackRaw)
+	window []bool               // headers of mutable windows (trackRaw)
 	sticky []bool               // Hold holders: assignment never clears them
 	in     map[*mir.Block]*lstate
 	// finding: this is findLent at work, found that it added something.
@@ -40,6 +42,8 @@ type borrows struct {
 // lstate maps each local to the set of loans it carries.
 // at holds, for a local of reference type, the part of of that says where the
 // reference itself points; the rest is what the values there borrow. nil: all.
+// After the locals, of has what the referent of each parameter borrows: at first
+// the parameter's own loan, then also what was stored there (beyond).
 type lstate struct{ of, at []flow.Bits }
 
 func (s *lstate) clone() *lstate {
@@ -79,7 +83,7 @@ func (s *lstate) merge(o *lstate) bool {
 func newBorrows(c *checker) *borrows {
 	f := c.f
 	b := &borrows{checker: c, site: map[*mir.Assign]int{}, relent: map[*mir.Operand]int{},
-		holds: make([]bool, len(f.Locals)), env: make([]bool, len(f.Locals)), sticky: make([]bool, len(f.Locals)),
+		holds: make([]bool, len(f.Locals)), env: make([]bool, len(f.Locals)), window: make([]bool, len(f.Locals)), sticky: make([]bool, len(f.Locals)),
 		in: map[*mir.Block]*lstate{}, why: map[int]string{}}
 	for i, l := range f.Locals {
 		b.holds[i] = l.Type.HoldsBorrow()
@@ -231,6 +235,7 @@ func (b *borrows) trackRaw() {
 				// The header of a mutable window (check's mutWindow): a list that
 				// doesn't own its storage borrows what the pointer came from.
 				if in, ok := a.X.(*mir.Intrinsic); ok && windowHeader(in) && len(a.Dst.Proj) == 0 {
+					b.window[a.Dst.Local] = true
 					changed = mark(in.Args[0]) || changed
 					if !b.holds[a.Dst.Local] {
 						b.holds[a.Dst.Local] = true
@@ -274,6 +279,13 @@ func refPointee(t *types.Type) bool {
 	return t != nil && t.Kind == types.RawPtr && t.Elem != nil && hasRef(t.Elem)
 }
 
+// referent is the index in lstate.of of what parameter p refers to.
+func (b *borrows) referent(p int) int { return len(b.f.Locals) + p - 1 }
+
+// beyond returns the loans of what is in the referent of parameter p, nil if no
+// borrow can be there.
+func (b *borrows) beyond(s *lstate, p int) flow.Bits { return s.of[b.referent(p)] }
+
 // loaded returns the loans in what the raw pointer in o points to: what the
 // locals it may point into hold, or a parameter's own loan.
 func (b *borrows) loaded(s *lstate, o *mir.Operand) flow.Bits {
@@ -285,10 +297,11 @@ func (b *borrows) loaded(s *lstate, o *mir.Operand) flow.Bits {
 	set.Each(func(i int) {
 		l := &b.loans[i]
 		if l.param >= 0 {
-			if !l.inner && i+1 < len(b.loans) && b.loans[i+1].param == l.param {
-				i++
+			if set := b.beyond(s, l.param); set != nil {
+				or(out, set)
+			} else {
+				out.Set(i)
 			}
-			out.Set(i)
 			return
 		}
 		if t := b.f.Locals[l.place.Local].Type; t.Kind == types.Ref && s.at[l.place.Local] != nil && b.throughRef(l.place, 0) {
@@ -337,7 +350,8 @@ func windowHeader(in *mir.Intrinsic) bool {
 func (b *borrows) set() flow.Bits { return flow.NewBits(len(b.loans)) }
 
 func (b *borrows) entry() *lstate {
-	s := &lstate{make([]flow.Bits, len(b.f.Locals)), make([]flow.Bits, len(b.f.Locals))}
+	n := len(b.f.Locals) + b.f.NParams
+	s := &lstate{make([]flow.Bits, n), make([]flow.Bits, n)}
 	for i, h := range b.holds {
 		if h {
 			s.of[i] = b.set()
@@ -351,6 +365,10 @@ func (b *borrows) entry() *lstate {
 			s.of[l.param].Set(i)
 			if s.at[l.param] != nil && !l.inner {
 				s.at[l.param].Set(i)
+			}
+			if b.part(&l) == hir.Inside {
+				s.of[b.referent(l.param)] = b.set()
+				s.of[b.referent(l.param)].Set(i)
 			}
 		}
 	}
@@ -395,11 +413,7 @@ func (b *borrows) within(s *lstate, r mir.LocalID) flow.Bits {
 		l := &b.loans[i]
 		switch {
 		case l.param >= 0:
-			if !l.inner && i+1 < len(b.loans) && b.loans[i+1].param == l.param {
-				out.Set(i + 1)
-			} else if t := b.f.Locals[l.param].Type; t.Kind != types.Ref || l.inner {
-				out.Set(i)
-			}
+			or(out, b.beyond(s, l.param))
 		case l.view != nil:
 			out.Set(i)
 		case !b.throughRef(l.place, 0):
@@ -580,6 +594,18 @@ func (b *borrows) throughRef(p mir.Place, n int) bool {
 	return false
 }
 
+// derefs counts the references that p goes through.
+func (b *borrows) derefs(p mir.Place) int {
+	t, n := b.f.Locals[p.Local].Type, 0
+	for _, j := range p.Proj {
+		if j.Kind == mir.ProjDeref && t.Kind == types.Ref {
+			n++
+		}
+		t = j.Type
+	}
+	return n
+}
+
 // store moves incoming loans into dst.
 func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos) {
 	l := dst.Local
@@ -607,11 +633,14 @@ func (b *borrows) store(s *lstate, dst mir.Place, in, at flow.Bits, pos ast.Pos)
 		return
 	}
 	if b.throughRef(dst, 0) {
-		b.storeThrough(s, l, in, pos)
+		b.storeThrough(s, l, in, pos, b.derefs(dst) > 1)
 		return
 	}
 	if b.holds[l] {
 		b.selfBorrow(l, in, pos)
+		if on := b.lentOn(s, l, in, false); on != nil {
+			b.reach(s, on, in, pos, false, map[mir.LocalID]bool{l: true})
+		}
 		s.of[l].Or(in)
 	}
 }
@@ -632,25 +661,37 @@ func (b *borrows) selfBorrow(l mir.LocalID, in flow.Bits, pos ast.Pos) {
 // storeThrough handles writing borrows to whatever the reference in r points
 // at. A parameter's target outlives the function, so nothing borrowed may go
 // there; a local target takes the loans on.
-func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.Pos) {
+func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.Pos, deep bool) {
 	if !b.holds[r] {
 		return // raw pointer in std code
 	}
-	external := -1
-	var roots []mir.LocalID
 	at := s.at[r]
 	if at == nil {
 		at = s.of[r]
 	}
-	at.Each(func(i int) {
+	b.reach(s, at, in, pos, deep, map[mir.LocalID]bool{})
+	s.of[r].Or(in)
+}
+
+// reach stores in into the places that the loans of a reference stand for, and
+// into the lists that a window among them is of. With deep, the store may also
+// go through a &mut kept in such a place.
+func (b *borrows) reach(s *lstate, loans, in flow.Bits, pos ast.Pos, deep bool, seen map[mir.LocalID]bool) {
+	external := -1
+	var roots []mir.LocalID
+	loans.Each(func(i int) {
 		if p := b.loans[i].param; p >= 0 {
 			if b.handsOver(p, in) {
-				or(s.of[p], in)
+				if set := b.beyond(s, p); set != nil {
+					set.Or(in)
+					s.of[p].Or(in)
+				}
 				return
 			}
 			external = p
-		} else if b.loans[i].view == nil {
-			roots = append(roots, b.loans[i].place.Local)
+		} else if t := b.loans[i].place.Local; b.loans[i].view == nil && b.holds[t] && !seen[t] {
+			seen[t] = true
+			roots = append(roots, t)
 		}
 	})
 	if external >= 0 {
@@ -663,12 +704,95 @@ func (b *borrows) storeThrough(s *lstate, r mir.LocalID, in flow.Bits, pos ast.P
 		return
 	}
 	for _, t := range roots {
-		if b.holds[t] {
-			b.selfBorrow(t, in, pos)
-			s.of[t].Or(in)
+		b.selfBorrow(t, in, pos)
+		on := b.lentOn(s, t, in, deep)
+		s.of[t].Or(in)
+		if on != nil {
+			b.reach(s, on, in, pos, deep, seen)
 		}
 	}
-	s.of[r].Or(in)
+}
+
+// lentOn returns the loans that a store into the local l goes on to: those of
+// the list that l is a window of, and with deep of what a &mut in l refers to.
+func (b *borrows) lentOn(s *lstate, l mir.LocalID, in flow.Bits, deep bool) flow.Bits {
+	t := b.f.Locals[l].Type
+	if t.Kind == types.Ref || !b.window[l] && !lendsOn(t, deep) {
+		return nil
+	}
+	out := b.set()
+	s.of[l].Each(func(i int) {
+		k := &b.loans[i]
+		if k.param < 0 && k.mut && !in.Has(i) {
+			out.Set(i)
+		}
+		if k.param >= 0 {
+			switch pt := b.f.Locals[k.param].Type; {
+			case pt.Kind != types.Ref && lendsOn(pt, true), k.inner && lendsOn(pt.Elem, true), !k.inner && pt.Kind == types.Ref && pt.Mut:
+				out.Set(i)
+			}
+		}
+	})
+	return out
+}
+
+// lendsOn reports whether t has a window in it of a list that can hold borrows
+// or, with deep, a &mut to something that can.
+func lendsOn(t *types.Type, deep bool) bool {
+	any := func(ts []*types.Type) bool {
+		return slices.ContainsFunc(ts, func(t *types.Type) bool { return lendsOn(t, deep) })
+	}
+	switch t.Kind {
+	case types.Ref:
+		return deep && t.Mut && t.Elem.HoldsBorrow()
+	case types.Array, types.List, types.Box:
+		return lendsOn(t.Elem, deep)
+	case types.Tuple:
+		return any(t.Elems)
+	case types.Struct, types.Enum:
+		return strings.HasPrefix(t.Named.Name, "__Window[") && t.Named.Args[0].HoldsBorrow() || any(t.Named.Args)
+	}
+	return false
+}
+
+// stores handles a call or task with these operands: it may store what one of
+// them borrows into what another one points to.
+func (b *borrows) stores(s *lstate, to *mir.Func, ops []*mir.Operand, pos ast.Pos) {
+	for i, o := range ops {
+		t := b.opType(o)
+		if t == nil || o.Kind == mir.OpConst {
+			continue
+		}
+		funcs := false
+		switch {
+		case t.Kind != types.Ref:
+			if !lendsOn(t, true) {
+				continue
+			}
+		case !t.Elem.HoldsBorrow() || !(t.Mut || changesShared(t.Elem)):
+			continue
+		case ownsFuncs(t.Elem):
+			if storage(t.Elem) {
+				continue // never holds a func value that borrows
+			}
+			funcs = true
+		}
+		others := b.set()
+		for j, q := range ops {
+			switch {
+			case j == i:
+			case funcs:
+				or(others, b.contents(s, q))
+			case to != nil:
+				or(others, b.lent(s, q, to.Lends.Store[i][j]))
+			default:
+				or(others, b.operand(s, q))
+			}
+		}
+		if !others.Empty() {
+			b.storeThrough(s, o.Place.Local, others, pos, true)
+		}
+	}
 }
 
 // apply is the transfer function of one statement.
@@ -680,7 +804,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 			b.keeps(s, &in.Args[1], st.Pos)
 			if a := in.Args[0]; a.Kind != mir.OpConst && refPointee(b.opType(&in.Args[0])) {
 				if v := b.operand(s, &in.Args[1]); v != nil && !v.Empty() {
-					b.storeThrough(s, a.Place.Local, v, st.Pos)
+					b.storeThrough(s, a.Place.Local, v, st.Pos, false)
 				}
 			}
 			if a := in.Args[0]; a.Kind != mir.OpConst && b.holds[a.Place.Local] {
@@ -724,32 +848,7 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 				b.explain(s, to, i, o)
 			}
 		}
-		// A callee may store one argument's borrow into what another argument
-		// points to.
-		for i, o := range ops {
-			t := b.opType(o)
-			if t == nil || t.Kind != types.Ref || !t.Elem.HoldsBorrow() || !(t.Mut || changesShared(t.Elem)) {
-				continue
-			}
-			if ownsFuncs(t.Elem) && storage(t.Elem) {
-				continue // never holds a func value that borrows
-			}
-			others := b.set()
-			for j, q := range ops {
-				switch {
-				case j == i:
-				case to != nil:
-					or(others, b.lent(s, q, to.Lends.Store[i][j]))
-				case ownsFuncs(t.Elem):
-					or(others, b.contents(s, q))
-				default:
-					or(others, b.operand(s, q))
-				}
-			}
-			if !others.Empty() && o.Kind != mir.OpConst {
-				b.storeThrough(s, o.Place.Local, others, st.Pos)
-			}
-		}
+		b.stores(s, to, ops, st.Pos)
 		if t := b.f.PlaceType(st.Dst); t.HoldsBorrow() || len(st.Dst.Proj) == 0 && b.holds[st.Dst.Local] {
 			if !hasRef(t) && t.Kind != types.RawPtr {
 				// Only closures in the result. A function cannot return one
@@ -778,20 +877,8 @@ func (b *borrows) apply(s *lstate, st mir.Stmt) {
 	case *mir.Hold:
 		for i := range st.Args {
 			or(s.of[st.Holder], b.operand(s, &st.Args[i]))
-			// The task or deferred call may store one argument's borrow in another.
-			o := &st.Args[i]
-			if t := b.opType(o); t != nil && t.Kind == types.Ref && t.Mut && hasRef(t.Elem) {
-				in := b.set()
-				for j := range st.Args {
-					if j != i {
-						or(in, b.operand(s, &st.Args[j]))
-					}
-				}
-				if !in.Empty() {
-					b.storeThrough(s, o.Place.Local, in, st.Pos)
-				}
-			}
 		}
+		b.stores(s, nil, operands(st.Args), st.Pos)
 	case *mir.StorageDead:
 		b.drop(s, st.Local)
 	case *mir.Forget:
@@ -870,8 +957,13 @@ func callOperands(c *mir.Call) []*mir.Operand {
 	if c.Ptr != nil {
 		ops = append(ops, c.Ptr)
 	}
-	for i := range c.Args {
-		ops = append(ops, &c.Args[i])
+	return append(ops, operands(c.Args)...)
+}
+
+func operands(args []mir.Operand) []*mir.Operand {
+	ops := make([]*mir.Operand, len(args))
+	for i := range args {
+		ops[i] = &args[i]
 	}
 	return ops
 }

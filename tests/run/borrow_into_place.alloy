@@ -54,7 +54,36 @@ func whole() {
 	fmt.Println(p)
 }
 
+func double(ns mut []int) {
+	for i := range len(ns) {
+		ns[i] *= 2
+	}
+}
+
+// Windows of a list.
+func windows() {
+	a, b := str(1), str(2)
+	xs := []Option[&string]{None, None, None, None}
+	for w := range xs.chunks_mut(2) {
+		w[0] = Some(a)
+		w[1] = Some(b)
+	}
+	l, r := xs.split_at_mut(2)
+	l[0] = r[1]
+	swap(l[1], r[0])
+	fmt.Println(xs)
+	ns := []int{1, 2, 3}
+	x, y := ns.split_at_mut(1)
+	x[0] = y[1]
+	scope {
+		go double(x)
+		go double(y)
+	}
+	fmt.Println(ns)
+}
+
 func main() {
+	windows()
 	tuples()
 	lists()
 	whole()

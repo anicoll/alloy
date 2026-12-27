@@ -1175,6 +1175,7 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 	if fo.pkg.std() && !d.Extern {
 		in.hf.Lends = c.writtenLends(fo, in)
 	}
+	in.hf.Clones = d.Recv != nil && d.Name == "clone" && !fo.pkg.std()
 	c.insts++
 	switch {
 	case d.Extern:
@@ -1203,6 +1204,9 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 //     only if its type has a borrow of its own.
 //   - What one argument borrows may be stored in another, never the argument
 //     itself.
+//   - A func that is lent values of a type parameter, as that of fold is, may
+//     hand back a borrow of them. Then the arguments with that type parameter
+//     count themselves.
 func (c *checker) writtenLends(fo *funcObj, in *inst) *hir.Lends {
 	var tes []ast.TypeExpr
 	if fo.d.Recv != nil {
@@ -1213,7 +1217,7 @@ func (c *checker) writtenLends(fo *funcObj, in *inst) *hir.Lends {
 	}
 	l := hir.NewLends(len(in.params))
 	l.Written = true
-	makes := fo.writesBorrow(c, fo.d.Result)
+	makes, lent := fo.writesBorrow(c, fo.d.Result), c.lentToFuncs(fo)
 	s := &tscope{pkg: fo.pkg, file: fo.file, env: in.env}
 	for i, t := range in.params {
 		part := hir.Inside
@@ -1223,6 +1227,11 @@ func (c *checker) writtenLends(fo *funcObj, in *inst) *hir.Lends {
 		if c.mute(fo, tes[i]) {
 			continue
 		}
+		walkType(tes[i], func(nt *ast.NamedType) {
+			if lent[nt.Name] {
+				part |= hir.Itself
+			}
+		})
 		l.Result[i] = part
 		if makes {
 			l.Result[i] |= hir.Itself
@@ -1234,6 +1243,25 @@ func (c *checker) writtenLends(fo *funcObj, in *inst) *hir.Lends {
 		}
 	}
 	return l
+}
+
+// lentToFuncs returns the type parameters of which a func parameter that gives
+// something back is lent values.
+func (c *checker) lentToFuncs(fo *funcObj) map[string]bool {
+	lent, tps := map[string]bool{}, fo.tpset()
+	for _, p := range fo.params {
+		ft, ok := p.Type.(*ast.FuncType)
+		if !ok || c.mute(fo, ft) {
+			continue
+		}
+		for _, q := range ft.Params {
+			if q.Mode == ast.ModeOwn {
+				continue
+			}
+			walkType(q.Type, func(nt *ast.NamedType) { lent[nt.Name] = lent[nt.Name] || tps[nt.Name] })
+		}
+	}
+	return lent
 }
 
 // writesBorrow reports whether a type as written can hold a borrow whatever its
