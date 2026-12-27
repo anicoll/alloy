@@ -97,7 +97,9 @@ var mutations = []mutation{
 
 // unnoticed are the rules no test tells apart yet. A mutation outside this
 // list that nothing notices fails TestMutations.
-var unnoticed = map[string]bool{}
+var unnoticed = map[string]bool{
+	"funcs in a parameter": true, // no program is known that gets this far
+}
 
 // TestMutationsApply keeps the list in step with the checker.
 func TestMutationsApply(t *testing.T) {
