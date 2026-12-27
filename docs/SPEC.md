@@ -457,6 +457,17 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   compress/zlib hash/crc32 encoding/hex
   encoding/base64 encoding/csv bytes slices maps container/heap
   container/deque container/set container/list text/tabwriter`.
+- `errors.Is(e, NotFound)` tells what sort of failure an error is, whichever
+  package it came from. The kinds are those of `errors.Kind`: `NotFound`,
+  `Denied`, `Exists`, `Timeout`, `Cancelled`, `Closed`, `EOF` (the input ended too
+  early), `TooLarge`, and `Other`. More may be added, so a `match` on one needs an
+  arm for the rest. A type joins in with a method `Kind() errors.Kind`; an error
+  of a type without one, or that is only a text, is `Other`. `errors.Of(e)` gives
+  the kind, `errors.NewOf(Timeout, "..")` makes a text with one, and
+  `errors.Has[os.Error](e)` tests the type (§4.2) inside a longer condition.
+- `os.Error`, `net.Error`, `exec.Error` and `json.Error` hold what failed and
+  where. Other errors of std are texts, some with a kind. The wording of an error
+  is not promised ([STABILITY.md](STABILITY.md)).
 - A standard-library function with a `// Deprecated: ...` comment warns at
   every call from another package; it still works. Removal follows
   [STABILITY.md](STABILITY.md). `crypto/sha1.New` and `crypto/sha1.Sum` are
