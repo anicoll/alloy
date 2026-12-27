@@ -597,9 +597,13 @@ func (b *borrows) lists(s *lstate, o *mir.Operand, all flow.Bits) flow.Bits {
 	}
 	out := b.set()
 	at.Each(func(i int) {
-		if l := &b.loans[i]; l.param < 0 && l.view == nil && !b.far(l) && b.window[l.place.Local] {
+		l := &b.loans[i]
+		switch local := l.param < 0 && l.view == nil && !b.far(l); {
+		case local && b.window[l.place.Local]:
 			or(out, s.at[l.place.Local])
-		} else {
+		case local && b.loose[l.place.Local]:
+			or(out, s.of[l.place.Local])
+		default:
 			out.Set(i)
 		}
 	})

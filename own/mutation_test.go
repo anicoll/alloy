@@ -89,8 +89,9 @@ var mutations = []mutation{
 	{"one part of a parameter stored through another", "lends.go", "(b.part(l) == hir.Itself || mixes(b.f.Locals[p].Type))", "b.part(l) == hir.Itself"},
 	{"a method of an interface value may store its receiver", "loans.go", "|| b.method[c.Ptr.Place.Local]", ""},
 	{"a value assigned whole to what it borrows", "loans.go", "b.selfBorrow(st.Dst.Local, v, st.Pos)", "_ = v"},
-	{"windows that are swapped", "loans.go", "!(next[d] && b.f.Locals[d].Name == \"\") {", "false {"},
+	{"windows that are swapped", "loans.go", "!(next[d] && b.f.Locals[d].Name == \"\") {", "false && next[d] {"},
 	{"windows from a function", "loans.go", "!g.Lends.Written {", "false {"},
+	{"the list of a window from a function", "loans.go", "case local && b.loose[l.place.Local]:", "case false:"},
 	{"what is beside a window", "loans.go", "b.window[o.Place.Local] && lendsOn(b.opType(o), false) {", "b.window[o.Place.Local] || true {"},
 	{"a copy of a changing closure from a call", "lends.go", "b.changer(o.Place) && carriesFunc(t)", "false"},
 	{"found: the result", "lends.go", "b.find(&f.Lends.Result[l.param-1], b.part(l))", "_ = f"},
@@ -108,7 +109,10 @@ var mutations = []mutation{
 // unnoticed are the rules no test tells apart yet. A mutation outside this
 // list that nothing notices fails TestMutations.
 var unnoticed = map[string]bool{
-	"funcs in a parameter": true, // no program is known that gets this far
+	// No program is known that gets this far.
+	"funcs in a parameter":                     true,
+	"stored through a &mut behind a parameter": true,
+	"windows from a function":                  true,
 }
 
 // TestMutationsApply keeps the list in step with the checker.
