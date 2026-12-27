@@ -92,6 +92,12 @@ func first(xs []Option[&string]) &string { return text(xs[0]) }
 // Borrows the parser itself.
 func buffer(p Parser) &string { return p.2 }
 
+// An error beside the borrow doesn't keep it until the end of the scope.
+func letters(s string) Result[&string] {
+	if s == "" { return Err(errorf("empty")) }
+	return Ok(s[1:])
+}
+
 func main() {
 	a, b := str(1), "z" + str(2)
 	rest := a[:]
@@ -117,4 +123,10 @@ func main() {
 	moved := ts
 	fmt.Println(moved)
 	more(a, b)
+
+	c := str(3)
+	r := letters(c)
+	fmt.Println(r.is_ok())
+	c += "!"
+	fmt.Println(c)
 }
