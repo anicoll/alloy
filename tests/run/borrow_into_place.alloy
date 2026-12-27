@@ -1,0 +1,90 @@
+package main
+
+// Borrows of something else can be stored in a tuple or list, moved about in it,
+// and stay valid when it moves.
+
+import "fmt"
+
+func str(i int) string { return "abc" + fmt.Sprint(123456789 + i) }
+
+func pick(o Option[&string]) Option[&string] { return o }
+
+func text(o Option[&string]) &string { return match o { Some(s) => s, None => "none" } }
+
+func tuples() {
+	s := str(0)
+	var a Option[&string] = Some(s)
+	q := (str(1), a, a, 0)
+	q.1 = None
+	q.1 = q.2
+	q.2 = pick(q.1)
+	q.3 = len(q.0)
+	q.0 = text(q.2).clone()
+	r := q
+	r.0 = str(2)
+	fmt.Println(r.0, r.1, r.2, r.3)
+}
+
+func lists() {
+	s := str(0)
+	var a Option[&string] = Some(s)
+	xs := []Option[&string]{a, None}
+	xs[1] = xs[0]
+	xs[0] = pick(xs[1])
+	xs[0] = Some(text(xs[1])[1:])
+	xs.append(a)
+	xs.reverse()
+	swap(xs, 0, 1)
+	_ = replace(xs[2], a)
+	ys := xs
+	fmt.Println(ys)
+	q := (1, ys)
+	q.1.append(a)
+	q.1[0] = q.1[1]
+	z := q
+	fmt.Println(z.1.pop(), len(z.1))
+}
+
+func whole() {
+	s := str(0)
+	var o Option[&string] = Some(s)
+	o = pick(o)
+	o = Some(text(o))
+	p := o
+	fmt.Println(p)
+}
+
+func double(ns mut []int) {
+	for i := range len(ns) {
+		ns[i] *= 2
+	}
+}
+
+// Windows of a list.
+func windows() {
+	a, b := str(1), str(2)
+	xs := []Option[&string]{None, None, None, None}
+	for w := range xs.chunks_mut(2) {
+		w[0] = Some(a)
+		w[1] = Some(b)
+	}
+	l, r := xs.split_at_mut(2)
+	l[0] = r[1]
+	swap(l[1], r[0])
+	fmt.Println(xs)
+	ns := []int{1, 2, 3}
+	x, y := ns.split_at_mut(1)
+	x[0] = y[1]
+	scope {
+		go double(x)
+		go double(y)
+	}
+	fmt.Println(ns)
+}
+
+func main() {
+	windows()
+	tuples()
+	lists()
+	whole()
+}

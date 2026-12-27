@@ -1,0 +1,18 @@
+// error: cannot store a borrowed value through "w", which outlives this function
+// A window lent to a parameter.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func fill(w mut []Option[&string]) {
+	s := str()
+	w[0] = Some(s)
+}
+
+func main() {
+	xs := []Option[&string]{None, None}
+	fill(xs[0:1])
+	fmt.Println(xs[0].unwrap(), str())
+}

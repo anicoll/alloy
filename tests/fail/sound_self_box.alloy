@@ -1,0 +1,16 @@
+// error: "b" can't hold a borrow of itself
+// A boxed tuple that borrows from its own part.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	b := box((str(), none))
+	b.1 = Some(b.0)
+	c := b
+	c.0 = str()
+	fmt.Println(c.1)
+}

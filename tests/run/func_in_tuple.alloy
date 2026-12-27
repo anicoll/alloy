@@ -1,0 +1,38 @@
+// A tuple with a borrow of a closure that changes what it captured.
+package main
+
+import "fmt"
+
+func call(h (int, &func(bool) int), g bool) int { return h.1(g) + h.0 }
+
+func twice(h (int, &func(bool) int)) int { return call(h, true) + call(h, false) }
+
+// A list of own funcs that a counting closure sorted is nobody's alone.
+func stored() {
+	fs := []func(int) int{own func(i int) int { return i }, own func(i int) int { return -i }}
+	n := 0
+	fs.sort_by(func(a, b) { n++; return a(1) < b(1) })
+	a := fs[0]
+	b := fs[1]
+	fmt.Println(a(2), b(2), len(fs), n > 0)
+}
+
+func main() {
+	stored()
+	xs := []string{}
+	f := func(g bool) int {
+		if g {
+			xs.append("a")
+		}
+		return len(xs)
+	}
+	h := (1, &f)
+	a := call(h, false)
+	b := call(h, true) + twice(h)
+	for i := range 3 {
+		b += call(h, i > 0) + call((2, h.1), true)
+	}
+	k := h
+	b += twice(k)
+	fmt.Println(a, b)
+}

@@ -1,0 +1,16 @@
+// error: "o" can't hold a borrow of itself
+// The tuple is inside an Option, and is changed through a match.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	var o Option[(string, Option[&string])] = Some((str(), none))
+	if Some(x) := &mut o { x.1 = Some(x.0) }
+	p := o
+	if Some(x) := &mut p { x.0 = str() }
+	fmt.Println(p)
+}

@@ -1,6 +1,8 @@
 package own
 
 import (
+	"slices"
+
 	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/mir"
 	"github.com/anicoll/alloy/own/flow"
@@ -18,14 +20,23 @@ import (
 // Own funcs that change their captures are not included: they can be stored
 // anywhere, so they carry a busy word that is tested at run time
 // (hir.Func.Guarded).
+//
+// A call or a store can put such a closure where a &mut points, so a marked &mut
+// also marks what it was taken of.
 type changers struct {
 	p     *mir.Program
+	thunk map[string]bool // methods called through an interface value
 	of    map[*mir.Func][]bool
 	again bool
 }
 
 func findChangers(p *mir.Program) *changers {
-	c := &changers{p: p, of: map[*mir.Func][]bool{}}
+	c := &changers{p: p, thunk: map[string]bool{}, of: map[*mir.Func][]bool{}}
+	for _, v := range p.VTables {
+		for _, sym := range v.Methods {
+			c.thunk[sym] = true
+		}
+	}
 	var fs []*mir.Func
 	for _, f := range p.Funcs {
 		if f.Extern || len(f.Blocks) == 0 {
@@ -33,7 +44,7 @@ func findChangers(p *mir.Program) *changers {
 		}
 		for i, l := range f.Locals {
 			// The env parameter of a closure stands for its captures.
-			if carriesFunc(l.Type, nil) || f.IsClosure && i == f.NParams {
+			if carriesFunc(l.Type) || f.IsClosure && i == f.NParams {
 				c.of[f] = make([]bool, len(f.Locals))
 				fs = append(fs, f)
 				break
@@ -49,32 +60,49 @@ func findChangers(p *mir.Program) *changers {
 	return c
 }
 
-// carriesFunc reports whether a func value can be reached through a t.
-func carriesFunc(t *types.Type, seen map[*types.Type]bool) bool {
+// carriesFunc reports whether a func value that may borrow can be reached
+// through a t. One that is stored in a list, box or struct itself never borrows
+// (stored.go), but a borrow of one that is kept there may be of one that does.
+func carriesFunc(t *types.Type) bool {
+	return carries(t, false, map[*types.Type]bool{})
+}
+
+func carries(t *types.Type, stored bool, seen map[*types.Type]bool) bool {
 	switch t.Kind {
 	case types.Func:
-		return true
-	case types.Ref, types.Box, types.List, types.Array, types.RawPtr:
-		return carriesFunc(t.Elem, seen)
+		return !stored
+	case types.Ref, types.RawPtr:
+		return carries(t.Elem, false, seen)
+	case types.Box, types.List:
+		return carries(t.Elem, true, seen)
+	case types.Array:
+		return carries(t.Elem, stored, seen)
 	case types.Tuple:
-		for _, e := range t.Elems {
-			if carriesFunc(e, seen) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(t.Elems, func(t *types.Type) bool { return carries(t, stored, seen) })
 	case types.Struct, types.Enum:
 		if seen[t] {
 			return false
 		}
-		if seen == nil {
-			seen = map[*types.Type]bool{}
-		}
 		seen[t] = true
-		for _, a := range t.Named.Args { // fields can't hold borrowing closures
-			if carriesFunc(a, seen) {
-				return true
-			}
-		}
+		stored = stored || t.Kind == types.Struct
+		return slices.ContainsFunc(t.Named.Args, func(t *types.Type) bool { return carries(t, stored, seen) }) // fields can't hold borrowing closures
+	}
+	return false
+}
+
+// takesFunc reports whether a func value can be stored through a t.
+func takesFunc(t *types.Type) bool {
+	switch t.Kind {
+	case types.Ref:
+		return t.Mut && carriesFunc(t.Elem)
+	case types.RawPtr:
+		return carriesFunc(t.Elem)
+	case types.Array, types.List, types.Box:
+		return takesFunc(t.Elem)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, takesFunc)
+	case types.Struct, types.Enum:
+		return windowType(t) && carriesFunc(t) || slices.ContainsFunc(t.Named.Args, takesFunc)
 	}
 	return false
 }
@@ -90,11 +118,20 @@ func (c *changers) scan(f *mir.Func) {
 	set := c.of[f]
 	has := func(o *mir.Operand) bool { return o.Kind != mir.OpConst && set[o.Place.Local] }
 	flow1 := func(dst mir.LocalID) {
-		if carriesFunc(f.Locals[dst].Type, nil) {
+		if carriesFunc(f.Locals[dst].Type) {
 			c.mark(f, dst)
 		}
 	}
+	// back marks what a &mut in a marked local refers to.
+	back := func(dst mir.LocalID, o *mir.Operand) {
+		if o.Kind != mir.OpConst && set[dst] && takesFunc(f.Locals[dst].Type) && takesFunc(f.Locals[o.Place.Local].Type) {
+			c.mark(f, o.Place.Local)
+		}
+	}
 	task := false
+	for l := range f.Locals {
+		task = task || set[l] && f.Locals[l].Type.Kind == types.RawPtr // go in the library
+	}
 	for _, b := range f.Blocks {
 		for _, s := range b.Stmts {
 			switch s := s.(type) {
@@ -103,6 +140,9 @@ func (c *changers) scan(f *mir.Func) {
 				switch r := s.X.(type) {
 				case *mir.Ref:
 					from = set[r.Place.Local]
+					if r.Mut && set[s.Dst.Local] && carriesFunc(f.PlaceType(r.Place)) {
+						c.mark(f, r.Place.Local)
+					}
 				case *mir.Window:
 					from = set[r.Place.Local]
 				case *mir.FuncVal:
@@ -113,7 +153,10 @@ func (c *changers) scan(f *mir.Func) {
 						}
 					}
 				default:
-					flow.RvalueOperands(r, func(o *mir.Operand) { from = from || has(o) })
+					flow.RvalueOperands(r, func(o *mir.Operand) {
+						from = from || has(o)
+						back(s.Dst.Local, o)
+					})
 				}
 				if from {
 					flow1(s.Dst.Local)
@@ -143,13 +186,18 @@ func (c *changers) scan(f *mir.Func) {
 					}
 					// Any func value of this shape may be the one called.
 					for _, g := range c.p.Funcs {
-						if g.IsClosure && i+1 < g.NParams && g.Locals[i+1].Type == f.PlaceType(o.Place) {
+						if (g.IsClosure || c.thunk[g.Sym]) && i+1 < g.NParams && g.Locals[i+1].Type == f.PlaceType(o.Place) {
 							c.argument(g, i)
 						}
 					}
 				}
 				if from {
 					flow1(s.Dst.Local)
+				}
+				for i := range s.Args {
+					if o := &s.Args[i]; o.Kind != mir.OpConst && (from || set[s.Dst.Local] && takesFunc(f.Locals[s.Dst.Local].Type)) && takesFunc(f.PlaceType(o.Place)) {
+						c.mark(f, o.Place.Local)
+					}
 				}
 			case *mir.Hold:
 				for i := range s.Args {
@@ -161,7 +209,7 @@ func (c *changers) scan(f *mir.Func) {
 }
 
 func (c *changers) argument(g *mir.Func, i int) {
-	if g != nil && !g.Extern && i < g.NParams && carriesFunc(g.Locals[i+1].Type, nil) {
+	if g != nil && !g.Extern && i < g.NParams && carriesFunc(g.Locals[i+1].Type) {
 		c.mark(g, mir.LocalID(i+1))
 	}
 }

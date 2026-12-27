@@ -66,6 +66,21 @@ promises.
   were accepted, and could read freed memory. A type argument of a declared
   struct or enum that borrows is now an error where it is inferred too, not only
   where it is written. Store the value itself, made with `.clone()`.
+- A tuple, list or other value that borrows can't hold a borrow of one of its own
+  parts, as in `q.1 = Some(q.0)` or `xs[0].1 = Some(xs[1].0)`. Such programs were
+  accepted, and read freed memory once the value had moved. Keep the two in
+  separate variables, or store a copy made with `.clone()`.
+- A borrow stored through a window from `split_at_mut` or `chunks_mut`, as in
+  `w[0] = Some(s)`, counts as a borrow that the list holds, and a task that is
+  given two func variables can no longer swap a closure into the one that lives
+  longer. Both were missed, so the program could read freed memory.
+- A closure that changes what it borrowed can be called by one place at a time
+  also when it is reached through a tuple, as `h.1()` with `h := (1, &f)`. Two
+  copies of `h`, or two tasks, could change the same variable at once. The same
+  holds for one that `append`, `replace`, a window or a `mut` parameter put
+  there, and for one passed to a method of an interface value or reached by
+  `parallel_mut`. So `h := hs[0]` of such a list has it for itself until its last
+  use: call `hs[0].1()` instead.
 - `strings.Fields` and `strings.TrimSpace`, and those of `bytes`, cut at all the
   white space that `unicode.IsSpace` knows, as in Go, not only ASCII's.
 - On a list or array of numbers, bools, strings or values with a `String`

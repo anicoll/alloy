@@ -1,0 +1,16 @@
+// error: "q" can't hold a borrow of itself
+// A tuple that borrows from its own part would point at the old place once moved.
+package main
+
+import "fmt"
+
+func str() string { return "abc" + fmt.Sprint(123456789) }
+
+func main() {
+	var none Option[&string] = None
+	q := (str(), none)
+	q.1 = Some(q.0)
+	r := q
+	r.0 = str()
+	fmt.Println(r.1)
+}

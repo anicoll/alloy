@@ -102,7 +102,7 @@ func (b *borrows) contents(s *lstate, o *mir.Operand) flow.Bits {
 			held := s.of[l.place.Local]
 			switch {
 			case held == nil:
-			case b.throughRef(l.place, 0):
+			case b.far(l):
 				walk(held)
 			default:
 				out.Or(held)
