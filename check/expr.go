@@ -240,7 +240,7 @@ func (f *fn) ident(e *ast.Ident, want *types.Type) *opd {
 		h.Help = "there is no nil: a value that may be absent is an Option[T] (Some(x) or None); a call that may fail returns a Result[T] (Ok(v), or errorf(..))"
 	case c.enumWith(f.pkg, e.Name) != nil:
 		h.Help = "write " + c.enumWith(f.pkg, e.Name).d.Name + "." + e.Name
-	case c.in.Std[e.Name] != nil || e.Name == "fmt":
+	case c.in.Std[e.Name] != nil || c.in.StdNames[e.Name] || e.Name == "fmt":
 		h.Help = "add import \"" + e.Name + "\""
 	case e.Name == "recover":
 		h.Help = "there is no recover: a panic ends the program; return a Result for failures you expect"

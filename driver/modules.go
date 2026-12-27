@@ -2,6 +2,7 @@ package driver
 
 import (
 	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/anicoll/alloy/check"
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/mod"
+	"github.com/anicoll/alloy/std"
 )
 
 // loadModules loads the packages of a program that has an alloy.mod: those the
@@ -121,10 +123,18 @@ func prefixes(in *check.Input, keys []string) {
 			}
 		}
 	}
-	for std := range in.Std {
-		first, _, _ := strings.Cut(std, "/")
-		count[first]++
-	}
+	// What std offers, from the tree itself: only the packages a
+	// program imports are parsed by then, but a name clash with any
+	// of them still needs disambiguating.
+	seen := map[string]bool{}
+	_ = fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() && source(p) && path.Dir(p) != "prelude" && !seen[path.Dir(p)] {
+			seen[path.Dir(p)] = true
+			first, _, _ := strings.Cut(path.Dir(p), "/")
+			count[first]++
+		}
+		return nil
+	})
 	for _, k := range keys {
 		name := path.Base(k)
 		if files := in.User[k]; len(files) > 0 && files[0] != nil && files[0].Package != "" {
