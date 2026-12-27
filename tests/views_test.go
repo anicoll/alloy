@@ -312,7 +312,7 @@ func main() { p := mk("x"); f := add; { s := str(); f(p, Tok{text: s}) }; fmt.Pr
 	{"fnarg_store", `func reset(p mut P, s string) { p.src = s }
 func ap(f func(mut P, string), p mut P, s string) { f(p, s) }
 func main() { p := mk("x"); { s := str(); ap(reset, p, s) }; fmt.Println(p.src, str()) }`,
-		`cannot change "this value" while "p" still refers to it`},
+		`cannot change "s" while "p" still refers to it`},
 	{"iface_generic", `type R interface { get(s string) &string }
 type A struct { b string }
 func (a A) get(s string) &string { return a.b }
@@ -564,6 +564,38 @@ func main() { k := ""[:]; { s := str(); p := mk("x"); k = f(p, s) }; fmt.Println
 	{"through_get_mut", `func set(o own Option[&mut Tok], s string) { if Some(t) := o { t.text = s } }
 func main() { m := map[int]Tok{1: Tok{text: "x"}}; { s := str(); set(m.get_mut(1), s) }; fmt.Println(m[1].unwrap().text, str()) }`,
 		`cannot change "s" while "m" still refers to it`},
+
+	// Put somewhere by a call, a window or a method.
+	{"changing_closure_put_by_a_method", `type H struct { f &func(bool) &string }
+type R struct { hs []H }
+func (r mut R) on(f func(bool) &string) { r.hs.append(H{f: f}) }
+func main() { xs := []string{str()}; f := func(b bool) &string { if b { xs = []string{str()} }; return xs[0] }
+	r := R{hs: []H{}}; r.on(f); a := r.hs[0].f(false); b := r.hs[0].f(true); fmt.Println(a, b) }`,
+		`cannot use "r.hs" while "a" has exclusive access to it`},
+	{"changing_closure_for_a_method", `type H struct { f &func(bool) &string }
+type I interface { two(h H) }
+type X struct { n int }
+func (x X) two(h H) { a := h.f(false); b := h.f(true); fmt.Println(a, b) }
+func main() { is := []I{X{n: 1}}; xs := []string{str()}
+	f := func(b bool) &string { if b { xs = []string{str()} }; return xs[0] }; is[0].two(H{f: f}) }`,
+		`cannot use "h.f" while "a" has exclusive access to it`},
+	{"window_to_window", `func main() { ts := []Tok{Tok{text: "a"}, Tok{text: "b"}}; { s := str(); a, b := ts.split_at_mut(1); k := b[0]; k.text = s; a[0] = k }; fmt.Println(ts, str()) }`,
+		`"s" does not live long enough: "ts" still refers to it after it is gone`},
+	{"window_and_view", `func main() { ts := []Tok{Tok{text: "a"}, Tok{text: "b"}}; s := str(); l, _ := ts.split_at_mut(1); t := (l, Tok{text: s}); k := t.1; s = str(); fmt.Println(k.text, str()) }`,
+		`cannot change "s" while "k" still refers to it`},
+
+	// Through a &mut, from beside it.
+	{"beside", `func put(o own (&mut Tok, &string)) { o.0.text = o.1 }
+func main() { b := Tok{text: "b"}; { s := str(); put((b, s)) }; fmt.Println(b.text, str()) }`,
+		`cannot store a borrowed value through "o", which outlives this function`},
+	{"beside_in_its_owner", `func f(x mut Option[&mut Tok], s string) { if Some(t) := x { t.text = s } }
+type Q struct { m map[int]Tok; buf string }
+func main() { q := Q{m: map[int]Tok{1: Tok{text: "x"}}, buf: str()}; o := q.m.get_mut(1); f(o, q.buf); q.buf = str(); fmt.Println(q.m[1].unwrap().text, str()) }`,
+		`"q" can't hold a borrow of itself`},
+	{"through_a_kept_mut", `func ref(t mut Tok) &mut Tok { return t }
+func f(x mut (&mut Tok, int), y mut Tok, s string) { x = (ref(y), 1); x.0.text = s }
+func main() { a := Tok{text: "a"}; b := Tok{text: "b"}; { s := str(); o := (ref(a), 1); f(o, b, s) }; fmt.Println(b, str()) }`,
+		`cannot change "s" while "b" still refers to it`},
 }
 
 func TestViewMistakes(t *testing.T) {
