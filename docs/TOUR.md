@@ -884,6 +884,13 @@ your own, what each function's result borrows, and
 `alloyc lsp` serves editors. `alloyc build -g` keeps debug information for
 `gdb` and `lldb`. `alloyc help` lists everything.
 
+`alloyc check` looks at every function of the package and of the packages of your
+own that it imports, whether or not `main` needs them, so it works for a library
+without a `main` too. `build` and `run` report type errors in all of them, but
+errors about moves and borrows only in what `main` needs. A generic function, or
+one with a parameter of an interface type, is checked for the types that these
+packages use it with, and not at all if there are none.
+
 ## Common compile errors
 
 **Use of a moved value.**

@@ -107,6 +107,11 @@ promises.
 - A float precision above 100 gives all the digits, in `fmt` and
   `strconv.FormatFloat`, which used to stop at 100 without saying so.
   `strconv.FormatFloat` panics on a precision over a million.
+- `alloyc check` reports errors about moves and borrows in every function of your
+  own packages, as it did for types. It left out those that `main` never calls,
+  which in a library are all of them. So it can find errors in code that it passed
+  before. Generic functions that your packages don't use themselves are still left
+  out.
 - `alloyc check` refuses an `extern func` with a type that C doesn't have, such as
   `own string` or `[]string`, and one that is a method or has type parameters.
   Pass text as `string`, which C gets as a pointer and a length, or as

@@ -50,7 +50,8 @@ type Input struct {
 	// Uses is filled in when not nil, with what every dependency uses. Nothing
 	// is reported then for what Allow lacks.
 	Uses *[]Use
-	// All keeps the functions of the main package that main doesn't need too.
+	// All keeps the functions that main doesn't need too, but for those of std
+	// and of Dependencies.
 	All bool
 }
 
@@ -656,7 +657,8 @@ func (c *checker) entryPoint(m *inst) *hir.Func {
 }
 
 // reachable lists the functions main needs, callers before callees, plus every
-// drop method of a type that exists.
+// drop method of a type that exists, and with Input.All every function that was
+// checked.
 func (c *checker) reachable(main *hir.Func) []*hir.Func {
 	seen := map[*hir.Func]bool{}
 	var out []*hir.Func
@@ -674,7 +676,7 @@ func (c *checker) reachable(main *hir.Func) []*hir.Func {
 	visit(main)
 	for _, f := range c.funcs {
 		p := c.owners[f].pkg
-		all := c.in.All && p != nil && p.kind == pkgUser && p.path == ""
+		all := c.in.All && p != nil && p.kind == pkgUser && !c.in.Dependencies[p.path]
 		if c.deps[f] != nil && (all || strings.HasSuffix(f.Sym, ".drop")) {
 			visit(f)
 		}

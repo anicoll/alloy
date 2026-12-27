@@ -39,7 +39,7 @@ type Options struct {
 	NoLTO bool
 
 	running    bool     // the program is run and thrown away
-	all        bool     // keep the functions of the package that main doesn't need
+	keep       bool     // Lends wants the program that was checked
 	tests      bool     // include _test.alloy files and replace main
 	testNames  []string // filled in by the frontend when tests is set
 	benchNames []string
@@ -96,7 +96,8 @@ func Build(o Options) error {
 	return backend(&o, t, p)
 }
 
-// Check reports the program's errors without building it.
+// Check reports the errors in a program or library without building it, also in
+// functions that nothing calls.
 func Check(o Options) error {
 	t := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
 	_, err := frontend(&o, t, stageCheck)

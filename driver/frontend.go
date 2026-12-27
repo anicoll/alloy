@@ -396,7 +396,7 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 		return nil, ErrDiagnostics
 	}
 	t.phase("parse")
-	l.in.All = o.all
+	l.in.All = upTo == stageCheck
 	hp := check.Check(&l.in, &l.d)
 	l.d.PrintWarnings(o.Stderr)
 	if l.failed(o) || hp == nil {
@@ -436,7 +436,7 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 		return nil, ErrDiagnostics
 	}
 	t.phase("borrow")
-	if o.all {
+	if o.keep {
 		return p, nil
 	}
 	if upTo == stageCheck {
