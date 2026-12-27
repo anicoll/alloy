@@ -25,6 +25,9 @@ func observes(t *types.Type, seen map[*types.Type]bool) bool {
 			}
 		}
 	case types.Struct:
+		if t.Named.Iface {
+			return false // it can't hold a borrow, and so neither can an error
+		}
 		if t.Named.DropFn != "" {
 			return true
 		}
