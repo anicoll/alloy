@@ -285,9 +285,9 @@ a fifth; on calcexpr, jsonparse and lru nothing beyond the noise.
 
 ## Memory
 
-Measured on the i5-8600 above; not yet remeasured on the M4 Max.
+Peak resident memory in MB.
 
-Peak resident memory in MB:
+### Intel Core i5-8600
 
 | | Alloy | C or C++ | Go |
 |---|---|---|---|
@@ -308,7 +308,28 @@ one size, frees them and goes on to the next, for 32 sizes, stays at 55 MB (C 70
 Go 110; it was 529 before). One live block still keeps its span, and memory of
 small blocks is never handed back to the system.
 
+### Apple M4 Max
+
+Median of three runs from `bench/mem.sh` (peak via `/usr/bin/time -l`),
+2026-12-27, the machine otherwise idle.
+
+| | Alloy | C or C++ | Go |
+|---|---|---|---|
+| binarytrees | 17.7 | 17.6 | 41.7 |
+| csvagg | 47.4 | 49.8 | 65.0 |
+| editdist | 119.8 | 124.3 | 145.6 |
+| jsonparse | 52.3 | 12.4 | 28.2 |
+| logagg | 54.0 | 46.2 | 59.4 |
+| lru | 3.8 | 3.3 | 9.4 |
+| sieve | 20.7 | 20.6 | 43.5 |
+| wordmap | 6.0 | 4.2 | 9.7 |
+
+`jsonparse` is the outlier: Alloy peaks at 52.3 MB here against 11.9 MB on
+the i5-8600, with C and Go as before.
+
 ## Compile time
+
+### Intel Core i5-8600
 
 A program of a hundred lines, on the i5-8600: about 50 ms with `-O0`, 50 to 60 ms
 with `-O1` and 50 to 60 ms with `-O3`, of which clang and the linker take
@@ -316,3 +337,28 @@ nine tenths. Our own phases take 30 to 60 ms, half of it reading the standard
 library. `-O0` and `-O1` link without inlining the runtime. A program that hasn't
 changed is taken from the user cache directory, so a second `alloyc run` takes about
 0.05 s. The cache keeps the last 100 programs; `ALLOYC_CACHE=off` turns it off.
+
+### Apple M4 Max
+
+`examples/pipeline.alloy` (86 lines, no arguments or input), from
+`bench/compile.sh`: best of 5 runs, `ALLOYC_CACHE=off` for the builds,
+2026-12-27, the machine otherwise idle.
+
+| | `-O0` | `-O1` | `-O3` |
+|---|---|---|---|
+| Build | 0.104 s | 0.113 s | 0.241 s |
+
+A second `alloyc run`, taken from the cache, takes 0.066 s. The `--time`
+breakdown of one `-O3` build: clang takes 196.6 ms of the 242.7 ms total,
+the Alloy phases together 46.1 ms.
+
+| Phase | ms |
+|---|---|
+| parse | 21.3 |
+| check | 0.7 |
+| lower | 0.6 |
+| borrow | 1.3 |
+| opt | 2.9 |
+| runtime | 16.8 |
+| codegen | 2.5 |
+| clang | 196.6 |
