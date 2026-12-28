@@ -215,6 +215,16 @@ func joinedLevels(args []string) []string {
 	return out
 }
 
+// unique leaves out what is there already.
+func unique(list []string) (out []string) {
+	for _, s := range list {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func testCmd(args []string, stdout, stderr io.Writer) int {
 	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-bench name] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
@@ -263,6 +273,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 			dirs[i] = abs
 		}
 	}
+	dirs = unique(dirs)
 	o := driver.Options{Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
 	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout,
 		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime}) {
