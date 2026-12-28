@@ -25,7 +25,10 @@ func testCommand(t *testing.T) func(files map[string]string, args ...string) (ou
 	}
 	return func(files map[string]string, args ...string) (string, int) {
 		t.Helper()
-		dir := t.TempDir()
+		dir, err := filepath.EvalSymlinks(t.TempDir()) // clashes show it like that
+		if err != nil {
+			t.Fatal(err)
+		}
 		for name, text := range files {
 			name = filepath.Join(dir, name)
 			if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
