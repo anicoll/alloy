@@ -45,6 +45,10 @@ promises.
   address may have at once. When all of `MaxConns` are taken, a new connection now
   gets the place of the one that has been idle longest, instead of waiting for it
   to time out.
+- `crypto/pbkdf2`: PBKDF2 (RFC 8018) over `crypto/hmac`, with any of the hashes
+  `hmac` accepts. `Key` takes a new hash, as `hmac.New` does, and is a `Result`:
+  a non-positive iteration count or key length is an `Err`. This is the first
+  step of SCRAM-SHA-256 logins, as PostgreSQL and MongoDB use.
 
 ### Changed
 

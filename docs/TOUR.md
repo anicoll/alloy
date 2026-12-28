@@ -1215,9 +1215,10 @@ Err(error parsing regexp: missing closing ): `a(`)
 ## Digests and encodings
 
 `crypto/sha256`, `crypto/sha512`, `crypto/sha1`, `crypto/md5`, `crypto/hmac`,
-`hash/crc32`, `encoding/hex` and `encoding/base64` have Go's names. The one
-difference: `hmac.New` takes a new hash (`sha256.New()`), not the function that
-makes one. Compare tags with `hmac.Equal`.
+`crypto/pbkdf2`, `hash/crc32`, `encoding/hex` and `encoding/base64` have Go's
+names. The one difference: `hmac.New` and `pbkdf2.Key` take a new hash
+(`sha256.New()`), not the function that makes one. Compare tags with
+`hmac.Equal`.
 
 ```go
 package main
