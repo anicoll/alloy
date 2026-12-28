@@ -346,5 +346,6 @@ func addTrace(path string, strip bool) error {
 		data = binary.LittleEndian.AppendUint64(data, uint64(len(table)))
 		data = append(data, traceMagic...)
 	}
+	defer noForks()()
 	return os.WriteFile(path, data, 0o755)
 }

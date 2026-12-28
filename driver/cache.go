@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -66,6 +67,7 @@ func store(entry, out string) {
 // copyInto copies a file under a temporary name and renames it, so that nobody
 // sees half of it and a program that is running at to isn't written to.
 func copyInto(from, to string) error {
+	defer noForks()()
 	in, err := os.Open(from)
 	if err != nil {
 		return err
@@ -93,6 +95,14 @@ func copyInto(from, to string) error {
 		os.Remove(tmp.Name())
 	}
 	return err
+}
+
+// noForks keeps this process from starting others until its result is called. Until
+// it runs its own program, a new process has the files open that this one was
+// writing, and one that is open for writing can't be run: "text file busy".
+func noForks() (over func()) {
+	syscall.ForkLock.RLock()
+	return syscall.ForkLock.RUnlock
 }
 
 // prune removes the entries unused for longest until keep are left.
