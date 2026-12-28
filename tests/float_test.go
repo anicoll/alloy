@@ -190,6 +190,17 @@ func main() {
 		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.Signbit())
 		return
 	}
+	if os.Args[1] == "appendtext" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		if os.Args[3] == "Inf" { z.SetInf(false) }
+		if os.Args[3] == "-Inf" { z.SetInf(true) }
+		if os.Args[3] != "Inf" && os.Args[3] != "-Inf" { _ = z.SetString(os.Args[3]) }
+		b := z.AppendText([]byte{'x'})
+		fmt.Println(string(b))
+		return
+	}
 	// setprec: args prec, newprec, value
 	prec := strconv.Atoi(os.Args[2]).unwrap()
 	newprec := strconv.Atoi(os.Args[3]).unwrap()
@@ -322,7 +333,7 @@ func main() {
 	// Parse in all supported bases, valid and invalid.
 	for _, c := range [][2]any{
 		{0, "1.5e3"}, {0, "0x1.8p1"}, {0, "0b1.1p1"}, {0, "017"}, {0, "0o17"},
-		{0, "Inf"}, {0, "-Inf"}, {0, "inf"}, {0, "0", }, {0, "+inf"}, {0, "1_000.5"}, {0, "1__0"},
+		{0, "Inf"}, {0, "-Inf"}, {0, "inf"}, {0, "0"}, {0, "+inf"}, {0, "1_000.5"}, {0, "1__0"},
 		{0, "1_"}, {0, ".5"}, {0, "5."}, {0, ""}, {0, "1e"}, {0, "1.2.3"},
 		{2, "0b1.1p1"}, {2, "1.1p1"}, {2, "101"}, {8, "0o17"}, {8, "17"}, {16, "0x1.8p1"}, {16, "ff"}, {10, "1.5"},
 	} {
@@ -528,6 +539,30 @@ func main() {
 			}
 		} else if err != nil || strings.TrimSpace(out.String()) != want {
 			t.Fatalf("special %s %s %s: got %q (err %v), want %q", c[0], c[2], c[1], strings.TrimSpace(out.String()), err, want)
+		}
+	}
+	// AppendText appends 'g' at prec -1 onto the given bytes, as in Go.
+	for _, c := range []struct {
+		prec int
+		s    string
+	}{{53, "1.5"}, {53, "3.141592653589793238462643383279"}, {256, "1.7976931348623157081452742373170435679807056752584499659891747680315726078002852720237038438125"}, {53, "Inf"}, {53, "-Inf"}} {
+		got := run("appendtext", strconv.Itoa(c.prec), c.s)
+		var z big.Float
+		z.SetPrec(uint(c.prec))
+		switch c.s {
+		case "Inf":
+			z.SetInf(false)
+		case "-Inf":
+			z.SetInf(true)
+		default:
+			z.SetString(c.s)
+		}
+		b, err := z.AppendText([]byte{'x'})
+		if err != nil {
+			t.Fatalf("appendtext %q: Go error %v", c.s, err)
+		}
+		if want := string(b); got != want {
+			t.Fatalf("appendtext prec=%d %q: got %q want %q", c.prec, c.s, got, want)
 		}
 	}
 	_ = math.MaxFloat64

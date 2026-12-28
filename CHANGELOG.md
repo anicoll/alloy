@@ -9,17 +9,6 @@ promises.
 
 ### Added
 
-- `math/big.Float`: fixed-precision floating point, sign × mantissa ×
-  2**exp, with the six Go rounding modes and accuracy reporting. It is a
-  value like `Int`, with `mut` methods that overwrite the receiver into
-  fresh limbs, and covers `Add`, `Sub`, `Mul`, `Quo`, `Neg`, `Abs`, `Cmp`,
-  setters (`SetInt`, `SetInt64`, `SetUint64`, `SetFloat64`, `SetString`,
-  `Parse`, `SetPrec`, `SetMode`, `SetMantExp`), `Text` in formats
-  'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
-  `float32` and `float64`. Zero keeps its sign and there are infinities;
-  division by zero yields an infinity, as in Go. At precision 256 an
-  `Add` takes about 100 ns and a `Mul` about 200 ns.
-
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that
   need exact arithmetic past 64 bits. It is a value holding its limbs as a
   `[]uint64`, and the arithmetic methods overwrite the receiver
@@ -32,6 +21,26 @@ promises.
   takes about 60 ms. The loops are variable-time, so prime generation and
   private-key work built on it need a timing review before they are trusted
   with secrets.
+- `math/big.Rat`: arbitrary-precision rationals a/b, always reduced with
+  a positive denominator and zero as 0/1, built on `Int` above. It covers
+  `SetInt`, `SetInt64`, `SetUint64`, `SetFrac`/`SetFrac64`, `SetFloat64`
+  (exact), `SetString` in base 10 only (fractions a/b and decimals with
+  exponents; other bases, spaces and underscores are refused), `Add`,
+  `Sub`, `Mul`, `Quo`, `Inv`, `Neg`, `Abs`, `Cmp`, `Sign`, `IsInt`,
+  `Num`/`Denom` (which return copies), `String`/`RatString`, and
+  `Float64`/`Float32`/`FloatPrec`. A zero denominator or divisor panics,
+  as in Go. The loops are variable-time, like `Int`'s.
+
+- `math/big.Float`: fixed-precision floating point, sign × mantissa ×
+  2**exp, with the six Go rounding modes and accuracy reporting. It is a
+  value like `Int`, with `mut` methods that overwrite the receiver into
+  fresh limbs, and covers `Add`, `Sub`, `Mul`, `Quo`, `Neg`, `Abs`, `Cmp`,
+  setters (`SetInt`, `SetInt64`, `SetUint64`, `SetFloat64`, `SetString`,
+  `Parse`, `SetPrec`, `SetMode`, `SetMantExp`), `Text` in formats
+  'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
+  `float32` and `float64`. Zero keeps its sign and there are infinities;
+  division by zero yields an infinity, as in Go. At precision 256 an
+  `Add` takes about 100 ns and a `Mul` about 200 ns.
 
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
