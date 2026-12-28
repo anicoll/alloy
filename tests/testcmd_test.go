@@ -897,3 +897,21 @@ func TestInterruptTests(t *testing.T) {
 		t.Errorf("%s is left", left[0].Name())
 	}
 }
+
+// The tests of all examples pass at the same time, again and again.
+func TestExamplesTogether(t *testing.T) {
+	testCommand(t) // is there clang?
+	alloyc := filepath.Join(t.TempDir(), "alloyc")
+	if out, err := exec.Command("go", "build", "-o", alloyc, "github.com/anicoll/alloy/cmd/alloyc").CombinedOutput(); err != nil {
+		t.Fatalf("building alloyc: %v\n%s", err, out)
+	}
+	for i := range 25 {
+		began := time.Now()
+		if out, errOut, code := command("../examples", "", 5*time.Minute, alloyc, "test", "-parallel", "16", "./..."); code != 0 {
+			t.Fatalf("run %d: exit status %d\n%s%s", i, code, out, errOut)
+		}
+		if i < 2 {
+			t.Logf("run %d took %.1f s", i, time.Since(began).Seconds())
+		}
+	}
+}
