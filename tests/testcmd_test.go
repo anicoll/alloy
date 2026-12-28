@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -283,6 +284,11 @@ func TestIWaits(t mut testing.T) {
 	_ = exec.Command("sleep", "0").Run().unwrap()
 }
 
+func TestIZDaemon(t mut testing.T) {
+	_ = exec.Command("setsid", "sleep", "4321").Start().unwrap()
+	time.Sleep(100 * time.Millisecond)
+}
+
 func TestJLeavesAndHangs(t mut testing.T) {
 	_ = exec.Command("sleep", "4321").Start().unwrap()
 	time.Sleep(time.Hour)
@@ -297,7 +303,7 @@ func TestJLeavesAndHangs(t mut testing.T) {
 		if s, ok := inOrder(out, "--- PASS: TestAChdir", "--- PASS: TestBDir", "--- PASS: TestCSeed", "--- PASS: TestDSeed", "--- PASS: TestESignal",
 			"--- FAIL: TestFTemp", "    stop\n", "--- PASS: TestGFree",
 			"--- FAIL: TestHLeaves", "    the test left a program running, which was stopped\n",
-			"--- PASS: TestIWaits", "--- FAIL: TestJLeavesAndHangs", "    stopped after 1s\n"); !ok {
+			"--- PASS: TestIWaits", "--- FAIL: TestIZDaemon", "--- FAIL: TestJLeavesAndHangs", "    stopped after 1s\n"); !ok {
 			t.Errorf("%s: no %q in its place in:\n%s", group, s, out)
 		}
 		if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), "sleep 4321") {
@@ -357,6 +363,11 @@ func TestESkipFailed(t testing.T) {
 	t.Skip("why")
 }
 
+func TestESkipPartFailed(t testing.T) {
+	t.Error("before")
+	t.Run("part", func(t) { t.Skip("why") })
+}
+
 func TestFSkipPart(t testing.T) {
 	t.Run("part", func(t) { t.Skip("none") })
 	t.Error("went on")
@@ -398,6 +409,7 @@ func TestJTwoLocks(t testing.T) {
 			"\n    fine: so far\n    passed\n--- PASS: TestCPartsPass",
 			"\n    no net here\n--- SKIP: TestDSkip",
 			"--- FAIL: TestESkipFailed", "\n    before\n    why\n===",
+			"--- FAIL: TestESkipPartFailed", "\n    before\n    part: why\n===",
 			"\n    part: none\n--- SKIP: TestFSkipPart",
 			"--- FAIL: TestGFatalInTask", "    task: stop\n",
 			"--- FAIL: TestHOld", "--- PASS: TestITempDir",
@@ -553,12 +565,37 @@ func TestLTooLate(t testing.T) {
 	write("late.txt")
 }
 
+func TestLinkA(t testing.T) {
+	os.Symlink("linked", "link").unwrap()
+	write("link")
+}
+
+func TestLinkB(t testing.T) { write("linked") }
+
+func TestMFails(t testing.T) {
+	_ = os.WriteTextFile("no/such/place", "x")
+	_ = os.Remove("never/there")
+	_ = net.Listen("tcp", "127.0.0.2:PORT")
+}
+
+func TestMFailsToo(t testing.T) {
+	_ = os.WriteTextFile("no/such/place", "x")
+	_ = os.Remove("never/there")
+}
+
 func TestMLists(t testing.T) { _ = os.ReadDir("listed") }
 
 func TestNChanges(t testing.T) {
 	os.MkdirAll("listed").unwrap()
 	write("listed/n")
 }
+
+func TestORemoves(t testing.T) {
+	os.MkdirAll("gone").unwrap()
+	os.RemoveAll("gone").unwrap()
+}
+
+func TestPIsIn(t testing.T) { _ = os.Exists("gone/p") }
 `
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -566,7 +603,7 @@ func TestNChanges(t testing.T) {
 	}
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	l.Close()
-	src = strings.Replace(src, "PORT", port, 1)
+	src = strings.ReplaceAll(src, "PORT", port)
 	some, _, _ := strings.Cut(src, "func TestDLocked")
 	files := map[string]string{"x/a_test.alloy": src, "y/a_test.alloy": some}
 	for _, group := range []string{"-group=false", "-group"} {
@@ -576,9 +613,15 @@ func TestNChanges(t testing.T) {
 		}
 		_, got, _ := strings.Cut(out, "FAIL\tDIR/y\t")
 		_, got, _ = strings.Cut(got, "\n")
-		want := `--- CLASH: DIR/x/late.txt
+		want := `--- CLASH: DIR/x/gone/p
+    TestORemoves in DIR/x makes, moves or removes it
+    TestPIsIn in DIR/x reads it
+--- CLASH: DIR/x/late.txt
     TestKTooLate in DIR/x reads it
     TestLTooLate in DIR/x writes it
+--- CLASH: DIR/x/linked
+    TestLinkA in DIR/x writes it
+    TestLinkB in DIR/x writes it
 --- CLASH: DIR/x/listed/n
     TestMLists in DIR/x lists its directory
     TestNChanges in DIR/x writes it
@@ -678,6 +721,7 @@ func TestStuck(t mut testing.T) {
 }
 
 // An interrupt ends the tests, which aren't in the terminal's process group.
+// An interrupt ends all tests, also those that wait for a place, and leaves nothing.
 func TestInterruptTests(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang is not installed")
@@ -688,7 +732,10 @@ func TestInterruptTests(t *testing.T) {
 		t.Fatalf("building alloyc: %v\n%s", err, out)
 	}
 	src := "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc main() {}\n\n" +
-		"func TestX(t mut testing.T) {\n\tos.WriteTextFile(\"started\", os.TempDir()).unwrap()\n\ttime.Sleep(time.Hour)\n}\n"
+		"func run() {\n\tos.WriteTextFile(\"started\", os.TempDir()).unwrap()\n\ttime.Sleep(time.Hour)\n}\n"
+	for i := range 100 {
+		src += fmt.Sprintf("\nfunc TestX%d(t mut testing.T) { run() }\n", i)
+	}
 	dir := filepath.Join(tmp, "p")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -696,8 +743,10 @@ func TestInterruptTests(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a_test.alloy"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(alloyc, "test")
+	cmd := exec.Command(alloyc, "test", "-parallel", "8")
 	cmd.Dir = dir
+	all := t.TempDir()
+	cmd.Env = append(os.Environ(), "TMPDIR="+all)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -723,10 +772,10 @@ func TestInterruptTests(t *testing.T) {
 		_ = cmd.Process.Kill()
 		t.Fatal("alloyc goes on after an interrupt")
 	}
-	if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), filepath.Dir(string(files))) {
+	if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), all) {
 		t.Error("the test still runs")
 	}
-	if _, err := os.Stat(filepath.Dir(string(files))); err == nil {
-		t.Errorf("%s is left", filepath.Dir(string(files)))
+	if left, _ := os.ReadDir(all); len(left) > 0 {
+		t.Errorf("%s is left", left[0].Name())
 	}
 }

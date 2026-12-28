@@ -284,8 +284,8 @@ Fatal and Skip end the whole test, not only the part.
 func (t T) Skip(why string)
 ```
 
-Skip prints why the test can't be run here and ends it at once. It has neither
-passed nor failed, unless Error or Fail was called before.
+Skip prints why the test can't be run here and ends all of it at once. It has
+neither passed nor failed, unless Error or Fail was called before in any part.
 
 Uses: stdio, process
 

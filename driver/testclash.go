@@ -15,19 +15,24 @@ import (
 type use struct {
 	p      *testPackage
 	r      *testResult
-	how    byte // as in runtime/testrun.c
-	locked bool // after t.Lock or t.Alone
+	how    byte   // as in runtime/rt_internal.h
+	addr   string // of a port
+	locked bool   // after t.Lock or t.Alone
 }
 
 func (u *use) String() string {
-	did := map[byte]string{'R': "reads it", 'W': "writes it", 'D': "lists its directory", 'P': "listens on it"}
+	did := map[byte]string{'R': "reads it", 'l': "looks at it", 'W': "writes it", 'X': "makes, moves or removes it", 'D': "lists its directory", 'P': "listens on it"}
 	return fmt.Sprintf("%s in %s %s", u.r.name, u.p.o.Input, did[u.how])
 }
 
-func (u *use) changes() bool { return u.how == 'W' || u.how == 'P' }
+func (u *use) changes() bool { return u.how == 'W' || u.how == 'X' || u.how == 'P' }
 
-// apart says whether t.Lock or t.Alone keeps two uses from happening at once.
+// apart says whether two uses can't get in each other's way: t.Lock or t.Alone
+// keeps them from happening at once, or they are ports of two addresses.
 func (u *use) apart(v *use) bool {
+	if u.addr != v.addr && !anyAddr(u.addr) && !anyAddr(v.addr) {
+		return true
+	}
 	for _, x := range []*use{u, v} {
 		if x.locked && x.r.hold != nil && x.r.hold.alone {
 			return true
@@ -38,6 +43,8 @@ func (u *use) apart(v *use) bool {
 	}
 	return slices.ContainsFunc(u.r.hold.names, func(n string) bool { return slices.Contains(v.r.hold.names, n) })
 }
+
+func anyAddr(s string) bool { return s == "" || s == "0.0.0.0" || s == "::" }
 
 // uses reads what a test has noted, by path or port. A later use of the same kind
 // isn't noted again.
@@ -51,19 +58,20 @@ func (p *testPackage) uses(r *testResult, into map[string][]*use, own string, di
 		if note == "" {
 			continue
 		}
-		how, what := note[0], note[1:]
+		how, what, addr := note[0], note[1:], ""
 		switch how {
 		case 'L':
 			locked = true
 			continue
 		case 'P':
+			what, addr, _ = strings.Cut(what, " on ")
 		default:
-			what = dirs.path(what)
+			what = dirs.path(what, how == 'X' || how == 'l')
 			if strings.HasPrefix(what, own) || strings.HasPrefix(what, "/dev/") || strings.HasPrefix(what, "/proc/") {
 				continue
 			}
 		}
-		into[what] = append(into[what], &use{p, r, how, locked})
+		into[what] = append(into[what], &use{p, r, how, addr, locked})
 	}
 }
 
@@ -85,9 +93,16 @@ func (d realDirs) dir(dir string) string {
 	return real
 }
 
-func (d realDirs) path(path string) string {
+// path resolves the links in a path, but if itself is true, not one that it names.
+func (d realDirs) path(path string, itself bool) string {
 	path = filepath.Clean(path)
-	return filepath.Join(d.dir(filepath.Dir(path)), filepath.Base(path))
+	path = filepath.Join(d.dir(filepath.Dir(path)), filepath.Base(path))
+	if !itself {
+		if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return d.dir(path)
+		}
+	}
+	return path
 }
 
 // reportClashes names the tests that use the same file or port, if one of them
@@ -102,9 +117,29 @@ func reportClashes(w io.Writer, pkgs []*testPackage, tmp string) bool {
 			p.uses(r, all, own, dirs)
 		}
 	}
+	names := slices.Sorted(maps.Keys(all))
+	// Whoever moves or removes a directory does so to all in it.
+	within := map[string][]*use{}
+	for i, dir := range names {
+		for _, u := range all[dir] {
+			if u.how != 'X' {
+				continue
+			}
+			for _, name := range names[i+1:] {
+				if strings.HasPrefix(name, dir+"/") {
+					within[name] = append(within[name], u)
+				} else if name > dir+"/\xff" {
+					break
+				}
+			}
+		}
+	}
+	for name, uses := range within {
+		all[name] = append(all[name], uses...)
+	}
 	const most = 10 // files, and tests for each
 	found := 0
-	for _, what := range slices.Sorted(maps.Keys(all)) {
+	for _, what := range names {
 		uses := all[what]
 		if !slices.ContainsFunc(uses, (*use).changes) {
 			continue
@@ -180,13 +215,14 @@ func tryAlone(w io.Writer, pkgs []*testPackage) {
 		return
 	}
 	for _, f := range failed {
-		again := &testResult{name: f.r.name, number: f.r.number, apart: inProcess, done: make(chan struct{})}
+		again := &testResult{name: f.r.name, number: f.r.number, apart: ownProcess(), done: make(chan struct{})}
 		os.Remove(filepath.Join(f.p.tmp, fmt.Sprint(f.r.number, ".out")))
 		f.p.places.enter(test, func() {
 			f.p.run(again)
 			f.p.places.leave(again.hold)
 		})
 		<-again.done
+		f.p.endWorkers()
 		if !again.failed {
 			fmt.Fprintf(w, "%s in %s passes when it runs alone: another test gets in its way, or it depends on timing\n", f.r.name, f.p.o.Input)
 		}

@@ -275,9 +275,10 @@ RT_NOINLINE int32_t rt_net_listen(int32_t kind, const uint8_t *addr, int64_t n) 
     struct sockaddr_un a;
     socklen_t len;
     if (!unix_addr(addr, n, &a, &len)) return -EINVAL;
-    if (a.sun_path[0]) NOTE('W', a.sun_path);
     int fd = new_socket(AF_UNIX, SOCK_STREAM);
-    return fd < 0 ? fd : bind_listen(fd, (void *)&a, len, true);
+    if (fd >= 0) fd = bind_listen(fd, (void *)&a, len, true);
+    if (a.sun_path[0]) NOTE('X', a.sun_path, fd >= 0);
+    return fd;
   }
   char buf[512], *host, *port;
   if (!split_addr(addr, n, buf, sizeof buf, &host, &port)) return -EINVAL;
@@ -293,14 +294,6 @@ RT_NOINLINE int32_t rt_net_listen(int32_t kind, const uint8_t *addr, int64_t n) 
         pick = i;
         break;
       }
-  if (rt_note && pick) {
-    // Port 0 is any free one.
-    int number = ntohs(pick->ai_family == AF_INET6 ? ((struct sockaddr_in6 *)pick->ai_addr)->sin6_port
-                                                   : ((struct sockaddr_in *)pick->ai_addr)->sin_port);
-    char what[32];
-    snprintf(what, sizeof what, "%s port %d", type == SOCK_STREAM ? "TCP" : "UDP", number);
-    if (number) rt_note('P', what);
-  }
   int fd = -EADDRNOTAVAIL;
   for (int tries = 0; pick && tries < 2; tries++) {
     fd = new_socket(pick->ai_family, type);
@@ -313,6 +306,15 @@ RT_NOINLINE int32_t rt_net_listen(int32_t kind, const uint8_t *addr, int64_t n) 
     }
     if (fd >= 0 || pick == res) break;
     pick = res;
+  }
+  // Port 0 is any free one.
+  if (RT_UNLIKELY(rt_note != NULL) && pick && atoi(port) != 0 && (fd >= 0 || fd == -EADDRINUSE)) {
+    char at[INET6_ADDRSTRLEN], what[INET6_ADDRSTRLEN + 32];
+    bool v6 = pick->ai_family == AF_INET6;
+    inet_ntop(pick->ai_family, v6 ? (void *)&((struct sockaddr_in6 *)pick->ai_addr)->sin6_addr
+                                  : (void *)&((struct sockaddr_in *)pick->ai_addr)->sin_addr, at, sizeof at);
+    snprintf(what, sizeof what, "%s port %d on %s", type == SOCK_STREAM ? "TCP" : "UDP", atoi(port), at);
+    rt_note('P', what);
   }
   freeaddrinfo(res);
   return fd;

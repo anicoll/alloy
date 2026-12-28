@@ -2,8 +2,10 @@ package driver
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -50,7 +52,10 @@ type worker struct {
 	cmd     *exec.Cmd
 	orders  io.WriteCloser
 	reports *bufio.Reader
-	from    io.Closer
+	from    *os.File
+	gone    chan struct{} // closed when the process has ended
+	status  syscall.WaitStatus
+	turn    int // counts the tests it has run
 	broken  bool
 }
 
@@ -66,89 +71,130 @@ func (p *testPackage) startWorker() (*worker, error) {
 		return nil, err
 	}
 	defer theirReports.Close()
-	w := &worker{cmd: exec.Command(p.o.Out, p.tmp), orders: orders, reports: bufio.NewReader(reports), from: reports}
+	w := &worker{cmd: exec.Command(p.o.Out, p.tmp), orders: orders, reports: bufio.NewReader(reports), from: reports, gone: make(chan struct{})}
 	w.cmd.Dir = p.o.Input // tests find their files beside them, as in Go
 	w.cmd.ExtraFiles = []*os.File{theirOrders, theirReports}
 	w.cmd.SysProcAttr = ownGroup
-	if err := w.cmd.Start(); err != nil {
+	if err := groups.start(w.cmd); err != nil {
 		orders.Close()
 		reports.Close()
 		return nil, err
 	}
-	groups.add(w.cmd.Process.Pid)
+	go func() {
+		_ = w.cmd.Wait()
+		w.status, _ = w.cmd.ProcessState.Sys().(syscall.WaitStatus)
+		// The reports end with the process, unless a daemon that C code made has the
+		// pipe too.
+		_ = w.from.SetReadDeadline(time.Now().Add(time.Second))
+		close(w.gone)
+	}()
 	return w, nil
 }
 
-// end stops the worker and waits for it.
+// end waits for the worker, which ends when there are no more orders.
 func (w *worker) end() syscall.WaitStatus {
 	w.orders.Close()
-	_ = w.cmd.Wait()
+	<-w.gone
 	w.from.Close()
 	groups.remove(w.cmd.Process.Pid)
-	status, _ := w.cmd.ProcessState.Sys().(syscall.WaitStatus)
-	return status
+	return w.status
 }
 
 // worker takes a worker of the kind that is idle, or starts one.
-func (p *testPackage) worker(kind apart) (*worker, error) {
+func (p *testPackage) worker(kind apart) (w *worker, isNew bool, err error) {
 	p.mu.Lock()
 	if n := len(p.idle[kind]); n > 0 {
 		w := p.idle[kind][n-1]
 		p.idle[kind] = p.idle[kind][:n-1]
 		p.mu.Unlock()
-		return w, nil
+		return w, false, nil
 	}
 	p.mu.Unlock()
-	return p.startWorker()
+	w, err = p.startWorker()
+	return w, true, err
+}
+
+// file names a file or directory of a test.
+func (p *testPackage) file(r *testResult, ext string) string {
+	return filepath.Join(p.tmp, fmt.Sprint(r.number, ext))
 }
 
 // run runs one test.
 func (p *testPackage) run(r *testResult) {
 	defer close(r.done)
-	began := time.Now()
-	w, err := p.worker(r.apart)
-	if err != nil {
-		r.failed, r.why = true, err.Error()
+	if !groups.enter() {
+		r.failed, r.why = true, errStopping.Error()
 		return
 	}
-	waited := w.run(r, p.t.Timeout, p.places)
-	r.took = time.Since(began) - waited
-	if !w.broken && r.apart != inProcess {
-		p.mu.Lock()
-		p.idle[r.apart] = append(p.idle[r.apart], w)
-		p.mu.Unlock()
+	defer groups.leave()
+	began := time.Now()
+	for {
+		w, isNew, err := p.worker(r.apart)
+		if err != nil {
+			r.failed, r.why = true, err.Error()
+			return
+		}
+		started := w.run(r, p.t.Timeout, p.places)
+		if !w.broken && r.apart != inProcess {
+			p.mu.Lock()
+			p.idle[r.apart] = append(p.idle[r.apart], w)
+			p.mu.Unlock()
+		}
+		if started || isNew {
+			break
+		}
+		// The test before it has broken the worker.
 	}
-	r.out, _ = os.ReadFile(filepath.Join(p.tmp, fmt.Sprint(r.number, ".out")))
-	os.RemoveAll(filepath.Join(p.tmp, fmt.Sprint(r.number)))
+	r.took = time.Since(began) - r.waited
+	r.out, _ = os.ReadFile(p.file(r, ".out"))
+	removeAll(p.file(r, ""))
 }
 
-// run has the worker run a test and waits for what becomes of it. It returns how
-// long the test has waited for others.
-func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited time.Duration) {
-	how := 'g'
-	if r.apart == inCopy {
-		how = 'c'
+// removeAll removes a directory, also if a test has made parts of it read-only.
+func removeAll(dir string) {
+	if os.RemoveAll(dir) == nil {
+		return
 	}
+	_ = filepath.WalkDir(dir, func(path string, e fs.DirEntry, err error) error {
+		if e != nil && e.IsDir() {
+			_ = os.Chmod(path, 0o700) // before it is read
+		}
+		return nil
+	})
+	_ = os.RemoveAll(dir)
+}
+
+// run has the worker run a test and waits for what becomes of it. It says whether
+// the worker has begun to.
+func (w *worker) run(r *testResult, limit time.Duration, places *places) (started bool) {
+	how := map[apart]rune{inCopy: 'c', inProcess: 'p', inGroup: 'g'}[r.apart]
+	w.turn++
 	var status syscall.WaitStatus
 	var stop *stopper
-	returned, ended, left := false, false, false
-	_, err := fmt.Fprintf(w.orders, "%c %d\n", how, r.number)
+	returned, ended, left, waited := false, false, false, false
+	_, err := fmt.Fprintf(w.orders, "%c %d %d\n", how, r.number, w.turn)
 	for err == nil && !ended {
 		var line string
 		if line, err = w.reports.ReadString('\n'); err != nil {
 			break
 		}
 		var what rune
-		var test, x int
-		if _, err = fmt.Sscanf(line, "%c %d %d", &what, &test, &x); err != nil {
-			break
+		var turn, x int
+		if n, _ := fmt.Sscanf(line, "%c %d %d", &what, &turn, &x); n != 3 || turn != w.turn {
+			continue // not from this test, or not from us at all
 		}
 		switch what {
 		case 'S':
-			stop = stopAfter(x, limit)
+			if stop == nil && x > 1 {
+				stop = stopAfter(x, limit)
+			}
 		case 'R':
 			returned, r.failed, r.skip = true, x == 1, x == 2
 		case 'W':
+			if stop == nil || waited || x < 0 || x > 4000 {
+				continue // not from us
+			}
+			waited = true
 			names := make([]byte, x)
 			if _, err = io.ReadFull(w.reports, names); err != nil {
 				break
@@ -161,22 +207,25 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 			places.wait(r.hold)
 			<-goOn
 			stop.goOn()
-			waited = time.Since(began)
-			io.WriteString(w.orders, "! 0\n") // if the test has ended meanwhile, what follows says so
+			r.waited = time.Since(began)
+			io.WriteString(w.orders, "! 0 0\n") // if the test has ended meanwhile, what follows says so
 		case 'E', 'L':
 			ended, left, status = true, what == 'L', waitStatus(x)
 		}
 	}
 	if !ended { // the test took the worker with it
 		w.broken = true
-		status = w.end()
 	}
-	if r.apart == inProcess && !w.broken {
-		w.end()
+	if w.broken || r.apart == inProcess {
+		if s := w.end(); w.broken {
+			status = s
+		}
 	}
 	stopped := stop.done()
-	if w.broken || r.apart == inProcess {
-		left = leftBehind(w.cmd.Process.Pid)
+	if pid := w.cmd.Process.Pid; w.broken {
+		_ = kill(-pid, syscall.SIGKILL)
+	} else if r.apart == inProcess && runtime.GOOS != "linux" { // there, it has looked itself
+		left = leftBehind(pid) || left
 	}
 	switch {
 	case stopped:
@@ -191,7 +240,7 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 	case left:
 		r.failed, r.why = true, "the test left a program running, which was stopped"
 	}
-	return waited
+	return stop != nil
 }
 
 // leftBehind stops the programs that a test in a worker of its own has started
@@ -276,16 +325,37 @@ func (s *stopper) done() bool {
 // processGroups are those of the tests that run now. They aren't the
 // terminal's, so an interrupt has to be passed on.
 type processGroups struct {
-	mu   sync.Mutex
-	pids map[int]int
+	mu       sync.Mutex
+	pids     map[int]int
+	tests    int // that run
+	stopping bool
 }
 
 var groups = processGroups{pids: map[int]int{}}
+
+var errStopping = errors.New("alloyc was told to stop")
+
+// start starts a program, unless all are to stop.
+func (g *processGroups) start(cmd *exec.Cmd) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.stopping {
+		return errStopping
+	}
+	err := cmd.Start()
+	if err == nil {
+		g.pids[cmd.Process.Pid]++
+	}
+	return err
+}
 
 func (g *processGroups) add(pid int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.pids[pid]++
+	if g.stopping {
+		_ = kill(-pid, syscall.SIGKILL)
+	}
 }
 
 func (g *processGroups) remove(pid int) {
@@ -296,19 +366,44 @@ func (g *processGroups) remove(pid int) {
 	}
 }
 
-func (g *processGroups) kill() {
+// enter says whether a test may begin. If so, call leave after it.
+func (g *processGroups) enter() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for pid := range g.pids {
-		_ = kill(-pid, syscall.SIGKILL)
+	if !g.stopping {
+		g.tests++
+	}
+	return !g.stopping
+}
+
+func (g *processGroups) leave() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.tests--
+}
+
+// stop stops all tests, and lets no other begin. It returns when they are gone.
+func (g *processGroups) stop() {
+	for range 1000 {
+		g.mu.Lock()
+		g.stopping = true
+		for pid := range g.pids {
+			_ = kill(-pid, syscall.SIGKILL)
+		}
+		over := g.tests == 0
+		g.mu.Unlock()
+		if over {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 
-// onInterrupt stops the tests and calls clean if alloyc is told to end, and then
+// onInterrupt stops the tests and removes dir if alloyc is told to end, and then
 // lets it end by the signal. Call the result when no test runs any more.
-func onInterrupt(clean func()) (stop func()) {
+func onInterrupt(dir string) (stop func()) {
 	ch := make(chan os.Signal, 1)
-	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP} {
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGPIPE} {
 		if !signal.Ignored(sig) {
 			signal.Notify(ch, sig)
 		}
@@ -318,8 +413,15 @@ func onInterrupt(clean func()) (stop func()) {
 		select {
 		case <-over:
 		case sig := <-ch:
-			groups.kill()
-			clean()
+			groups.stop()
+			// A build may still write there.
+			for range 100 {
+				removeAll(dir)
+				if _, err := os.Lstat(dir); err != nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
 			signal.Reset(sig)
 			_ = kill(os.Getpid(), sig.(syscall.Signal))
 		}
@@ -335,6 +437,7 @@ func onInterrupt(clean func()) (stop func()) {
 var tiesUp = map[string]bool{
 	"rt_chdir": true, "rt_chan_signal": true, "rt_signal_ignore": true, "rt_signal_reset": true,
 	"rt_spawn": true, "rt_kill": true, "rt_log_set_level": true,
+	"rt_getpid": true, // tests use it to make names that no other has
 }
 
 // loners finds the tests that could leave something in their process that the

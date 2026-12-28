@@ -57,12 +57,13 @@ func (t T) Log(msg string) {
 // Uses: stdio
 func (t T) Error(msg string) {
 	t.__say(msg)
-	t.failed.store(1)
+	t.Fail()
 }
 
 // Fail marks the test as failed; the test goes on.
 func (t T) Fail() {
 	t.failed.store(1)
+	rt_test_fail()
 }
 
 // Fatal prints msg and ends the whole test at once as failed.
@@ -78,15 +79,12 @@ func (t T) FailNow() {
 	rt_test_leave(1)
 }
 
-// Skip prints why the test can't be run here and ends it at once. It has neither
-// passed nor failed, unless Error or Fail was called before.
+// Skip prints why the test can't be run here and ends all of it at once. It has
+// neither passed nor failed, unless Error or Fail was called before in any part.
 // Uses: stdio, process
 func (t T) Skip(why string) {
 	t.__say(why)
-	rt_test_leave(match t.failed.load() {
-		0 => 2
-		_ => 1
-	})
+	rt_test_leave(2)
 }
 
 // Failed reports whether the test has failed, or in a part of it, the part.
@@ -155,6 +153,7 @@ func (t T) __wait(names string) {
 
 extern func rt_test_next() int
 extern func rt_test_end(failed bool)
+extern func rt_test_fail()
 extern func rt_test_leave(outcome int)
 extern func rt_test_wait(names rawptr[byte], n int) bool
 
