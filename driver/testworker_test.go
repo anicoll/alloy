@@ -109,11 +109,22 @@ func TestWaysApart(t *testing.T) {
 	src := `package lib
 
 import (
+	"ffi"
 	"os"
 	"os/exec"
 	"testing"
 	"time"
 )
+
+extern func close(fd int32) int32
+extern func puts(s ffi.Ptr) int32
+extern func write(fd int32, s ffi.Ptr, n int) int
+
+func TestCPrints(t mut testing.T) {
+	s := ffi.NewCString("said by C").unwrap()
+	_ = puts(s.Ptr())
+	t.Error("after C")
+}
 
 func TestDeadlock(t mut testing.T) { _ = <-make(chan int) }
 
@@ -130,7 +141,26 @@ func TestHang(t mut testing.T) {
 
 func TestLeaves(t mut testing.T) { _ = exec.Command("sleep", "100").Start().unwrap() }
 
+func TestNumbers(t mut testing.T) {
+	s := ffi.NewCString("R 1 1\nE 1 0\nS 0 1\nW 1 -5\nx").unwrap()
+	for fd := range 5 {
+		_ = write(int32(fd), s.Ptr(), 27)
+		_ = close(int32(fd))
+	}
+}
+
 func TestPanic(t mut testing.T) { panic("here") }
+
+func TestReadOnly(t mut testing.T) {
+	d := os.MkdirTemp("", "").unwrap()
+	os.WriteTextFile(d+"/x", "x").unwrap()
+	os.Chmod(d, os.FileMode(0o500)).unwrap()
+}
+
+func TestReaped(t mut testing.T) {
+	_ = exec.Command("true").Start().unwrap()
+	time.Sleep(200 * time.Millisecond)
+}
 
 func TestPass(t mut testing.T) { t.Log("fine") }
 
@@ -146,6 +176,8 @@ func TestZPass(t mut testing.T) { t.Log("fine") }
 	if err := os.WriteFile(filepath.Join(dir, "a_test.alloy"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
 	usual := ownProcess
 	defer func() { ownProcess = usual }()
 	var first string
@@ -161,13 +193,16 @@ func TestZPass(t mut testing.T) { t.Log("fine") }
 		got := regexp.MustCompile(`[0-9.]+s\b`).ReplaceAllString(out.String(), "TIME")
 		if first == "" {
 			first = got
-			for _, want := range []string{"    wrong\n", "returned\n", "    stop\n", "    before\n", "left a program running", "panic: here\n", "deadlock", "PASS: TestPass ", "PASS: TestTasks ", "PASS: TestZPass "} {
+			for _, want := range []string{"said by C\n    after C\n", "    wrong\n", "returned\n", "    stop\n", "    before\n", "left a program running", "panic: here\n", "deadlock", "PASS: TestNumbers ", "PASS: TestPass ", "PASS: TestReadOnly ", "PASS: TestReaped ", "PASS: TestTasks ", "PASS: TestZPass "} {
 				if !bytes.Contains(out.Bytes(), []byte(want)) {
 					t.Errorf("no %q in:\n%s", want, got)
 				}
 			}
 		} else if got != first {
 			t.Errorf("%+v gives\n%s\nand not\n%s", c, got, first)
+		}
+		if left, _ := os.ReadDir(tmp); len(left) > 0 {
+			t.Errorf("%+v leaves %s", c, left[0].Name())
 		}
 	}
 }

@@ -133,9 +133,8 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		pkgs[i] = p
 		places.enter(build, func() { p.build(); places.leave(nil) })
 	}
-	clean := func() { os.RemoveAll(tmp) }
-	defer clean()
-	defer onInterrupt(clean)()
+	defer removeAll(tmp)
+	defer onInterrupt(tmp)()
 	defer func() {
 		for _, p := range pkgs {
 			<-p.done
@@ -175,6 +174,8 @@ type places struct {
 const (
 	test  = 0
 	build = 1
+
+	maxWaiting = 64
 )
 
 // hold is what a test has asked for, with t.Lock or t.Alone.
@@ -257,7 +258,8 @@ func (p *places) next() {
 		return true
 	})
 	for kind := range p.starts {
-		for p.free > 0 && len(p.starts[kind]) > 0 {
+		// A test that waits has a process and its pipes, so not too many may.
+		for p.free > 0 && len(p.starts[kind]) > 0 && (kind == build || len(p.waiting)+len(p.last) < maxWaiting) {
 			f := p.starts[kind][0]
 			p.starts[kind] = p.starts[kind][1:]
 			p.take()
@@ -302,6 +304,7 @@ type testResult struct {
 	why    string // if the test didn't say
 	skip   bool
 	took   time.Duration
+	waited time.Duration // for what it holds, not in took
 	done   chan struct{}
 }
 
