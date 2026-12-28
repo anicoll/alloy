@@ -279,7 +279,7 @@ func (z mut Int) Sub(x Int, y Int) {
 
 // Neg sets z to -x.
 func (z mut Int) Neg(x Int) {
-	z.neg = x.neg && len(x.limbs) > 0
+	z.neg = !x.neg && len(x.limbs) > 0
 	z.limbs = __copyMag(x.limbs)
 }
 

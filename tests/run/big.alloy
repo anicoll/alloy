@@ -156,4 +156,12 @@ func main() {
 	for _, s := range []string{"0", "1", "-7", "4", "97", "91", "561", "104729", "57896044618658097711785492504343953926634992332820282019728792003956564819949"} {
 		fmt.Println(big.ProbablePrime(parse(s), rng, 10))
 	}
+
+	// Neg flips the sign; zero stays zero.
+	z2.Neg(parse("5"))
+	fmt.Println(z2.String())
+	z2.Neg(parse("-5"))
+	fmt.Println(z2.String())
+	z2.Neg(parse("0"))
+	fmt.Println(z2.String())
 }
