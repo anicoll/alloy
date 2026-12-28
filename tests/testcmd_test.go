@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -162,10 +163,17 @@ func TestZFatal(t mut testing.T) { t.Fatal("stop") }
 `
 	broken := "package main\n\nimport \"testing\"\n\nfunc main() {}\n\nfunc TestX(t mut testing.T) { nothing() }\n"
 	good := "package main\n\nimport \"testing\"\n\nfunc main() {}\n\nfunc TestY(t mut testing.T) {}\n"
-	out, code := run(map[string]string{"a/a_test.alloy": src, "b/a_test.alloy": broken, "c/a_test.alloy": good}, "-timeout", "2s", "./...")
-	if code != 1 {
-		t.Errorf("exit status %d", code)
+	for _, group := range []string{"-group=false", "-group"} {
+		out, code := run(map[string]string{"a/a_test.alloy": src, "b/a_test.alloy": broken, "c/a_test.alloy": good}, group, "-timeout", "2s", "./...")
+		if code != 1 {
+			t.Errorf("%s: exit status %d", group, code)
+		}
+		checkReports(t, out)
 	}
+}
+
+func checkReports(t *testing.T, out string) {
+	t.Helper()
 	want := []string{
 		"--- FAIL: TestExit ", "    wrong\n", "    the test ended the program before it returned\n",
 		"--- FAIL: TestHang ", "    before it hangs\n", "    stopped after 2s\n",
@@ -208,5 +216,190 @@ func TestNoSuchTest(t *testing.T) {
 		if out, code := run(files, c.args...); code != c.code {
 			t.Errorf("%v: exit status %d, want %d\n%s", c.args, code, c.code, out)
 		}
+	}
+}
+
+// What a test does to its process, its programs and its files ends with it.
+func TestTestsKeptApart(t *testing.T) {
+	run := testCommand(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	src := `package main
+
+import (
+	"os"
+	"os/exec"
+	"os/signal"
+	"testing"
+	"time"
+)
+
+func main() {}
+
+extern func srand(seed uint32)
+extern func rand() int32
+
+func TestAChdir(t mut testing.T) { os.Chdir("/").unwrap() }
+
+func TestBDir(t mut testing.T) {
+	if os.Getwd().unwrap() == "/" {
+		t.Error("in the directory of another test")
+	}
+}
+
+func TestCSeed(t mut testing.T) { srand(7) }
+
+func TestDSeed(t mut testing.T) {
+	a := rand()
+	srand(1) // what C starts with
+	if b := rand(); a != b {
+		t.Errorf("rand gave %d, and %d at the start", a, b)
+	}
+}
+
+func TestESignal(t mut testing.T) { signal.Ignore(os.Interrupt) }
+
+func TestFTemp(t mut testing.T) {
+	os.WriteTextFile(os.TempDir()+"/left", "").unwrap()
+	_ = os.MkdirTemp("", "left-*").unwrap()
+	t.Log("fatal with files left")
+	t.Fatal("stop")
+}
+
+func TestGFree(t mut testing.T) {
+	if n := len(os.ReadDir(os.TempDir()).unwrap()); n != 0 {
+		t.Errorf("%d files of another test", n)
+	}
+}
+
+func TestHLeaves(t mut testing.T) {
+	_ = exec.Command("sleep", "4321").Start().unwrap()
+}
+
+func TestIWaits(t mut testing.T) {
+	_ = exec.Command("sleep", "0").Run().unwrap()
+}
+
+func TestJLeavesAndHangs(t mut testing.T) {
+	_ = exec.Command("sleep", "4321").Start().unwrap()
+	time.Sleep(time.Hour)
+}
+`
+	for _, group := range []string{"-group=false", "-group"} {
+		// One place, so that the tests take turns on the same worker where they can.
+		out, code := run(map[string]string{"a_test.alloy": src}, group, "-v", "-parallel", "1", "-timeout", "1s")
+		if code != 1 {
+			t.Errorf("%s: exit status %d", group, code)
+		}
+		if s, ok := inOrder(out, "--- PASS: TestAChdir", "--- PASS: TestBDir", "--- PASS: TestCSeed", "--- PASS: TestDSeed", "--- PASS: TestESignal",
+			"--- FAIL: TestFTemp", "    stop\n", "--- PASS: TestGFree",
+			"--- FAIL: TestHLeaves", "    the test left a program running, which was stopped\n",
+			"--- PASS: TestIWaits", "--- FAIL: TestJLeavesAndHangs", "    stopped after 1s\n"); !ok {
+			t.Errorf("%s: no %q in its place in:\n%s", group, s, out)
+		}
+		if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), "sleep 4321") {
+			t.Errorf("%s: a program that a test started still runs", group)
+		}
+		if left, _ := os.ReadDir(tmp); len(left) > 0 {
+			t.Errorf("%s: %s is left in the temporary directory", group, left[0].Name())
+		}
+	}
+}
+
+// A test that is stopped shows where its tasks wait.
+func TestTestWaits(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("there are no stack traces")
+	}
+	run := testCommand(t)
+	src := `package main
+
+import (
+	"testing"
+	"time"
+)
+
+func main() {}
+
+func receive(c chan int) { _ = <-c }
+
+func outer(c chan int) {
+	scope {
+		go receive(c)
+	}
+}
+
+func TestStuck(t mut testing.T) {
+	c := make(chan int)
+	scope {
+		go outer(c)
+		go time.Sleep(time.Hour)
+	}
+}
+`
+	for _, args := range [][]string{{"-O0"}, {"-O3"}, {"-group"}} {
+		out, code := run(map[string]string{"a_test.alloy": src}, append(args, "-timeout", "500ms")...)
+		if code != 1 {
+			t.Errorf("%v: exit status %d", args, code)
+		}
+		for _, want := range []string{"main.TestStuck\n", "a_test.alloy:22", "main.receive\n", "a_test.alloy:10", "main.outer", "    stopped after 500ms\n"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v: no %q in:\n%s", args, want, out)
+			}
+		}
+	}
+}
+
+// An interrupt ends the tests, which aren't in the terminal's process group.
+func TestInterruptTests(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	tmp := t.TempDir()
+	alloyc := filepath.Join(tmp, "alloyc")
+	if out, err := exec.Command("go", "build", "-o", alloyc, "github.com/anicoll/alloy/cmd/alloyc").CombinedOutput(); err != nil {
+		t.Fatalf("building alloyc: %v\n%s", err, out)
+	}
+	src := "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc main() {}\n\n" +
+		"func TestX(t mut testing.T) {\n\tos.WriteTextFile(\"started\", os.TempDir()).unwrap()\n\ttime.Sleep(time.Hour)\n}\n"
+	dir := filepath.Join(tmp, "p")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a_test.alloy"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(alloyc, "test")
+	cmd.Dir = dir
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var files []byte
+	for range 600 {
+		if files, _ = os.ReadFile(filepath.Join(dir, "started")); len(files) > 0 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if len(files) == 0 {
+		t.Error("the test didn't start")
+	}
+	_ = cmd.Process.Signal(os.Interrupt)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("alloyc ended well")
+		}
+	case <-time.After(20 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("alloyc goes on after an interrupt")
+	}
+	if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), filepath.Dir(string(files))) {
+		t.Error("the test still runs")
+	}
+	if _, err := os.Stat(filepath.Dir(string(files))); err == nil {
+		t.Errorf("%s is left", filepath.Dir(string(files)))
 	}
 }

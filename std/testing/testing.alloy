@@ -56,15 +56,13 @@ func (t mut T) Fail() {
 // Uses: stdio, process
 func (t mut T) Fatal(msg string) {
 	t.__line(msg)
-	rt_test_end()
-	os.Exit(1)
+	rt_test_fatal()
 }
 
 // FailNow ends the test at once as failed.
 // Uses: process
 func (t mut T) FailNow() {
-	rt_test_end()
-	os.Exit(1)
+	rt_test_fatal()
 }
 
 // Failed reports whether the test has failed.
@@ -72,24 +70,21 @@ func (t T) Failed() bool {
 	return t.failed
 }
 
-extern func rt_test_begin()
-extern func rt_test_end()
+extern func rt_test_next() int
+extern func rt_test_end(failed bool)
+extern func rt_test_fatal()
 
-// RunBegin is what "alloyc test" calls before a test.
+// RunNext is what "alloyc test" calls to get the number of the next test, or -1.
 // Uses: process
-func RunBegin() T {
-	rt_test_begin()
-	return T{}
+func RunNext() int {
+	return rt_test_next()
 }
 
 // RunEnd is what "alloyc test" calls after a test, which can only pass by
 // getting here.
 // Uses: process
 func RunEnd(t T) {
-	rt_test_end()
-	if t.failed {
-		os.Exit(1)
-	}
+	rt_test_end(t.failed)
 }
 
 // B is the state of one running benchmark.

@@ -19,7 +19,11 @@ promises.
   after `t.Error`.
 - `alloyc test -run name` fails if no package has such a test.
 - A test that `-timeout` stops prints what it had written and, on Linux, where it
-  was if it was computing.
+  and its tasks were.
+- What a test leaves in `os.TempDir()` is removed, also after `t.Fatal` or a panic.
+  A program that a test leaves running is stopped, and the test fails.
+- `alloyc test -group` runs many tests in one process, one after another. It helps
+  packages with thousands of small tests.
 
 ### Added
 

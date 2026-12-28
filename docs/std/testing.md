@@ -43,14 +43,6 @@ Opaque returns v in a way the optimiser can't see through, so that work on
 it is not done at compile time.
 
 ```
-func RunBegin() T
-```
-
-RunBegin is what "alloyc test" calls before a test.
-
-Uses: process
-
-```
 func RunBenchmark(name string, nanos string, f func(mut B))
 ```
 
@@ -65,6 +57,14 @@ func RunEnd(t T)
 
 RunEnd is what "alloyc test" calls after a test, which can only pass by
 getting here.
+
+Uses: process
+
+```
+func RunNext() int
+```
+
+RunNext is what "alloyc test" calls to get the number of the next test, or -1.
 
 Uses: process
 

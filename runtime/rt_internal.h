@@ -114,6 +114,8 @@ void rt_out_flush_panic(bool goes_on);
 void rt_mutex_release(void *m);  // unlock that is no scheduling point
 void rt_out_flush_waiting(void);
 void rt_print_trace(void);
+void rt_print_trace_as(const char *title);
+_Noreturn void rt_print_waiting(void);
 // Around a system call that may block the thread: the monitor gets another
 // thread to run what waits meanwhile. before_block also hands off at once.
 void rt_before_block(void);

@@ -633,9 +633,13 @@ static inline void ready_on(rt_worker *w, rt_task *t) {
 
 void rt_ready(rt_task *t) { ready_on(self_w(), t); }
 
+static _Atomic(rt_task *) telling;  // see rt_print_waiting
+static RT_COLD void tell_next(void);
+
 void rt_park(rt_task *t) {
   t->state = T_PARKED;
   switch_out(t);
+  if (RT_UNLIKELY(LOAD(telling) == t)) tell_next();
 }
 
 static rt_task *global_get(rt_worker *w) {
@@ -1813,6 +1817,56 @@ static void init_limits(void) {
   if (env && atoll(env) > 0) max_stacks = atoll(env);
 }
 
+// ---- where a program that is being stopped waits ----
+
+#define MAX_TELL 16
+static rt_task *root;
+static struct {
+  rt_task *tasks[MAX_TELL];
+  int n, next;
+} waiting;
+
+static void find_waiting(rt_task *t, int depth);
+
+static void find_in_scope(rt_scope *s, int depth) {
+  if (depth > 32) return;
+  for (rt_task *t = s->tasks; t; t = t->snext) find_waiting(t, depth + 1);
+  for (rt_scope *c = s->children; c; c = c->sib_next) {
+    if (c->owner) find_waiting(c->owner, depth + 1);
+    find_in_scope(c, depth + 1);
+  }
+}
+
+static void find_waiting(rt_task *t, int depth) {
+  for (int i = 0; i < waiting.n; i++)
+    if (waiting.tasks[i] == t) return;
+  if (waiting.n == MAX_TELL) return;
+  if (t->state == T_PARKED && !atomic_load(&t->on_cpu)) waiting.tasks[waiting.n++] = t;
+  for (rt_scope *s = t->cur_scope; s && s != t->scope; s = s->parent) find_in_scope(s, depth);
+}
+
+// Every parked task sits in a call of rt_park. Switched to, it goes on there, and
+// can print its own stack before it hands on to the next.
+static RT_COLD void tell_next(void) {
+  if (waiting.next > 0) rt_print_trace_as("waiting:\n");
+  if (waiting.next == waiting.n) _exit(2);
+  rt_task *t = waiting.tasks[waiting.next++];
+  void *sp;
+  atomic_store(&telling, t);
+  rt_ctx_switch(&sp, t->sp);
+}
+
+// rt_print_waiting prints where the main task and those it started are waiting,
+// as far as it can tell while others may go on, and ends the program. It is for a
+// signal handler of a program that is stuck.
+RT_COLD _Noreturn void rt_print_waiting(void) {
+#if !defined(RT_ASAN) && !defined(RT_TSAN)  // they know nothing of such a switch
+  find_waiting(root, 0);
+  tell_next();
+#endif
+  _exit(2);
+}
+
 int main(int argc, char **argv) {
   rt_set_args(argc, argv);
   rt_worker **p;
@@ -1841,7 +1895,7 @@ int main(int argc, char **argv) {
     rt_mt = true;  // the locking paths, with no other thread
   }
 
-  rt_task *root = task_alloc(root_entry, 0, 0, NULL);
+  root = task_alloc(root_entry, 0, 0, NULL);
   root->stack = stack_map(ROOT_STACK_SIZE);
   if (!root->stack) rt_fatal("out of memory: cannot allocate the main stack");
   ctx_init(root);

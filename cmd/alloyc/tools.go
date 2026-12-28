@@ -216,11 +216,12 @@ func joinedLevels(args []string) []string {
 }
 
 func testCmd(args []string, stdout, stderr io.Writer) int {
-	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-bench name] [dir | dir/...]")
+	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-group] [-bench name] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
 	only := f.String("run", "", "only tests whose name contains this")
 	timeout := f.Duration("timeout", time.Minute, "time limit of one test")
 	parallel := f.Int("parallel", runtime.GOMAXPROCS(0), "how many builds and tests may run at once")
+	group := f.Bool("group", false, "run many tests in one process, one after another")
 	bench := f.String("bench", "", "also time the benchmarks whose name contains this (. for all)")
 	benchtime := f.Duration("benchtime", time.Second, "how long to time each benchmark")
 	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 0, or 3 with -bench)")
@@ -264,7 +265,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	o := driver.Options{Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
-	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout,
+	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout, Group: *group,
 		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime}) {
 		return 1
 	}

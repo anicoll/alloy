@@ -555,6 +555,13 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   returning: one that ends the program, with any status, has failed.
   `-timeout` stops a test after that long, by default a minute, and prints what
   it wrote. `-run name` picks tests; it is an error if no package has one.
+  On Linux it also prints where the test and its tasks wait.
+- What a test leaves in `os.TempDir()` is removed with it, however it ends. A test
+  that leaves a program running fails, and the program is stopped.
+- `alloyc test -group` runs many tests in one process, one after another, which
+  saves about 0.1 ms for each. Results are the same: a test that ends its process
+  costs only itself. Tests that may call the program's own `extern` functions,
+  change the directory, catch signals or start programs keep a process of their own.
 - Tests are built with `-O0`, which is quickest, unless `-O` is given.
 - Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
   timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
