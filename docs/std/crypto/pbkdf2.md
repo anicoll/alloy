@@ -13,8 +13,8 @@ of the length asked for, by hashing it with a salt again and again.
 dk := pbkdf2.Key(sha256.New(), "password", salt, 4096, 32)?
 ```
 
-As in Go, Key takes a new hash (sha256.New(), not the function that makes
-one). The hash is used through crypto/hmac, with the password as the HMAC
+Like hmac.New, Key takes a new hash (sha256.New(), not the function that
+makes one). The hash is used through crypto/hmac, with the password as the HMAC
 key: any hash that hmac accepts will do, as sha256, sha512, sha1 and md5
 make them. Remember to get a good random salt: at least 8 bytes is recommended
 by the RFC. A higher iteration count makes guessing the password slower,

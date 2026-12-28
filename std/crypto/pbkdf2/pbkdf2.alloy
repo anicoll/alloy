@@ -3,8 +3,8 @@
 //
 //	dk := pbkdf2.Key(sha256.New(), "password", salt, 4096, 32)?
 //
-// As in Go, Key takes a new hash (sha256.New(), not the function that makes
-// one). The hash is used through crypto/hmac, with the password as the HMAC
+// Like hmac.New, Key takes a new hash (sha256.New(), not the function that
+// makes one). The hash is used through crypto/hmac, with the password as the HMAC
 // key: any hash that hmac accepts will do, as sha256, sha512, sha1 and md5
 // make them. Remember to get a good random salt: at least 8 bytes is recommended
 // by the RFC. A higher iteration count makes guessing the password slower,
@@ -33,8 +33,11 @@ func Key[H hmac.Hash](h own H, password string, salt []byte, iter, keyLength int
 	}
 	prf := hmac.New(h, []byte(password))
 	hashLen := len(prf.Sum([]byte{}))
-	blocks := int((int64(keyLength) + int64(hashLen) - 1) / int64(hashLen))
-	if int64(blocks) > int64(1<<32-1) {
+	blocks := keyLength / hashLen
+	if keyLength % hashLen != 0 {
+		blocks++
+	}
+	if blocks > (1 << 32) - 1 {
 		return Err(errorf("pbkdf2: keyLength too long"))
 	}
 	dk := make([]byte, 0, blocks*hashLen)
