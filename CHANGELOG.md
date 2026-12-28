@@ -21,6 +21,15 @@ promises.
   takes about 60 ms. The loops are variable-time, so prime generation and
   private-key work built on it need a timing review before they are trusted
   with secrets.
+- `math/big.Rat`: arbitrary-precision rationals a/b, always reduced with
+  a positive denominator and zero as 0/1, built on `Int` above. It covers
+  `SetInt`, `SetInt64`, `SetUint64`, `SetFrac`/`SetFrac64`, `SetFloat64`
+  (exact), `SetString` in base 10 only (fractions a/b and decimals with
+  exponents; other bases, spaces and underscores are refused), `Add`,
+  `Sub`, `Mul`, `Quo`, `Inv`, `Neg`, `Abs`, `Cmp`, `Sign`, `IsInt`,
+  `Num`/`Denom` (which return copies), `String`/`RatString`, and
+  `Float64`/`Float32`/`FloatPrec`. A zero denominator or divisor panics,
+  as in Go. The loops are variable-time, like `Int`'s.
 
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
