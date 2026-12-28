@@ -33,6 +33,9 @@
 #ifdef __linux__
 #include <sys/prctl.h>
 #endif
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 
 enum { MAX_NAMES = 4000, NOTED = 256 };
 static int orders = 3, reports = 4;
@@ -159,10 +162,13 @@ static void begin(const order *o) {
   running = true;
 }
 
-static void kill_children(pid_t group) {
-#ifdef __linux__
-  // Also those that have left the group, as daemons do.
-  (void)group;
+// kill_children kills the processes that are children of this one.
+static void kill_children(void) {
+#ifdef __APPLE__
+  pid_t pids[256] = {0};
+  proc_listchildpids(getpid(), pids, sizeof pids - sizeof *pids);
+  for (int i = 0; pids[i] > 0; i++) kill(pids[i], SIGKILL);
+#else
   DIR *d = opendir("/proc/self/task");
   if (!d) return;
   for (struct dirent *e; (e = readdir(d));) {
@@ -174,21 +180,37 @@ static void kill_children(pid_t group) {
   }
   closedir(d);
 #endif
-  if (group) kill(-group, SIGKILL);
 }
 
+static void nap(int ms) { nanosleep(&(struct timespec){.tv_nsec = ms * 1000000l}, NULL); }
+
 // see_off stops the programs that a test has left running, and says whether there
-// were any. They are our children now: that of a child that has ended goes to us.
+// were any. group is that of a copy, which has ended, or 0 for this process.
 static bool see_off(pid_t group) {
+  bool any = false;
   for (int i = 0; i < 200; i++) {
     int status;
     pid_t p;
     while ((p = waitpid(-1, &status, WNOHANG)) > 0 || (p < 0 && errno == EINTR)) {}
-    if (p < 0) return i > 0;  // no more children
-    kill_children(group);
-    nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+    if (p < 0) break;  // no more children
+    any = true;
+    if (group) kill(-group, SIGKILL);
+    kill_children();
+    nap(1);
   }
-  return true;
+#ifndef __linux__
+  // On Linux the children of one that has ended are ours now, also if they left the
+  // group. Elsewhere only the group tells of them, and those that are just ending
+  // still count.
+  for (int i = 0; group && kill(-group, 0) == 0; i++) {
+    if (i == 10) {
+      kill(-group, SIGKILL);
+      return true;
+    }
+    nap(10);
+  }
+#endif
+  return any;
 }
 
 static void start(void) {
