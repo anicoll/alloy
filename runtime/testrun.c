@@ -2,17 +2,20 @@
 // has the other). The program is a worker: it reads from descriptor 3 which test
 // to run next and how, and writes to descriptor 4 what became of it.
 //
-//	c 12    run test 12 in a copy of this process
-//	g 12    run test 12 in this process, and go on after it
-//	S 12 P  test 12 runs in process P, which leads a process group
-//	R 12 F  it returned; F is 1 if it reported a failure
-//	E 12 W  it has ended; W is what waitpid gave. L in place of E: programs
-//	        that it started were still running
+//	c 12 7  run test 12 in a copy of this process, as turn 7
+//	g 12 7  run test 12 in this process, and go on after it
+//	p 12 7  the same, but it is the only one, and what it leaves running is stopped
+//	S 7 P   turn 7 runs in process P, which leads a process group
+//	R 7 F   the test returned; F is 1 if it reported a failure
+//	E 7 W   it has ended; W is what waitpid gave. L in place of E: programs that
+//	        it started were still running, and have been stopped
 //
-// The copy is made with fork before the runtime has started a thread, so it is
+// The turns are there because a daemon that a test in C made may still report when
+// the next test runs. The copy is made with fork before the runtime has started a thread, so it is
 // as good as a new process and is there at once. A test that takes the process
 // with it leaves the E out, and alloyc sees the end of the worker instead.
 #include "rt_internal.h"
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -26,36 +29,60 @@
 #include <sys/prctl.h>
 #endif
 
-enum { ORDERS = 3, REPORTS = 4 };
+static int orders = 3, reports = 4;
 
 static const char *dir;  // of the run: N.out is what test N prints, N its files
-static int current;
-static bool running, copy;
+static int current;      // the turn, which all reports name
+static char mode;        // how the test runs now: c, g or p
+static bool running;
 
-static void report(char what, long a, long b) {
-  char s[64];
-  int n = snprintf(s, sizeof s, "%c %ld %ld\n", what, a, b);
-  if (write(REPORTS, s, (size_t)n) != n) _exit(3);  // alloyc has gone
+// fail ends a process that can't go on. The test it was to run has failed.
+static _Noreturn void fail(const char *what) {
+  const char *why = strerror(errno);
+  rt_write(2, (const uint8_t *)what, (int64_t)strlen(what));
+  rt_write(2, (const uint8_t *)": ", 2);
+  rt_write(2, (const uint8_t *)why, (int64_t)strlen(why));
+  rt_write(2, (const uint8_t *)"\n", 1);
+  _exit(3);
 }
 
-// order reads the next line; false at the end.
-static bool order(char *how, int *test) {
-  char s[32];
+// A test in C may have written to the pipe: a line of our own begins anew.
+static void report(char what, long x) {
+  char s[64];
+  int n = snprintf(s, sizeof s, "\n%c %d %ld\n", what, current, x);
+  if (write(reports, s, (size_t)n) != n) fail("the test program can't reach alloyc");
+}
+
+typedef struct {
+  char how;
+  int test, turn;
+} order;
+
+// next_order reads a line; false at the end.
+static bool next_order(order *o) {
+  char s[64];
   size_t n = 0;
   for (;;) {
-    ssize_t r = read(ORDERS, s + n, 1);
+    ssize_t r = read(orders, s + n, 1);
     if (r < 0 && errno == EINTR) continue;
     if (r <= 0 || n + 1 == sizeof s) return false;
     if (s[n++] == '\n') break;
   }
   s[n] = 0;
-  return sscanf(s, "%c %d", how, test) == 2;
+  return sscanf(s, "%c %d %d", &o->how, &o->test, &o->turn) == 3;
+}
+
+// What C has printed is still in its buffer.
+static void flush(void) {
+  rt_out_flush();
+  fflush(stdout);
 }
 
 // A test passes by returning. One that ends the program, with os.Exit(0) or from
 // C, hasn't.
 static void at_exit(void) {
   if (!running) return;
+  fflush(stdout);
   static const char m[] = "    the test ended the program before it returned\n";
   rt_write(1, (const uint8_t *)m, sizeof m - 1);
   _exit(1);
@@ -69,85 +96,119 @@ static void on_quit(int sig) {
   rt_print_waiting();
 }
 
-static void begin(int test) {
+static void begin(const order *o) {
   char s[4096];
-  snprintf(s, sizeof s, "%s/%d.out", dir, test);
+  mode = o->how;
+  current = o->turn;
+  report('S', getpid());  // before what it reports itself
+  snprintf(s, sizeof s, "%s/%d.out", dir, o->test);
   int fd = open(s, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-  if (fd < 0 || dup2(fd, 1) < 0 || dup2(fd, 2) < 0) _exit(3);
+  if (fd < 0 || dup2(fd, 1) < 0 || dup2(fd, 2) < 0) fail(s);
   close(fd);
+  if (fcntl(0, F_GETFD) < 0) (void)!open("/dev/null", O_RDONLY);  // the last test has closed it
   // What the test leaves in its temporary directory is removed with it.
-  snprintf(s, sizeof s, "%s/%d", dir, test);
-  if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) _exit(3);
-  current = test;
+  snprintf(s, sizeof s, "%s/%d", dir, o->test);
+  if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) fail(s);
   running = true;
 }
 
-// Waits for the copy that runs a test, and for nothing it left behind.
-static void see_off(int test, pid_t p) {
-  int status, rest;
-  while (waitpid(p, &status, 0) < 0 && errno == EINTR) {}
-  // What the test started belongs to its process group, and to us now.
-  pid_t left;
-  while ((left = waitpid(-p, &rest, WNOHANG)) > 0) {}
-  if (left == 0) {
-    kill(-p, SIGKILL);
-    while (waitpid(-p, &rest, 0) > 0 || errno == EINTR) {}
+static void kill_children(pid_t group) {
+#ifdef __linux__
+  // Also those that have left the group, as daemons do.
+  (void)group;
+  DIR *d = opendir("/proc/self/task");
+  if (!d) return;
+  for (struct dirent *e; (e = readdir(d));) {
+    char s[300];
+    snprintf(s, sizeof s, "/proc/self/task/%s/children", e->d_name);
+    FILE *f = e->d_name[0] == '.' ? NULL : fopen(s, "re");
+    for (int p; f && fscanf(f, "%d", &p) == 1;) kill(p, SIGKILL);
+    if (f) fclose(f);
   }
-  report(left == 0 ? 'L' : 'E', test, status);
+  closedir(d);
+#endif
+  if (group) kill(-group, SIGKILL);
+}
+
+// see_off stops the programs that a test has left running, and says whether there
+// were any. They are our children now: that of a child that has ended goes to us.
+static bool see_off(pid_t group) {
+  for (int i = 0; i < 200; i++) {
+    int status;
+    pid_t p;
+    while ((p = waitpid(-1, &status, WNOHANG)) > 0 || (p < 0 && errno == EINTR)) {}
+    if (p < 0) return i > 0;  // no more children
+    kill_children(group);
+    nanosleep(&(struct timespec){.tv_nsec = 1000000}, NULL);
+  }
+  return true;
+}
+
+static void start(void) {
+  int64_t n;
+  dir = (const char *)rt_argv(1, &n);
+  // Out of the way of tests that try descriptors by their number.
+  int o = fcntl(orders, F_DUPFD_CLOEXEC, 200), r = fcntl(reports, F_DUPFD_CLOEXEC, 200);
+  if (o >= 0 && r >= 0) {
+    close(orders);
+    close(reports);
+    orders = o;
+    reports = r;
+  } else {
+    fcntl(orders, F_SETFD, FD_CLOEXEC);
+    fcntl(reports, F_SETFD, FD_CLOEXEC);
+  }
+#ifdef __linux__
+  prctl(PR_SET_CHILD_SUBREAPER, 1);
+#endif
+  // Tests print to a file, where C would keep all until the end, also if it is
+  // stopped before that.
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  atexit(at_exit);
+  struct sigaction sa = {.sa_handler = on_quit, .sa_flags = SA_ONSTACK};
+  sigaction(SIGQUIT, &sa, NULL);
 }
 
 // rt_test_next returns the number of the test to run, or -1 at the end. In a
 // copy it returns once.
 int64_t rt_test_next(void) {
-  if (!dir) {
-    int64_t n;
-    dir = (const char *)rt_argv(1, &n);
-    fcntl(ORDERS, F_SETFD, FD_CLOEXEC);
-    fcntl(REPORTS, F_SETFD, FD_CLOEXEC);
-#ifdef __linux__
-    prctl(PR_SET_CHILD_SUBREAPER, 1);
-#endif
-    atexit(at_exit);
-    struct sigaction sa = {.sa_handler = on_quit, .sa_flags = SA_ONSTACK};
-    sigaction(SIGQUIT, &sa, NULL);
-  }
-  char how;
-  int test;
-  while (order(&how, &test)) {
-    if (how == 'g') {
-      report('S', test, getpid());
-      begin(test);
-      return test;
+  if (!dir) start();
+  order o;
+  while (next_order(&o)) {
+    if (o.how != 'c') {
+      begin(&o);
+      return o.test;
     }
-    pid_t p = rt_mt && !rt_seeded_on ? -1 : fork();  // a seeded run has no threads
-    if (p < 0) _exit(3);
+    current = o.turn;
+    if (rt_mt && !rt_seeded_on) _exit(3);  // it can't be: a seeded run has no threads
+    pid_t p = fork();
+    if (p < 0) fail("fork");
     if (p == 0) {
       setpgid(0, 0);
-      close(ORDERS);
-      copy = true;
-      begin(test);
-      return test;
+      begin(&o);
+      return o.test;
     }
     setpgid(p, p);  // whoever comes first
-    report('S', test, p);
-    see_off(test, p);
+    int status;
+    while (waitpid(p, &status, 0) < 0 && errno == EINTR) {}
+    report(see_off(p) ? 'L' : 'E', status);
   }
   return -1;
 }
 
 // rt_test_end is called when a test has returned.
 void rt_test_end(bool failed) {
-  rt_out_flush();
+  flush();
   running = false;
-  report('R', current, failed);
-  if (copy) _exit(0);
-  report('E', current, 0);
+  report('R', failed);
+  if (mode == 'c') _exit(0);
+  report(mode == 'p' && see_off(0) ? 'L' : 'E', 0);
 }
 
 // rt_test_fatal ends the test here.
 _Noreturn void rt_test_fatal(void) {
-  rt_out_flush();
+  flush();
   running = false;
-  report('R', current, 1);
+  report('R', 1);
   _exit(1);
 }

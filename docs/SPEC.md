@@ -557,7 +557,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   it wrote. `-run name` picks tests; it is an error if no package has one.
   On Linux it also prints where the test and its tasks wait.
 - What a test leaves in `os.TempDir()` is removed with it, however it ends. A test
-  that leaves a program running fails, and the program is stopped.
+  that leaves a program running fails, and the program is stopped. On macOS that
+  doesn't hold for one that starts a session of its own.
 - `alloyc test -group` runs many tests in one process, one after another, which
   saves about 0.1 ms for each. Results are the same: a test that ends its process
   costs only itself. Tests that may call the program's own `extern` functions,

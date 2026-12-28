@@ -132,9 +132,8 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		pkgs[i] = p
 		places.enter(build, func() { p.build(); places.leave() })
 	}
-	clean := func() { os.RemoveAll(tmp) }
-	defer clean()
-	defer onInterrupt(clean)()
+	defer removeAll(tmp)
+	defer onInterrupt(tmp)()
 	defer func() {
 		for _, p := range pkgs {
 			<-p.done

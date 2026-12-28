@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -280,6 +281,11 @@ func TestIWaits(t mut testing.T) {
 	_ = exec.Command("sleep", "0").Run().unwrap()
 }
 
+func TestIZDaemon(t mut testing.T) {
+	_ = exec.Command("setsid", "sleep", "4321").Start().unwrap()
+	time.Sleep(100 * time.Millisecond)
+}
+
 func TestJLeavesAndHangs(t mut testing.T) {
 	_ = exec.Command("sleep", "4321").Start().unwrap()
 	time.Sleep(time.Hour)
@@ -294,7 +300,7 @@ func TestJLeavesAndHangs(t mut testing.T) {
 		if s, ok := inOrder(out, "--- PASS: TestAChdir", "--- PASS: TestBDir", "--- PASS: TestCSeed", "--- PASS: TestDSeed", "--- PASS: TestESignal",
 			"--- FAIL: TestFTemp", "    stop\n", "--- PASS: TestGFree",
 			"--- FAIL: TestHLeaves", "    the test left a program running, which was stopped\n",
-			"--- PASS: TestIWaits", "--- FAIL: TestJLeavesAndHangs", "    stopped after 1s\n"); !ok {
+			"--- PASS: TestIWaits", "--- FAIL: TestIZDaemon", "--- FAIL: TestJLeavesAndHangs", "    stopped after 1s\n"); !ok {
 			t.Errorf("%s: no %q in its place in:\n%s", group, s, out)
 		}
 		if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), "sleep 4321") {
@@ -351,6 +357,7 @@ func TestStuck(t mut testing.T) {
 }
 
 // An interrupt ends the tests, which aren't in the terminal's process group.
+// An interrupt ends all tests, also those that wait for a place, and leaves nothing.
 func TestInterruptTests(t *testing.T) {
 	if _, err := exec.LookPath("clang"); err != nil {
 		t.Skip("clang is not installed")
@@ -361,7 +368,10 @@ func TestInterruptTests(t *testing.T) {
 		t.Fatalf("building alloyc: %v\n%s", err, out)
 	}
 	src := "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n\t\"time\"\n)\n\nfunc main() {}\n\n" +
-		"func TestX(t mut testing.T) {\n\tos.WriteTextFile(\"started\", os.TempDir()).unwrap()\n\ttime.Sleep(time.Hour)\n}\n"
+		"func run() {\n\tos.WriteTextFile(\"started\", os.TempDir()).unwrap()\n\ttime.Sleep(time.Hour)\n}\n"
+	for i := range 100 {
+		src += fmt.Sprintf("\nfunc TestX%d(t mut testing.T) { run() }\n", i)
+	}
 	dir := filepath.Join(tmp, "p")
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -369,8 +379,10 @@ func TestInterruptTests(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a_test.alloy"), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(alloyc, "test")
+	cmd := exec.Command(alloyc, "test", "-parallel", "8")
 	cmd.Dir = dir
+	all := t.TempDir()
+	cmd.Env = append(os.Environ(), "TMPDIR="+all)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -396,10 +408,10 @@ func TestInterruptTests(t *testing.T) {
 		_ = cmd.Process.Kill()
 		t.Fatal("alloyc goes on after an interrupt")
 	}
-	if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), filepath.Dir(string(files))) {
+	if ps, _ := exec.Command("ps", "-Ao", "args").Output(); strings.Contains(string(ps), all) {
 		t.Error("the test still runs")
 	}
-	if _, err := os.Stat(filepath.Dir(string(files))); err == nil {
-		t.Errorf("%s is left", filepath.Dir(string(files)))
+	if left, _ := os.ReadDir(all); len(left) > 0 {
+		t.Errorf("%s is left", left[0].Name())
 	}
 }
