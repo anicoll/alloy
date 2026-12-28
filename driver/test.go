@@ -135,9 +135,8 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		pkgs[i] = p
 		places.enter(build, func() { p.build(); places.leave(nil) })
 	}
-	clean := func() { os.RemoveAll(tmp) }
-	defer clean()
-	defer onInterrupt(clean)()
+	defer removeAll(tmp)
+	defer onInterrupt(tmp)()
 	defer func() {
 		for _, p := range pkgs {
 			<-p.done
@@ -188,6 +187,8 @@ type places struct {
 const (
 	test  = 0
 	build = 1
+
+	maxWaiting = 64
 )
 
 // hold is what a test has asked for, with t.Lock or t.Alone.
@@ -273,7 +274,8 @@ func (p *places) next() {
 		return true
 	})
 	for kind := range p.starts {
-		for p.free > 0 && len(p.starts[kind]) > 0 {
+		// A test that waits has a process and its pipes, so not too many may.
+		for p.free > 0 && len(p.starts[kind]) > 0 && (kind == build || len(p.waiting)+len(p.last) < maxWaiting) {
 			f := p.starts[kind][0]
 			p.starts[kind] = p.starts[kind][1:]
 			p.take()
@@ -321,6 +323,7 @@ type testResult struct {
 	order   int  // the seed of its task order, from 1; 0 if none was asked for
 	choice  bool // its tasks could have run in another order
 	took    time.Duration
+	waited  time.Duration // for what it holds, not in took
 	done    chan struct{}
 }
 
@@ -358,12 +361,17 @@ func (p *testPackage) build() {
 	}
 }
 
-func (p *testPackage) finish() {
-	for _, ws := range p.idle {
+func (p *testPackage) endWorkers() {
+	for i, ws := range p.idle {
 		for _, w := range ws {
 			w.end()
 		}
+		p.idle[i] = nil
 	}
+}
+
+func (p *testPackage) finish() {
+	p.endWorkers()
 	p.took = time.Since(p.began)
 	close(p.done)
 }
@@ -394,7 +402,11 @@ func (p *testPackage) again(r *testResult) string {
 	if p.o.Sanitize != "" {
 		flags += " -sanitize=" + p.o.Sanitize
 	}
-	return fmt.Sprintf("ALLOY_SCHED_SEED=%d alloyc test%s -run %s %s", r.order, flags, r.name, p.o.Input)
+	dir := p.o.Input
+	if strings.ContainsFunc(dir, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("/._-+", r) }) {
+		dir = "'" + strings.ReplaceAll(dir, "'", `'\''`) + "'" // for a shell
+	}
+	return fmt.Sprintf("ALLOY_SCHED_SEED=%d alloyc test%s -run %s %s", r.order, flags, r.name, dir)
 }
 
 // report prints the package's results as they come, and says whether all is
@@ -423,7 +435,7 @@ func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
 			if r.why != "" {
 				fmt.Fprintf(stdout, "    %s\n", r.why)
 			}
-			if r.order > 0 {
+			if r.order > 0 && r.choice {
 				fmt.Fprintf(stdout, "    in task order %d; to see it again: %s\n", r.order, p.again(r))
 			}
 		case r.skip:

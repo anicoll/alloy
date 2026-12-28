@@ -156,8 +156,8 @@ static char *cpath(const uint8_t *p, int64_t n, char *buf, size_t cap) {
   char buf_[512];                                        \
   char *var = cpath(path, len, buf_, sizeof buf_);       \
   if (!var) return -EINVAL;                              \
-  NOTE(how, var);                                        \
   int32_t rc_ = (expr) < 0 ? -errno : 0;                 \
+  NOTE(how, var, rc_ == 0);                              \
   if (var != buf_) free(var)
 
 RT_NOINLINE int32_t rt_open(const uint8_t *path, int64_t path_len, int32_t flags) {
@@ -165,13 +165,13 @@ RT_NOINLINE int32_t rt_open(const uint8_t *path, int64_t path_len, int32_t flags
   char buf[512];
   char *s = cpath(path, path_len, buf, sizeof buf);
   if (!s) return -EINVAL;
-  NOTE(flags ? 'W' : 'R', s);
   rt_before_block();
   int fd;
   do fd = open(s, f | O_CLOEXEC, 0666);
   while (fd < 0 && errno == EINTR);
   int32_t r = fd < 0 ? -errno : fd;
   rt_after_block();
+  NOTE(flags ? 'W' : 'R', s, r >= 0);
   if (s != buf) free(s);
   return r;
 }
@@ -188,7 +188,7 @@ int64_t rt_file_size(int32_t fd) {
 }
 
 RT_NOINLINE int32_t rt_remove(const uint8_t *path, int64_t path_len) {
-  WITH_PATH('W', s, path, path_len, remove(s));
+  WITH_PATH('X', s, path, path_len, remove(s));
   return rc_;
 }
 
@@ -232,11 +232,11 @@ RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **
   char buf[512];
   char *s = cpath(path, path_len, buf, sizeof buf);
   if (!s) return -EINVAL;
-  NOTE('D', s);
   rt_before_block();
   DIR *d = opendir(s);
   int err = errno;
   rt_after_block();
+  NOTE('D', s, true);
   if (s != buf) free(s);
   if (!d) return -(int64_t)err;
   char **names = NULL;

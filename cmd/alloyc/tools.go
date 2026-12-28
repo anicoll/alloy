@@ -234,6 +234,16 @@ func (s *sanitizer) Set(v string) error {
 	return nil
 }
 
+// unique leaves out what is there already.
+func unique(list []string) (out []string) {
+	for _, s := range list {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func testCmd(args []string, stdout, stderr io.Writer) int {
 	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-group] [-orders n] [-sanitize] [-bench name] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
@@ -290,6 +300,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 			dirs[i] = abs
 		}
 	}
+	dirs = unique(dirs)
 	o := driver.Options{Opt: *opt, CPU: "native", Sanitize: string(sanitize), Debug: sanitize != "", Stdout: stdout, Stderr: stderr}
 	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout, Group: *group, Orders: *orders,
 		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime}) {
@@ -301,7 +312,6 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 const helloMain = `package main
 
 import (
-	"errors"
 	"args"
 	"fmt"
 )

@@ -83,13 +83,16 @@ static inline void rt_spin_unlock(rt_spin *l) { atomic_store_explicit(l, 0, memo
 
 #include "os.h"
 
-// Set while a test runs, and called before each use of a file, with 'R' (reads it
-// or looks whether it's there), 'W' (changes it), 'D' (lists the directory), or
-// 'P' and a port to listen on. See testrun.c.
+// Set while a test runs, and called after each use of a file: 'R' reads it or looks
+// whether it's there, 'l' the same but doesn't follow a link, 'W' writes it, 'X'
+// makes, moves or removes the name, 'D' lists the directory. 'P' comes with a port
+// to listen on. A change that failed only tells what is there. See testrun.c.
 extern void (*rt_note)(char how, const char *what);
-#define NOTE(how, what) \
-  do {                  \
-    if (RT_UNLIKELY(rt_note != NULL)) rt_note(how, what); \
+#define NOTE(how, what, ok)                                                    \
+  do {                                                                         \
+    char how_ = (how);                                                         \
+    if (RT_UNLIKELY(rt_note != NULL))                                          \
+      rt_note((ok) ? how_ : how_ == 'W' ? 'R' : how_ == 'X' ? 'l' : how_, what); \
   } while (0)
 
 // True once worker threads exist. Set before the first one is created.

@@ -569,10 +569,11 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   it wrote. `-run name` picks tests; it is an error if no package has one.
   On Linux it also prints where the test and its tasks wait.
 - What a test leaves in `os.TempDir()` is removed with it, however it ends. A test
-  that leaves a program running fails, and the program is stopped.
+  that leaves a program running fails, and the program is stopped. On macOS that
+  doesn't hold for one that starts a session of its own.
 - Tests that use the same file, where one changes it, or listen on the same port
   are a mistake, also in two packages and when all went well. `alloyc test` names
-  them and what they share, and fails. It sees what Alloy code opens, makes, removes,
+  them and what they share, and fails. It sees what Alloy code opens, makes, moves, removes,
   looks for or lists, but not what C code or other programs do. Tests that hold a
   `t.Lock` name in common, or one that has called `t.Alone`, may share from that call
   on. So may all with `-parallel 1`.
