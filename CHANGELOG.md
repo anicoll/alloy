@@ -9,6 +9,19 @@ promises.
 
 ### Added
 
+- `math/big`: arbitrary-precision integers, `Int` only, for the places that
+  need exact arithmetic past 64 bits. It is a value holding its limbs as a
+  `[]uint64`, and the arithmetic methods overwrite the receiver
+  (`z.Add(x, y)`) into fresh limbs, so `z.Add(z, z)` is safe and nothing is
+  aliased. It covers `Add`, `Sub`, `Neg`, `Abs`, `Mul`, `Quo`/`Rem`, `Div`/`Mod`
+  (Euclidean), `Exp`, `ExpMod`, `GCD`, `ModInverse`, `ProbablePrime`, parsing
+  and formatting in bases 2 to 36, and conversion to and from `int64` and
+  `uint64`. Division by zero and the other damaged inputs panic, as in Go;
+  `SetString` returns an `Err` for text it can't read. A 2048-bit `ExpMod`
+  takes about 60 ms. The loops are variable-time, so prime generation and
+  private-key work built on it need a timing review before they are trusted
+  with secrets.
+
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
   with `-against FILE` compares it with an earlier listing, for libraries. See

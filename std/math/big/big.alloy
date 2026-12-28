@@ -1,0 +1,969 @@
+// Package big is arbitrary-precision integers: exact arithmetic past the
+// 64 bits of int, for the places that need it, such as crypto/rsa.
+//
+// Int is a value, not a pointer: it holds a sign and its magnitude as
+// little-endian uint64 limbs, with no trailing zero limbs, and zero is
+// always unsigned with no limbs. The zero value is ready to use.
+//
+// The arithmetic methods overwrite the receiver and take no result back:
+// z.Add(x, y) leaves the sum in z, and x and y are read, never changed,
+// so z.Add(z, z) doubles z. There is no aliasing to get wrong: every
+// result is built in fresh limbs before the receiver is overwritten.
+// Division by zero, a negative exponent, a non-positive modulus and the
+// other damaged inputs panic, as in Go; SetString returns an Err for
+// text it can't read.
+//
+// Only Int is here, not Go's Float or Rat. Arithmetic is schoolbook,
+// which is fast enough for a 2048-bit modular exponentiation, and the
+// loops are variable-time: that is fine for public-key work with a
+// given key, but prime generation and any future private-key work must
+// be thought about before it is trusted with secrets.
+package big
+
+import "rand"
+
+// Int is an arbitrary-precision integer.
+type Int struct {
+	neg   bool
+	limbs []uint64 // little-endian magnitude; empty for zero
+}
+
+// New returns x.
+func New(x int64) Int {
+	var z Int
+	z.SetInt64(x)
+	return z
+}
+
+// NewUint64 returns x.
+func NewUint64(x uint64) Int {
+	var z Int
+	z.SetUint64(x)
+	return z
+}
+
+// SetInt64 sets z to x.
+func (z mut Int) SetInt64(x int64) {
+	if x < 0 {
+		z.neg = true
+		z.limbs = __magOfUint64(uint64(0) - uint64(x))
+	} else {
+		z.neg = false
+		z.limbs = __magOfUint64(uint64(x))
+	}
+}
+
+// SetUint64 sets z to x.
+func (z mut Int) SetUint64(x uint64) {
+	z.neg = false
+	z.limbs = __magOfUint64(x)
+}
+
+// SetString reads s in base (0 takes the base from a 0x, 0b, 0o or
+// leading 0 prefix, as strconv does), with an optional sign, and
+// returns it. It returns Err for an empty string, a bad digit or a base
+// outside 2 to 36.
+func SetString(s string, base int) Result[Int] {
+	if base < 0 || base > 36 {
+		return Err(errorf("math/big: SetString: base %d out of range", base))
+	}
+	n := len(s)
+	i := 0
+	neg := false
+	if n > 0 && (s[0] == '-' || s[0] == '+') {
+		neg = s[0] == '-'
+		i = 1
+	}
+	b := base
+	prefix := false
+	if b == 0 {
+		b = 10
+		if i + 1 < n && s[i] == '0' {
+			prefix = true
+			switch s[i+1] | 32 {
+			case 'x':
+				b = 16
+				i += 2
+			case 'b':
+				b = 2
+				i += 2
+			case 'o':
+				b = 8
+				i += 2
+			default:
+				b = 8
+				i++
+			}
+		}
+	}
+	if i >= n || b < 2 {
+		return Err(errorf("math/big: SetString: invalid syntax %q", s))
+	}
+	mag := []uint64{}
+	// In base 0, as in Go, '_' may separate digits, or follow a prefix.
+	lastDigit := prefix
+	for ; i < n; i++ {
+		if s[i] == '_' {
+			if base != 0 || !lastDigit || i+1 >= n || __digit(s[i+1]) >= 36 {
+				return Err(errorf("math/big: SetString: invalid syntax %q", s))
+			}
+			lastDigit = false
+			continue
+		}
+		d := __digit(s[i])
+		if d >= uint64(b) {
+			return Err(errorf("math/big: SetString: invalid syntax %q", s))
+		}
+		lastDigit = true
+		mag = __addSmall(__mulMagSmall(mag, uint64(b)), d)
+	}
+	if !lastDigit {
+		// The last character was an underscore.
+		return Err(errorf("math/big: SetString: invalid syntax %q", s))
+	}
+	return Ok(__fromMag(neg, mag))
+}
+
+// Cmp reports -1, 0 or 1 as x is less than, equal to or greater than y.
+func (x Int) Cmp(y Int) int {
+	if x.neg != y.neg {
+		if x.neg {
+			return -1
+		}
+		return 1
+	}
+	c := __cmpMag(x.limbs, y.limbs)
+	if x.neg {
+		return -c
+	}
+	return c
+}
+
+// Sign returns -1, 0 or 1 as x is negative, zero or positive.
+func (x Int) Sign() int {
+	if len(x.limbs) == 0 {
+		return 0
+	}
+	if x.neg {
+		return -1
+	}
+	return 1
+}
+
+// IsZero reports whether x is zero.
+func (x Int) IsZero() bool {
+	return len(x.limbs) == 0
+}
+
+// BitLen returns the number of bits in the magnitude of x: 0 for zero.
+func (x Int) BitLen() int {
+	n := len(x.limbs)
+	if n == 0 {
+		return 0
+	}
+	top := x.limbs[n-1]
+	bits := 0
+	for top != 0 {
+		top >>= 1
+		bits++
+	}
+	return 64*(n-1) + bits
+}
+
+// Int64 returns x as an int64, and whether it fits.
+func (x Int) Int64() (int64, bool) {
+	if x.neg {
+		if x.BitLen() > 64 {
+			return 0, false
+		}
+		m := __magAsUint64(x.limbs)
+		if x.BitLen() == 64 && m < 9223372036854775808 {
+			return 0, false
+		}
+		return int(uint64(0) - m), true
+	}
+	if x.BitLen() > 63 {
+		return 0, false
+	}
+	return int(__magAsUint64(x.limbs)), true
+}
+
+// Uint64 returns x as a uint64, and whether it fits.
+func (x Int) Uint64() (uint64, bool) {
+	if x.neg || x.BitLen() > 64 {
+		return 0, false
+	}
+	return __magAsUint64(x.limbs), true
+}
+
+// Bytes returns the magnitude of x as big-endian bytes, with no leading
+// zero byte; empty for zero. The sign is not included: use Sign.
+func (x Int) Bytes() []byte {
+	out := make([]byte, 0, (len(x.limbs)*8+7)/8)
+	for i := len(x.limbs) - 1; i >= 0; i-- {
+		w := x.limbs[i]
+		for shift := 56; shift >= 0; shift -= 8 {
+			if len(out) > 0 || w>>uint(shift) != 0 {
+				out.append(byte(w >> uint(shift)))
+			}
+		}
+	}
+	return out
+}
+
+// Text returns x in base 2 to 36, with a leading - for negative values.
+// It panics for any other base.
+func (x Int) Text(base int) string {
+	if base < 2 || base > 36 {
+		panic("math/big: Text: base out of range")
+	}
+	mag := __copyMag(x.limbs)
+	digits := []byte{}
+	for len(mag) > 0 {
+		q, d := __divModSmall(mag, uint64(base))
+		mag = q
+		if d < 10 {
+			digits.append(byte('0' + d))
+		} else {
+			digits.append(byte('a' + d - 10))
+		}
+	}
+	if len(digits) == 0 {
+		return "0"
+	}
+	out := make([]byte, 0, len(digits)+1)
+	if x.neg {
+		out.append('-')
+	}
+	for i := len(digits) - 1; i >= 0; i-- {
+		out.append(digits[i])
+	}
+	return string(out)
+}
+
+// String returns x in decimal.
+func (x Int) String() string {
+	return x.Text(10)
+}
+
+// Add sets z to x+y.
+func (z mut Int) Add(x Int, y Int) {
+	if x.neg == y.neg {
+		z.neg = x.neg
+		z.limbs = __norm(__addMag(x.limbs, y.limbs))
+	} else if __cmpMag(x.limbs, y.limbs) >= 0 {
+		z.neg = x.neg
+		z.limbs = __subMag(x.limbs, y.limbs)
+	} else {
+		z.neg = y.neg
+		z.limbs = __subMag(y.limbs, x.limbs)
+	}
+	z.__fixZero()
+}
+
+// Sub sets z to x-y.
+func (z mut Int) Sub(x Int, y Int) {
+	if x.neg != y.neg {
+		z.neg = x.neg
+		z.limbs = __norm(__addMag(x.limbs, y.limbs))
+	} else if __cmpMag(x.limbs, y.limbs) >= 0 {
+		z.neg = x.neg
+		z.limbs = __subMag(x.limbs, y.limbs)
+	} else {
+		// Same sign, and |y| > |x|: the result takes the opposite sign.
+		z.neg = !x.neg
+		z.limbs = __subMag(y.limbs, x.limbs)
+	}
+	z.__fixZero()
+}
+
+// Neg sets z to -x.
+func (z mut Int) Neg(x Int) {
+	z.neg = x.neg && len(x.limbs) > 0
+	z.limbs = __copyMag(x.limbs)
+}
+
+// Abs sets z to |x|.
+func (z mut Int) Abs(x Int) {
+	z.neg = false
+	z.limbs = __copyMag(x.limbs)
+}
+
+// Mul sets z to x*y.
+func (z mut Int) Mul(x Int, y Int) {
+	if len(x.limbs) == 0 || len(y.limbs) == 0 {
+		z.neg = false
+		z.limbs = []uint64{}
+		return
+	}
+	z.neg = x.neg != y.neg
+	z.limbs = __mulMag(x.limbs, y.limbs)
+}
+
+// Quo sets z to x/y, truncated toward zero, as in Go. It panics if y is zero.
+func (z mut Int) Quo(x Int, y Int) {
+	q, _ := __divMod(x, y)
+	z.neg = q.neg
+	z.limbs = q.limbs.clone()
+}
+
+// Rem sets z to x - (x/y)*y for Quo, with the sign of x. It panics if y is zero.
+func (z mut Int) Rem(x Int, y Int) {
+	_, r := __divMod(x, y)
+	z.neg = r.neg
+	z.limbs = r.limbs.clone()
+}
+
+// Div sets z to the quotient of x/y in Euclidean division: the
+// remainder Mod(x, y) is never negative. It panics if y is zero.
+func (z mut Int) Div(x Int, y Int) {
+	q, r := __divMod(x, y)
+	if len(r.limbs) > 0 && r.neg {
+		// The truncated remainder is negative: shift the quotient
+		// by one, in the direction of the divisor's sign.
+		if y.neg {
+			z.Add(q, __one())
+		} else {
+			z.Sub(q, __one())
+		}
+	} else {
+		z.neg = q.neg
+		z.limbs = q.limbs.clone()
+	}
+	z.__fixZero()
+}
+
+// Mod sets z to x - Div(x, y)*y, always in [0, |y|). It panics if y is zero.
+func (z mut Int) Mod(x Int, y Int) {
+	_, r := __divMod(x, y)
+	if len(r.limbs) > 0 && r.neg {
+		ya := __zero()
+		ya.Abs(y)
+		z.Add(r, ya)
+	} else {
+		z.neg = r.neg
+		z.limbs = r.limbs.clone()
+	}
+	z.__fixZero()
+}
+
+// Exp sets z to x^y, with 0^0 = 1. It panics if y is negative.
+func (z mut Int) Exp(x Int, y Int) {
+	if y.neg {
+		panic("math/big: Exp: negative exponent")
+	}
+	result := __one()
+	base := x.clone()
+	exp := y.clone()
+	for exp.Sign() > 0 {
+		if exp.limbs[0]&1 == 1 {
+			result.Mul(result.clone(), base.clone())
+		}
+		exp.Quo(exp.clone(), __two())
+		if exp.Sign() > 0 {
+			base.Mul(base.clone(), base.clone())
+		}
+	}
+	z.neg = result.neg
+	z.limbs = result.limbs.clone()
+}
+
+// ExpMod sets z to x^y mod m, with m positive. It panics if y or m is
+// negative, or if m is zero.
+func (z mut Int) ExpMod(x Int, y Int, m Int) {
+	if y.neg {
+		panic("math/big: ExpMod: negative exponent")
+	}
+	if m.neg || len(m.limbs) == 0 {
+		panic("math/big: ExpMod: modulus must be positive")
+	}
+	if m.Cmp(__one()) == 0 {
+		z.neg = false
+		z.limbs = []uint64{}
+		return
+	}
+	result := __one()
+	result.Mod(result.clone(), m.clone())
+	base := __zero()
+	base.Mod(x.clone(), m.clone())
+	exp := y.clone()
+	for exp.Sign() > 0 {
+		if exp.limbs[0]&1 == 1 {
+			result.Mul(result.clone(), base.clone())
+			result.Mod(result.clone(), m.clone())
+		}
+		exp.Quo(exp.clone(), __two())
+		if exp.Sign() > 0 {
+			base.Mul(base.clone(), base.clone())
+			base.Mod(base.clone(), m.clone())
+		}
+	}
+	z.neg = result.neg
+	z.limbs = result.limbs.clone()
+}
+
+// GCD sets z to the greatest common divisor of x and y, never negative.
+func (z mut Int) GCD(x Int, y Int) {
+	a := x.clone()
+	a.Abs(a.clone())
+	b := y.clone()
+	b.Abs(b.clone())
+	for b.Sign() != 0 {
+		r := __zero()
+		r.Mod(a.clone(), b.clone())
+		a = b
+		b = r
+	}
+	z.neg = false
+	z.limbs = a.limbs.clone()
+}
+
+// ModInverse returns x^-1 mod m, in [0, m), or None if no inverse
+// exists. It panics if m <= 0.
+func ModInverse(x Int, m Int) Option[Int] {
+	if m.neg || len(m.limbs) == 0 {
+		panic("math/big: ModInverse: modulus must be positive")
+	}
+	// old_r, r run through the remainders; old_s, s keep the
+	// coefficient of x that gives each remainder modulo m.
+	old_r := m.clone()
+	r := __zero()
+	r.Mod(x.clone(), m.clone())
+	old_s := __zero()
+	s := __one()
+	for r.Sign() != 0 {
+		q := __zero()
+		q.Quo(old_r.clone(), r.clone())
+		next := __zero()
+		next.Sub(old_r.clone(), __mul(q, r))
+		old_r = r
+		r = next
+		next = __zero()
+		next.Sub(old_s.clone(), __mul(q, s))
+		old_s = s
+		s = next
+	}
+	if old_r.Cmp(__one()) != 0 {
+		return None
+	}
+	out := __zero()
+	out.Mod(old_s.clone(), m.clone())
+	return Some(out)
+}
+
+// ProbablePrime reports whether n is prime, to the given certainty:
+// Miller-Rabin rounds with bases drawn from r, after trial division by
+// the primes to 97. It is not a proof, and not constant-time.
+func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool {
+	if certainty < 1 {
+		panic("math/big: ProbablePrime: certainty must be positive")
+	}
+	if n.Cmp(__two()) < 0 {
+		return false
+	}
+	for _, p := range __smallPrimes {
+		if n.Cmp(New(int64(p))) == 0 {
+			return true
+		}
+		if __modSmall(n, uint64(p)) == 0 {
+			return false
+		}
+	}
+	// n-1 = d * 2^s, with d odd.
+	d := __zero()
+	d.Sub(n.clone(), __one())
+	s := 0
+	for d.limbs[0]&1 == 0 {
+		d.Quo(d.clone(), __two())
+		s++
+	}
+	for round := 0; round < certainty; round++ {
+		a := __zero()
+		a.Add(__randBelow(r, __sub(n.clone(), __two())), __two())
+		x := __zero()
+		x.ExpMod(a.clone(), d.clone(), n.clone())
+		if x.Cmp(__one()) == 0 || x.Cmp(__sub(n.clone(), __one())) == 0 {
+			continue
+		}
+		composite := true
+		for i := 1; i < s; i++ {
+			x.Mul(x.clone(), x.clone())
+			x.Mod(x.clone(), n.clone())
+			if x.Cmp(__sub(n.clone(), __one())) == 0 {
+				composite = false
+				break
+			}
+		}
+		if composite {
+			return false
+		}
+	}
+	return true
+}
+
+// ---- helpers ----
+
+func __one() Int {
+	return New(1)
+}
+
+func __two() Int {
+	return New(2)
+}
+
+func __zero() Int {
+	return Int{}
+}
+
+// __mul returns x*y in a fresh Int, for the extended Euclid loop.
+func __mul(x Int, y Int) Int {
+	var z Int
+	z.Mul(x, y)
+	return z
+}
+
+// __sub returns x-y in a fresh Int.
+func __sub(x Int, y Int) Int {
+	var z Int
+	z.Sub(x, y)
+	return z
+}
+
+func (z mut Int) __fixZero() {
+	if len(z.limbs) == 0 {
+		z.neg = false
+	}
+}
+
+func __fromMag(neg bool, mag []uint64) Int {
+	m := __norm(__copyMag(mag))
+	if len(m) == 0 {
+		return Int{}
+	}
+	return Int{neg: neg, limbs: m}
+}
+
+func __magOfUint64(x uint64) []uint64 {
+	if x == 0 {
+		return []uint64{}
+	}
+	return []uint64{x}
+}
+
+// __magAsUint64 reads a magnitude of at most one limb, or zero.
+func __magAsUint64(a []uint64) uint64 {
+	if len(a) == 0 {
+		return 0
+	}
+	return a[0]
+}
+
+func __copyMag(a []uint64) []uint64 {
+	out := make([]uint64, len(a))
+	for i := 0; i < len(a); i++ {
+		out[i] = a[i]
+	}
+	return out
+}
+
+func __norm(a []uint64) []uint64 {
+	n := len(a)
+	for n > 0 && a[n-1] == 0 {
+		n--
+	}
+	return a[:n].clone()
+}
+
+func __cmpMag(a []uint64, b []uint64) int {
+	if len(a) != len(b) {
+		if len(a) < len(b) {
+			return -1
+		}
+		return 1
+	}
+	for i := len(a) - 1; i >= 0; i-- {
+		if a[i] != b[i] {
+			if a[i] < b[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
+func __addMag(a []uint64, b []uint64) []uint64 {
+	n := len(a)
+	if len(b) > n {
+		n = len(b)
+	}
+	out := make([]uint64, n+1)
+	carry := uint64(0)
+	for i := 0; i < n; i++ {
+		x := uint64(0)
+		if i < len(a) {
+			x = a[i]
+		}
+		y := uint64(0)
+		if i < len(b) {
+			y = b[i]
+		}
+		s := x + y
+		c := uint64(0)
+		if s < x {
+			c = 1
+		}
+		t := s
+		s += carry
+		if carry != 0 && s < t {
+			c = 1
+		}
+		out[i] = s
+		carry = c
+	}
+	out[n] = carry
+	return __norm(out)
+}
+
+func __subMag(a []uint64, b []uint64) []uint64 {
+	// a >= b, by magnitude.
+	out := make([]uint64, len(a))
+	borrow := uint64(0)
+	for i := 0; i < len(a); i++ {
+		y := uint64(0)
+		if i < len(b) {
+			y = b[i]
+		}
+		d := a[i] - y
+		nb := uint64(0)
+		if a[i] < y {
+			nb = 1
+		}
+		d2 := d - borrow
+		if borrow == 1 && d == 0 {
+			nb = 1
+		}
+		out[i] = d2
+		borrow = nb
+	}
+	return __norm(out)
+}
+
+// __mulMagSmall returns a*m. The carry is the high word of a product
+// plus at most two overflows, so it never wraps: mul_hi is at most
+// 2^64-2.
+func __mulMagSmall(a []uint64, m uint64) []uint64 {
+	out := make([]uint64, len(a)+1)
+	carry := uint64(0)
+	for i := 0; i < len(a); i++ {
+		hi := mul_hi(a[i], m)
+		lo := a[i] * m
+		plo := lo
+		lo += carry
+		if lo < plo {
+			hi += 1
+		}
+		s := out[i] + lo
+		if s < lo {
+			hi += 1
+		}
+		out[i] = s
+		carry = hi
+	}
+	out[len(a)] = carry
+	return __norm(out)
+}
+
+func __addSmall(a []uint64, d uint64) []uint64 {
+	out := __copyMag(a)
+	carry := d
+	for i := 0; carry != 0; i++ {
+		if i == len(out) {
+			out.append(carry)
+			break
+		}
+		s := out[i] + carry
+		carry = 0
+		if s < out[i] {
+			carry = 1
+		}
+		out[i] = s
+	}
+	return out
+}
+
+func __mulMag(a []uint64, b []uint64) []uint64 {
+	if len(a) == 0 || len(b) == 0 {
+		return []uint64{}
+	}
+	out := make([]uint64, len(a)+len(b))
+	for i := 0; i < len(a); i++ {
+		if a[i] == 0 {
+			continue
+		}
+		prod := __mulMagSmall(b, a[i])
+		carry := uint64(0)
+		for j := 0; j < len(prod) || carry != 0; j++ {
+			p := uint64(0)
+			if j < len(prod) {
+				p = prod[j]
+			}
+			s := out[i+j] + p
+			c := uint64(0)
+			if s < out[i+j] {
+				c = 1
+			}
+			t := s
+			s += carry
+			if carry != 0 && s < t {
+				c = 1
+			}
+			out[i+j] = s
+			carry = c
+		}
+	}
+	return __norm(out)
+}
+
+func __divMod(x Int, y Int) (Int, Int) {
+	if len(y.limbs) == 0 {
+		panic("math/big: division by zero")
+	}
+	qm, rm := __divModMag(x.limbs, y.limbs)
+	q := __fromMag(x.neg != y.neg, qm)
+	r := __fromMag(x.neg, rm)
+	return q, r
+}
+
+// __divModSmall divides a magnitude by one limb, returning the quotient
+// magnitude and the remainder.
+func __divModSmall(a []uint64, d uint64) ([]uint64, uint64) {
+	out := make([]uint64, len(a))
+	rem := uint64(0)
+	for i := len(a) - 1; i >= 0; i-- {
+		if rem == 0 {
+			out[i] = a[i] / d
+			rem = a[i] % d
+		} else {
+			q, r, _ := __divmod128(rem, a[i], d)
+			out[i] = q
+			rem = r
+		}
+	}
+	return __norm(out), rem
+}
+
+func __modSmall(x Int, d uint64) uint64 {
+	_, r := __divModSmall(x.limbs, d)
+	return r
+}
+
+// __divmod128 divides (hi, lo) by d, by binary long division. The
+// quotient fits in a uint64 unless over is set, in which case the
+// quotient is 2^64 or more and q holds its low 64 bits; r is exact
+// either way.
+func __divmod128(hi uint64, lo uint64, d uint64) (uint64, uint64, bool) {
+	rem_hi := uint64(0)
+	rem_lo := uint64(0)
+	q := uint64(0)
+	over := false
+	for bit := 127; bit >= 0; bit-- {
+		var b uint64
+		if bit >= 64 {
+			b = hi >> uint64(bit-64) & 1
+		} else {
+			b = lo >> uint64(bit) & 1
+		}
+		carry := rem_lo >> 63
+		rem_lo = rem_lo<<1 | b
+		rem_hi = rem_hi<<1 | carry
+		if rem_hi != 0 || rem_lo >= d {
+			borrow := uint64(0)
+			if rem_lo < d {
+				borrow = 1
+			}
+			rem_lo -= d
+			rem_hi -= borrow
+			if bit >= 64 {
+				over = true
+			} else {
+				q |= uint64(1) << uint64(bit)
+			}
+		}
+	}
+	return q, rem_lo, over
+}
+
+// __divModMag divides magnitudes, Knuth Algorithm D. It panics if v is zero.
+func __divModMag(u []uint64, v []uint64) ([]uint64, []uint64) {
+	if len(v) == 0 {
+		panic("math/big: division by zero")
+	}
+	if __cmpMag(u, v) < 0 {
+		return []uint64{}, __copyMag(u)
+	}
+	if len(v) == 1 {
+		q, r := __divModSmall(u, v[0])
+		return q, __magOfUint64(r)
+	}
+	n := len(v)
+	m := len(u) - n
+	// Normalise: shift until the top limb of v has its top bit set.
+	shift := 0
+	top := v[n-1]
+	for top&(1<<63) == 0 {
+		top <<= 1
+		shift++
+	}
+	var uu []uint64
+	var vv []uint64
+	if shift > 0 {
+		uu = __shiftLeft(u, shift)
+		vv = __shiftLeft(v, shift)
+	} else {
+		uu = __copyMag(u)
+		vv = __copyMag(v)
+	}
+	// Knuth reads one limb past the top of u, so uu needs a spare zero.
+	if len(uu) <= len(u) {
+		uu.append(0)
+	}
+	q := make([]uint64, m+1)
+	for j := m; j >= 0; j-- {
+		num_hi := uint64(0)
+		if j+n < len(uu) {
+			num_hi = uu[j+n]
+		}
+		qhat, rhat, over := __divmod128(num_hi, uu[j+n-1], vv[n-1])
+		// Correct qhat: it can be out by one, or two when it overflowed.
+		if over {
+			// The estimate was 2^64 or more: cap it, and credit the
+			// divisor back to rhat, as the estimate's remainder lost it.
+			qhat = ^uint64(0)
+			rhat += vv[n-1]
+			// If rhat wrapped, the loop below is skipped: the
+			// product check surely passes.
+		}
+		for !over || rhat >= vv[n-1] {
+			ph := mul_hi(qhat, vv[n-2])
+			pl := qhat * vv[n-2]
+			if ph > rhat || (ph == rhat && pl > uu[j+n-2]) {
+				qhat--
+				rhat += vv[n-1]
+				if rhat < vv[n-1] {
+					break
+				}
+				continue
+			}
+			break
+		}
+		prod := __mulMagSmall(vv, qhat)
+		borrow := uint64(0)
+		for i := 0; i <= n; i++ {
+			p := uint64(0)
+			if i < len(prod) {
+				p = prod[i]
+			}
+			d := uu[j+i] - p
+			nb := uint64(0)
+			if uu[j+i] < p {
+				nb = 1
+			}
+			d2 := d - borrow
+			if borrow == 1 && d == 0 {
+				nb = 1
+			}
+			uu[j+i] = d2
+			borrow = nb
+		}
+		if borrow == 1 {
+			// qhat was one too large: add v back.
+			qhat--
+			carry := uint64(0)
+			for i := 0; i < n; i++ {
+				s := uu[j+i] + vv[i]
+				c := uint64(0)
+				if s < vv[i] {
+					c = 1
+				}
+				t := s
+				s += carry
+				if carry != 0 && s < t {
+					c = 1
+				}
+				uu[j+i] = s
+				carry = c
+			}
+			uu[j+n] += carry
+		}
+		q[j] = qhat
+	}
+	return __norm(q), __shiftRight(uu[:n], shift)
+}
+
+func __shiftLeft(a []uint64, s int) []uint64 {
+	if s == 0 {
+		return __copyMag(a)
+	}
+	out := make([]uint64, len(a))
+	carry := uint64(0)
+	for i := 0; i < len(a); i++ {
+		out[i] = a[i]<<uint(s) | carry
+		carry = a[i] >> uint(64-s)
+	}
+	if carry != 0 {
+		out.append(carry)
+	}
+	return __norm(out)
+}
+
+func __shiftRight(a []uint64, s int) []uint64 {
+	if s == 0 {
+		return __copyMag(a)
+	}
+	out := make([]uint64, len(a))
+	for i := 0; i < len(a); i++ {
+		lo := a[i] >> uint(s)
+		if i+1 < len(a) {
+			lo |= a[i+1] << uint(64-s)
+		}
+		out[i] = lo
+	}
+	return __norm(out)
+}
+
+func __digit(c byte) uint64 {
+	if c >= '0' && c <= '9' {
+		return uint64(c - '0')
+	}
+	if c >= 'a' && c <= 'z' {
+		return uint64(c - 'a') + 10
+	}
+	if c >= 'A' && c <= 'Z' {
+		return uint64(c - 'A') + 10
+	}
+	return 99
+}
+
+// __randBelow returns a value in [0, n) drawn from r, by rejection.
+func __randBelow(r mut rand.Rand, n Int) Int {
+	bits := n.BitLen()
+	nlimbs := (bits + 63) / 64
+	for {
+		mag := make([]uint64, nlimbs)
+		for i := 0; i < nlimbs; i++ {
+			mag[i] = r.Uint64()
+		}
+		if bits%64 != 0 {
+			mag[nlimbs-1] &= ^uint64(0) >> uint(64-bits%64)
+		}
+		if __cmpMag(mag, n.limbs) < 0 {
+			return __fromMag(false, mag)
+		}
+	}
+}
+
+const __smallPrimes = []int{
+	2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67,
+	71, 73, 79, 83, 89, 97,
+}
