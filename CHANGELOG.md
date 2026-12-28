@@ -31,6 +31,17 @@ promises.
   `Float64`/`Float32`/`FloatPrec`. A zero denominator or divisor panics,
   as in Go. The loops are variable-time, like `Int`'s.
 
+- `math/big.Float`: fixed-precision floating point, sign × mantissa ×
+  2**exp, with the six Go rounding modes and accuracy reporting. It is a
+  value like `Int`, with `mut` methods that overwrite the receiver into
+  fresh limbs, and covers `Add`, `Sub`, `Mul`, `Quo`, `Neg`, `Abs`, `Cmp`,
+  setters (`SetInt`, `SetInt64`, `SetUint64`, `SetFloat64`, `SetString`,
+  `Parse`, `SetPrec`, `SetMode`, `SetMantExp`), `Text` in formats
+  'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
+  `float32` and `float64`. Zero keeps its sign and there are infinities;
+  division by zero yields an infinity, as in Go. At precision 256 an
+  `Add` takes about 100 ns and a `Mul` about 200 ns.
+
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
   with `-against FILE` compares it with an earlier listing, for libraries. See
