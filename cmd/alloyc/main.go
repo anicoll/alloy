@@ -28,12 +28,12 @@ usage:
   alloyc version
   alloyc help
 
-flags of test (and -O0 .. -O3):
+flags of test (and -O0 .. -O3, default -O0):
   -v             print every test and what it logs
   -run name      only tests whose name contains this
   -bench name    also time the benchmarks whose name contains this (. for all)
   -benchtime d   how long to time each benchmark (default 1s)
-  -parallel n    how many tests may run at once
+  -parallel n    how many builds and tests may run at once (default: one per CPU)
   -timeout d     time limit of one test (default 1m)
 
 flags of run and build:

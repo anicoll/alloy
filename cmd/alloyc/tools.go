@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -219,16 +220,16 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	verbose := f.Bool("v", false, "print every test and what it logs")
 	only := f.String("run", "", "only tests whose name contains this")
 	timeout := f.Duration("timeout", time.Minute, "time limit of one test")
-	parallel := f.Int("parallel", 1, "how many tests may run at once")
+	parallel := f.Int("parallel", runtime.GOMAXPROCS(0), "how many builds and tests may run at once")
 	bench := f.String("bench", "", "also time the benchmarks whose name contains this (. for all)")
 	benchtime := f.Duration("benchtime", time.Second, "how long to time each benchmark")
-	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 1, or 3 with -bench)")
+	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 0, or 3 with -bench)")
 	paths, code := parseArgs(f, joinedLevels(args))
 	if code >= 0 {
 		return code
 	}
 	if *opt < 0 {
-		*opt = 1
+		*opt = 0
 		if *bench != "" {
 			*opt = 3
 		}
@@ -257,26 +258,17 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		}
 		dirs = append(dirs, p)
 	}
-	status := 0
-	for _, d := range dirs {
-		abs, err := filepath.Abs(d)
-		if err != nil {
-			abs = d
-		}
-		o := driver.Options{Input: abs, Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
-		ok, err := driver.Test(o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout,
-			Parallel: *parallel, Bench: *bench, BenchTime: *benchtime})
-		if err != nil {
-			if !errors.Is(err, driver.ErrDiagnostics) {
-				fmt.Fprintln(stderr, "alloyc:", err)
-			}
-			fmt.Fprintf(stdout, "FAIL\t%s [build failed]\n", abs)
-		}
-		if !ok {
-			status = 1
+	for i, d := range dirs {
+		if abs, err := filepath.Abs(d); err == nil {
+			dirs[i] = abs
 		}
 	}
-	return status
+	o := driver.Options{Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
+	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout,
+		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime}) {
+		return 1
+	}
+	return 0
 }
 
 const helloMain = `package main

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anicoll/alloy"
@@ -205,11 +206,8 @@ func (t *toolchain) prepare() (objs []string, o codegen.Options, err error) {
 	}
 	root = filepath.Join(root, "alloyc")
 	dir := filepath.Join(root, hex.EncodeToString(h.Sum(nil))[:24])
-	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-		if err := t.compileRuntime(root, dir, names, data); err != nil {
-			return nil, o, err
-		}
-		pruneRuntimes(root)
+	if err := t.haveRuntime(root, dir, names, data); err != nil {
+		return nil, o, err
 	}
 	now := time.Now()
 	_ = os.Chtimes(dir, now, now) // in use: see pruneRuntimes
@@ -230,6 +228,23 @@ func (t *toolchain) prepare() (objs []string, o codegen.Options, err error) {
 	}
 	o = codegen.Options{DataLayout: find(reLayout), Triple: find(reTriple), CPU: find(reCPU), Features: find(reFeatures)}
 	return objs, o, nil
+}
+
+// oneRuntime keeps packages that are built at the same time from each compiling
+// the runtime.
+var oneRuntime sync.Mutex
+
+func (t *toolchain) haveRuntime(root, dir string, names []string, data map[string][]byte) error {
+	oneRuntime.Lock()
+	defer oneRuntime.Unlock()
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err := t.compileRuntime(root, dir, names, data); err != nil {
+		return err
+	}
+	pruneRuntimes(root)
+	return nil
 }
 
 func (t *toolchain) compileRuntime(root, dir string, names []string, data map[string][]byte) error {
