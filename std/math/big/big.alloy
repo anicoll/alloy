@@ -75,9 +75,11 @@ func SetString(s string, base int) Result[Int] {
 		i = 1
 	}
 	b := base
+	prefix := false
 	if b == 0 {
 		b = 10
 		if i + 1 < n && s[i] == '0' {
+			prefix = true
 			switch s[i+1] | 32 {
 			case 'x':
 				b = 16
@@ -98,12 +100,26 @@ func SetString(s string, base int) Result[Int] {
 		return Err(errorf("math/big: SetString: invalid syntax %q", s))
 	}
 	mag := []uint64{}
+	// In base 0, as in Go, '_' may separate digits, or follow a prefix.
+	lastDigit := prefix
 	for ; i < n; i++ {
+		if s[i] == '_' {
+			if base != 0 || !lastDigit || i+1 >= n || __digit(s[i+1]) >= 36 {
+				return Err(errorf("math/big: SetString: invalid syntax %q", s))
+			}
+			lastDigit = false
+			continue
+		}
 		d := __digit(s[i])
 		if d >= uint64(b) {
 			return Err(errorf("math/big: SetString: invalid syntax %q", s))
 		}
+		lastDigit = true
 		mag = __addSmall(__mulMagSmall(mag, uint64(b)), d)
+	}
+	if !lastDigit {
+		// The last character was an underscore.
+		return Err(errorf("math/big: SetString: invalid syntax %q", s))
 	}
 	return Ok(__fromMag(neg, mag))
 }
@@ -795,7 +811,7 @@ func __divModMag(u []uint64, v []uint64) ([]uint64, []uint64) {
 	// Normalise: shift until the top limb of v has its top bit set.
 	shift := 0
 	top := v[n-1]
-	for top&1<<63 == 0 {
+	for top&(1<<63) == 0 {
 		top <<= 1
 		shift++
 	}
