@@ -30,10 +30,15 @@ func expanded(name string) []Symbol {
 	case "testing":
 		for _, t := range []string{"T", "B"} {
 			for _, f := range [][2]string{{"Errorf", "Error"}, {"Fatalf", "Fatal"}, {"Logf", "Log"}} {
-				add(t+"."+f[0], t, "method", "func (t mut "+t+") "+f[0]+"(format string, args ...any)",
+				recv := "t T"
+				if t == "B" {
+					recv = "t mut B"
+				}
+				add(t+"."+f[0], t, "method", "func ("+recv+") "+f[0]+"(format string, args ...any)",
 					f[0]+" is "+f[1]+" of the formatted text.")
 			}
 		}
+		add("T.Skipf", "T", "method", "func (t T) Skipf(format string, args ...any)", "Skipf is Skip of the formatted text.")
 	}
 	return out
 }

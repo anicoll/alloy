@@ -546,10 +546,22 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `b = fmt.Appendf(b, ..)` also works where `b` is only borrowed for writing.
 - `bufio.NewScanner`, `NewReader` and `NewWriter` borrow the file and keep a
   handle of their own (`File.Share`), so `defer f.Close()` still works.
-- Tests: `func TestX(t mut testing.T)` in `_test.alloy` files, run by
+- Tests: `func TestX(t testing.T)` in `_test.alloy` files, run by
   `alloyc test`, each in its own process with the package directory as the
   working directory. `t.Errorf`, `t.Fatalf` and `t.Logf` are expanded like the
-  `fmt` functions.
+  `fmt` functions. Tasks can share `t`. `t mut testing.T` is fine too.
+- `t.Run(name, f)` runs a part of a test, `f`, with a `t` of its own, and returns
+  whether it passed. What the part prints starts with its name. It is an ordinary
+  call: parts run at the same time if tasks call it, as in `parallel`. `t.Fatal` and
+  `t.Skip` in a part end the whole test.
+- `t.Skip(why)` and `t.Skipf` end a test that can't be run here; `alloyc test` says
+  how many there were, and why with `-v`. `t.TempDir()` makes a directory that is
+  removed with the test.
+- `t.Lock(names...)` waits until no other test of the run holds any of `names`, in
+  any package, and holds them to the end of the test. `t.Alone()` waits until no
+  other test runs, nor starts. A test makes one such call at most, or it panics, so
+  that tests can't wait for each other in a circle. Waiting doesn't count for
+  `-timeout`.
 - `alloyc test` builds packages and runs tests side by side, as many as there are
   CPUs or `-parallel n` says, and reports them in order. A test passes only by
   returning: one that ends the program, with any status, has failed.

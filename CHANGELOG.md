@@ -27,6 +27,11 @@ promises.
 
 ### Added
 
+- Tests take `t testing.T`, which tasks can share; `t mut testing.T` still works.
+  `t.Run(name, f)` runs a named part of a test, at the same time as others inside
+  `parallel`. `t.Skip` and `t.Skipf` say that a test can't be run here. `t.TempDir()`
+  makes a directory for the test. `t.Lock("name")` keeps tests that use the same
+  thing apart, in all packages, and `t.Alone()` keeps all others away.
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that
   need exact arithmetic past 64 bits. It is a value holding its limbs as a
   `[]uint64`, and the arithmetic methods overwrite the receiver

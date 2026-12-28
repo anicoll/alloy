@@ -5,7 +5,11 @@
 //	c 12    run test 12 in a copy of this process
 //	g 12    run test 12 in this process, and go on after it
 //	S 12 P  test 12 runs in process P, which leads a process group
-//	R 12 F  it returned; F is 1 if it reported a failure
+//	R 12 O  it is over: O is 0 if it returned and all is well, 1 if it has failed,
+//	        2 if it was skipped
+//	W 12 N  it waits for the names in the N bytes that follow, each with a zero
+//	        byte after it, or until no other test runs if N is 0. A line on
+//	        descriptor 3 that begins with "!" says that it may go on
 //	E 12 W  it has ended; W is what waitpid gave. L in place of E: programs
 //	        that it started were still running
 //
@@ -26,11 +30,13 @@
 #include <sys/prctl.h>
 #endif
 
-enum { ORDERS = 3, REPORTS = 4 };
+enum { ORDERS = 3, REPORTS = 4, MAX_NAMES = 4000 };
 
 static const char *dir;  // of the run: N.out is what test N prints, N its files
 static int current;
-static bool running, copy;
+static bool copy;
+static _Atomic bool running;
+static _Atomic bool waited;  // the test has called rt_test_wait
 
 static void report(char what, long a, long b) {
   char s[64];
@@ -79,6 +85,7 @@ static void begin(int test) {
   snprintf(s, sizeof s, "%s/%d", dir, test);
   if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) _exit(3);
   current = test;
+  atomic_store(&waited, false);
   running = true;
 }
 
@@ -114,6 +121,7 @@ int64_t rt_test_next(void) {
   char how;
   int test;
   while (order(&how, &test)) {
+    if (how == '!') continue;  // for a test that ended while it waited
     if (how == 'g') {
       report('S', test, getpid());
       begin(test);
@@ -123,13 +131,12 @@ int64_t rt_test_next(void) {
     if (p < 0) _exit(3);
     if (p == 0) {
       setpgid(0, 0);
-      close(ORDERS);
+      report('S', test, getpid());  // before what it reports itself
       copy = true;
       begin(test);
       return test;
     }
     setpgid(p, p);  // whoever comes first
-    report('S', test, p);
     see_off(test, p);
   }
   return -1;
@@ -144,10 +151,31 @@ void rt_test_end(bool failed) {
   report('E', current, 0);
 }
 
-// rt_test_fatal ends the test here.
-_Noreturn void rt_test_fatal(void) {
+// rt_test_leave ends the test here, with an outcome as in R.
+_Noreturn void rt_test_leave(int64_t outcome) {
   rt_out_flush();
-  running = false;
-  report('R', current, 1);
+  if (!atomic_exchange(&running, false)) {
+    for (;;) pause();  // another task was first, and ends the process
+  }
+  report('R', current, outcome);
   _exit(1);
+}
+
+// rt_test_wait waits as W says. It returns false if the test has waited before.
+bool rt_test_wait(const uint8_t *names, int64_t n) {
+  if (!running) return true;
+  if (atomic_exchange(&waited, true)) return false;
+  // One write, or a report of another task could come in between.
+  char s[MAX_NAMES + 64];
+  int k = snprintf(s, 64, "W %d %ld\n", current, (long)n);
+  if (n > MAX_NAMES) rt_panic_msg("t.Lock: the names are too long");
+  memcpy(s + k, names, (size_t)n);
+  k += (int)n;
+  if (write(REPORTS, s, (size_t)k) != k) _exit(3);
+  char how;
+  int test;
+  rt_before_block();
+  while (order(&how, &test) && how != '!') {}
+  rt_after_block();
+  return true;
 }

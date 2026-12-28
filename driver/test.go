@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,7 +91,7 @@ func (l *loader) testMain(input string) (names, benches []string, err error) {
 	var tests, benchCases, runs strings.Builder
 	for i, n := range names {
 		fmt.Fprintf(&tests, "\t\tcase %d:\n\t\t\t__run_%s()\n", i, n)
-		fmt.Fprintf(&runs, "\nfunc __run_%s() {\n\tt := testing.T{}\n\t%s(t)\n\ttesting.RunEnd(t)\n}\n", n, n)
+		fmt.Fprintf(&runs, "\nfunc __run_%s() {\n\tt := testing.RunBegin()\n\t%s(t)\n\ttesting.RunEnd(t)\n}\n", n, n)
 	}
 	for _, n := range benches {
 		fmt.Fprintf(&benchCases, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s)\n", n, n)
@@ -124,13 +125,13 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		return false
 	}
 	t.Parallel = max(t.Parallel, 1)
-	places := &places{free: t.Parallel}
+	places := &places{free: t.Parallel, held: map[string]bool{}}
 	pkgs := make([]*testPackage, len(dirs))
 	for i, dir := range dirs {
 		p := &testPackage{o: o, t: t, places: places, tmp: filepath.Join(tmp, fmt.Sprint(i)), built: make(chan struct{}), done: make(chan struct{})}
 		p.o.Input, p.o.Stdout, p.o.Stderr = dir, &p.errs, &p.errs
 		pkgs[i] = p
-		places.enter(build, func() { p.build(); places.leave() })
+		places.enter(build, func() { p.build(); places.leave(nil) })
 	}
 	clean := func() { os.RemoveAll(tmp) }
 	defer clean()
@@ -163,38 +164,113 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 type places struct {
 	mu      sync.Mutex
 	free    int
-	waiting [2][]func()
+	busy    int         // how many run
+	starts  [2][]func() // that wait for a place, by kind
+	held    map[string]bool
+	waiting []*hold // tests that wait for names
+	last    []*hold // tests that wait to be alone
+	alone   bool    // one of those runs
 }
 
 const (
-	build = 1
 	test  = 0
+	build = 1
 )
 
-// enter runs f, which ends with leave, on a goroutine of its own once there is
-// a place for it.
+// hold is what a test has asked for, with t.Lock or t.Alone.
+type hold struct {
+	names []string
+	alone bool
+	goOn  func()
+}
+
+// enter runs f on a goroutine of its own once there is a place for it. f gives
+// the place back with leave.
 func (p *places) enter(kind int, f func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.free == 0 {
-		p.waiting[kind] = append(p.waiting[kind], f)
-		return
-	}
-	p.free--
-	go f()
+	p.starts[kind] = append(p.starts[kind], f)
+	p.next()
 }
 
-func (p *places) leave() {
+// leave gives back a place, and what the test there has held.
+func (p *places) leave(h *hold) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for kind, w := range p.waiting {
-		if len(w) > 0 {
-			p.waiting[kind] = w[1:]
-			go w[0]()
-			return
+	p.free++
+	p.busy--
+	if h != nil {
+		for _, n := range h.names {
+			delete(p.held, n)
+		}
+		if h.alone {
+			p.alone = false
 		}
 	}
+	p.next()
+}
+
+// wait gives the place of a test to others and calls h.goOn when the test has
+// what it asked for, and a place again.
+func (p *places) wait(h *hold) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.free++
+	p.busy--
+	switch {
+	case !h.alone:
+		p.waiting = append(p.waiting, h)
+	case p.busy == 0: // it is alone already
+		p.takeAlone(h)
+		return
+	default:
+		p.last = append(p.last, h)
+	}
+	p.next()
+}
+
+func (p *places) take() {
+	p.free--
+	p.busy++
+}
+
+func (p *places) takeAlone(h *hold) {
+	p.alone = true
+	p.take()
+	h.goOn()
+}
+
+// next lets go on what can.
+func (p *places) next() {
+	if p.alone {
+		return
+	}
+	p.waiting = slices.DeleteFunc(p.waiting, func(h *hold) bool {
+		if p.free == 0 || slices.ContainsFunc(h.names, func(n string) bool { return p.held[n] }) {
+			return false
+		}
+		for _, n := range h.names {
+			p.held[n] = true
+		}
+		p.take()
+		h.goOn()
+		return true
+	})
+	for kind := range p.starts {
+		for p.free > 0 && len(p.starts[kind]) > 0 {
+			f := p.starts[kind][0]
+			p.starts[kind] = p.starts[kind][1:]
+			p.take()
+			go f()
+		}
+	}
+	// Whoever wants to be alone comes last, so that the CPUs are never left idle
+	// for it before that.
+	if p.busy == 0 && len(p.last) > 0 {
+		h := p.last[0]
+		p.last = p.last[1:]
+		p.takeAlone(h)
+	}
 }
 
 // testPackage is one package whose tests are built and run.
@@ -221,8 +297,10 @@ type testResult struct {
 	number int
 	apart  apart
 	out    []byte
+	hold   *hold // what it has asked for
 	failed bool
 	why    string // if the test didn't say
+	skip   bool
 	took   time.Duration
 	done   chan struct{}
 }
@@ -250,7 +328,7 @@ func (p *testPackage) build() {
 	for _, r := range p.results {
 		p.places.enter(test, func() {
 			p.run(r)
-			p.places.leave()
+			p.places.leave(r.hold)
 			if p.left.Add(-1) == 0 {
 				p.finish()
 			}
@@ -298,6 +376,7 @@ func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
 		return false, 0
 	}
 	ok = true
+	skipped := 0
 	for _, r := range p.results {
 		if p.t.Verbose {
 			fmt.Fprintf(stdout, "=== RUN   %s\n", r.name)
@@ -309,6 +388,11 @@ func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
 			fmt.Fprintf(stdout, "--- FAIL: %s (%.2fs)\n%s", r.name, r.took.Seconds(), r.out)
 			if r.why != "" {
 				fmt.Fprintf(stdout, "    %s\n", r.why)
+			}
+		case r.skip:
+			skipped++
+			if p.t.Verbose {
+				fmt.Fprintf(stdout, "%s--- SKIP: %s (%.2fs)\n", r.out, r.name, r.took.Seconds())
 			}
 		case p.t.Verbose:
 			fmt.Fprintf(stdout, "%s--- PASS: %s (%.2fs)\n", r.out, r.name, r.took.Seconds())
@@ -340,6 +424,9 @@ func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
 	}
 	if ran == 0 {
 		note = " [no tests to run]"
+	}
+	if skipped > 0 {
+		note = fmt.Sprintf(" [%d skipped]", skipped)
 	}
 	fmt.Fprintf(stdout, "%s\t%s\t%.2fs%s\n", word, p.o.Input, p.took.Seconds(), note)
 	return ok, ran

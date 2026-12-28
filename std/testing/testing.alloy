@@ -1,9 +1,19 @@
 // Package testing is what "alloyc test" runs. A test is a function
-// func TestX(t mut testing.T) in a file whose name ends in _test.alloy.
+// func TestX(t testing.T) in a file whose name ends in _test.alloy.
+//
+//	func TestSum(t testing.T) {
+//		if got := sum([]int{1, 2}); got != 3 {
+//			t.Errorf("got %d, want 3", got)
+//		}
+//	}
 //
 // Error and Errorf record a failure and go on. Fatal and Fatalf record it and
-// end that test at once: each test runs in a process of its own, and deferred
-// calls are not run.
+// end that test at once: it has the process to itself, and deferred calls are
+// not run.
+//
+// Many tests run at the same time. Memory is no concern, but files, ports and
+// other programs are shared: use TempDir for files, port 0 for a free port, and
+// Lock where there is only one of something.
 //
 // A benchmark is a function func BenchX(b mut testing.B) that does the thing
 // being timed b.N times; "alloyc test -bench ." finds b.N and prints the time of
@@ -22,57 +32,131 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
-// T is the state of one running test.
+// T is the state of one running test. Tasks can share it.
 type T struct {
-	failed bool
+	failed Atomic
+	name   string // of the part, with ": "
 }
 
-func (t mut T) __line(msg string) {
-	_ = os.Stdout().WriteString("    " + msg + "\n")
+// __say prints msg in one piece, with the name of the part before it.
+func (t T) __say(msg string) {
+	_ = os.Stdout().WriteString("    " + t.name + msg + "\n")
 }
 
 // Log prints msg.
 // Uses: stdio
-func (t mut T) Log(msg string) {
-	t.__line(msg)
+func (t T) Log(msg string) {
+	t.__say(msg)
 }
 
 // Error prints msg and marks the test as failed; the test goes on.
 // Uses: stdio
-func (t mut T) Error(msg string) {
-	t.__line(msg)
-	t.failed = true
+func (t T) Error(msg string) {
+	t.__say(msg)
+	t.failed.store(1)
 }
 
 // Fail marks the test as failed; the test goes on.
-func (t mut T) Fail() {
-	t.failed = true
+func (t T) Fail() {
+	t.failed.store(1)
 }
 
-// Fatal prints msg and ends the test at once as failed.
+// Fatal prints msg and ends the whole test at once as failed.
 // Uses: stdio, process
-func (t mut T) Fatal(msg string) {
-	t.__line(msg)
-	rt_test_fatal()
+func (t T) Fatal(msg string) {
+	t.__say(msg)
+	rt_test_leave(1)
 }
 
-// FailNow ends the test at once as failed.
+// FailNow ends the whole test at once as failed.
 // Uses: process
-func (t mut T) FailNow() {
-	rt_test_fatal()
+func (t T) FailNow() {
+	rt_test_leave(1)
 }
 
-// Failed reports whether the test has failed.
+// Skip prints why the test can't be run here and ends it at once. It has neither
+// passed nor failed, unless Error or Fail was called before.
+// Uses: stdio, process
+func (t T) Skip(why string) {
+	t.__say(why)
+	rt_test_leave(match t.failed.load() {
+		0 => 2
+		_ => 1
+	})
+}
+
+// Failed reports whether the test has failed, or in a part of it, the part.
 func (t T) Failed() bool {
-	return t.failed
+	return t.failed.load() != 0
+}
+
+// Run runs a part of the test, f, and reports whether it passed. What the part
+// prints with its own t starts with its name. Run is an ordinary call, so parts
+// run one after another, or at the same time if tasks call it:
+//
+//	parallel(cases, func(c) {
+//		t.Run(c.name, func(t) { check(t, c) })
+//	})
+//
+// Fatal and Skip end the whole test, not only the part.
+func (t T) Run(name string, f func(T)) bool {
+	part := T{failed: atomic(0), name: t.name + name + ": "}
+	f(part)
+	if part.Failed() {
+		t.failed.store(1)
+		return false
+	}
+	return true
+}
+
+// TempDir makes a new directory and returns its path. It is removed when the test
+// has ended, however it ends, and so is all else in os.TempDir().
+// Uses: files, env
+func (t T) TempDir() string {
+	return os.MkdirTemp("", "*").unwrap()
+}
+
+// Lock waits until no other test holds any of names, and holds them until the
+// test ends. Tests that use the same port, database or file take the same name.
+// The time limit doesn't count while a test waits. A test names everything in one
+// call, so that no two tests wait for each other.
+// Uses: process
+func (t T) Lock(names ...string) {
+	if len(names) == 0 {
+		return
+	}
+	all := ""
+	for _, n := range names {
+		if strings.Contains(n, "\x00") {
+			panic("t.Lock: a name with a zero byte in it")
+		}
+		all += n + "\x00"
+	}
+	t.__wait(all)
+}
+
+// Alone waits until no other test runs, and lets none run until this one has
+// ended. It is for tests that measure time. The others go first, so that they
+// needn't wait.
+// Uses: process
+func (t T) Alone() {
+	t.__wait("")
+}
+
+func (t T) __wait(names string) {
+	if !rt_test_wait(str_ptr(names), len(names)) {
+		panic("t.Lock or t.Alone in a test that has called one of them: give all names to one t.Lock")
+	}
 }
 
 extern func rt_test_next() int
 extern func rt_test_end(failed bool)
-extern func rt_test_fatal()
+extern func rt_test_leave(outcome int)
+extern func rt_test_wait(names rawptr[byte], n int) bool
 
 // RunNext is what "alloyc test" calls to get the number of the next test, or -1.
 // Uses: process
@@ -80,11 +164,16 @@ func RunNext() int {
 	return rt_test_next()
 }
 
+// RunBegin is what "alloyc test" calls before a test.
+func RunBegin() T {
+	return T{failed: atomic(0), name: ""}
+}
+
 // RunEnd is what "alloyc test" calls after a test, which can only pass by
 // getting here.
 // Uses: process
 func RunEnd(t T) {
-	rt_test_end(t.failed)
+	rt_test_end(t.Failed())
 }
 
 // B is the state of one running benchmark.

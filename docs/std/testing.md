@@ -6,11 +6,24 @@ description: "Package testing is what \"alloyc test\" runs. A test is a function
 # Package testing
 
 Package testing is what "alloyc test" runs. A test is a function
-func TestX(t mut testing.T) in a file whose name ends in _test.alloy.
+func TestX(t testing.T) in a file whose name ends in _test.alloy.
+
+
+```go
+func TestSum(t testing.T) {
+	if got := sum([]int{1, 2}); got != 3 {
+		t.Errorf("got %d, want 3", got)
+	}
+}
+```
 
 Error and Errorf record a failure and go on. Fatal and Fatalf record it and
-end that test at once: each test runs in a process of its own, and deferred
-calls are not run.
+end that test at once: it has the process to itself, and deferred calls are
+not run.
+
+Many tests run at the same time. Memory is no concern, but files, ports and
+other programs are shared: use TempDir for files, port 0 for a free port, and
+Lock where there is only one of something.
 
 A benchmark is a function func BenchX(b mut testing.B) that does the thing
 being timed b.N times; "alloyc test -bench ." finds b.N and prints the time of
@@ -41,6 +54,12 @@ func Opaque(v int) int
 
 Opaque returns v in a way the optimiser can't see through, so that work on
 it is not done at compile time.
+
+```
+func RunBegin() T
+```
+
+RunBegin is what "alloyc test" calls before a test.
 
 ```
 func RunBenchmark(name string, nanos string, f func(mut B))
@@ -159,10 +178,20 @@ Uses: clock
 type T struct { /* unexported fields */ }
 ```
 
-T is the state of one running test.
+T is the state of one running test. Tasks can share it.
 
 ```
-func (t mut T) Error(msg string)
+func (t T) Alone()
+```
+
+Alone waits until no other test runs, and lets none run until this one has
+ended. It is for tests that measure time. The others go first, so that they
+needn't wait.
+
+Uses: process
+
+```
+func (t T) Error(msg string)
 ```
 
 Error prints msg and marks the test as failed; the test goes on.
@@ -170,22 +199,22 @@ Error prints msg and marks the test as failed; the test goes on.
 Uses: stdio
 
 ```
-func (t mut T) Errorf(format string, args ...any)
+func (t T) Errorf(format string, args ...any)
 ```
 
 Errorf is Error of the formatted text.
 
 ```
-func (t mut T) Fail()
+func (t T) Fail()
 ```
 
 Fail marks the test as failed; the test goes on.
 
 ```
-func (t mut T) FailNow()
+func (t T) FailNow()
 ```
 
-FailNow ends the test at once as failed.
+FailNow ends the whole test at once as failed.
 
 Uses: process
 
@@ -193,24 +222,35 @@ Uses: process
 func (t T) Failed() bool
 ```
 
-Failed reports whether the test has failed.
+Failed reports whether the test has failed, or in a part of it, the part.
 
 ```
-func (t mut T) Fatal(msg string)
+func (t T) Fatal(msg string)
 ```
 
-Fatal prints msg and ends the test at once as failed.
+Fatal prints msg and ends the whole test at once as failed.
 
 Uses: stdio, process
 
 ```
-func (t mut T) Fatalf(format string, args ...any)
+func (t T) Fatalf(format string, args ...any)
 ```
 
 Fatalf is Fatal of the formatted text.
 
 ```
-func (t mut T) Log(msg string)
+func (t T) Lock(names ...string)
+```
+
+Lock waits until no other test holds any of names, and holds them until the
+test ends. Tests that use the same port, database or file take the same name.
+The time limit doesn't count while a test waits. A test names everything in one
+call, so that no two tests wait for each other.
+
+Uses: process
+
+```
+func (t T) Log(msg string)
 ```
 
 Log prints msg.
@@ -218,7 +258,48 @@ Log prints msg.
 Uses: stdio
 
 ```
-func (t mut T) Logf(format string, args ...any)
+func (t T) Logf(format string, args ...any)
 ```
 
 Logf is Log of the formatted text.
+
+```
+func (t T) Run(name string, f func(T)) bool
+```
+
+Run runs a part of the test, f, and reports whether it passed. What the part
+prints with its own t starts with its name. Run is an ordinary call, so parts
+run one after another, or at the same time if tasks call it:
+
+
+```go
+parallel(cases, func(c) {
+	t.Run(c.name, func(t) { check(t, c) })
+})
+```
+
+Fatal and Skip end the whole test, not only the part.
+
+```
+func (t T) Skip(why string)
+```
+
+Skip prints why the test can't be run here and ends it at once. It has neither
+passed nor failed, unless Error or Fail was called before.
+
+Uses: stdio, process
+
+```
+func (t T) Skipf(format string, args ...any)
+```
+
+Skipf is Skip of the formatted text.
+
+```
+func (t T) TempDir() string
+```
+
+TempDir makes a new directory and returns its path. It is removed when the test
+has ended, however it ends, and so is all else in os.TempDir().
+
+Uses: files, env

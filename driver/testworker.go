@@ -111,8 +111,8 @@ func (p *testPackage) run(r *testResult) {
 		r.failed, r.why = true, err.Error()
 		return
 	}
-	w.run(r, p.t.Timeout)
-	r.took = time.Since(began)
+	waited := w.run(r, p.t.Timeout, p.places)
+	r.took = time.Since(began) - waited
 	if !w.broken && r.apart != inProcess {
 		p.mu.Lock()
 		p.idle[r.apart] = append(p.idle[r.apart], w)
@@ -122,8 +122,9 @@ func (p *testPackage) run(r *testResult) {
 	os.RemoveAll(filepath.Join(p.tmp, fmt.Sprint(r.number)))
 }
 
-// run has the worker run a test and waits for what becomes of it.
-func (w *worker) run(r *testResult, limit time.Duration) {
+// run has the worker run a test and waits for what becomes of it. It returns how
+// long the test has waited for others.
+func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited time.Duration) {
 	how := 'g'
 	if r.apart == inCopy {
 		how = 'c'
@@ -146,7 +147,22 @@ func (w *worker) run(r *testResult, limit time.Duration) {
 		case 'S':
 			stop = stopAfter(x, limit)
 		case 'R':
-			returned, r.failed = true, x != 0
+			returned, r.failed, r.skip = true, x == 1, x == 2
+		case 'W':
+			names := make([]byte, x)
+			if _, err = io.ReadFull(w.reports, names); err != nil {
+				break
+			}
+			began := time.Now()
+			stop.pause()
+			goOn := make(chan struct{})
+			r.hold = &hold{names: strings.Split(string(names), "\x00"), alone: x == 0, goOn: func() { close(goOn) }}
+			r.hold.names = r.hold.names[:len(r.hold.names)-1] // each has a zero byte after it
+			places.wait(r.hold)
+			<-goOn
+			stop.goOn()
+			waited = time.Since(began)
+			io.WriteString(w.orders, "! 0\n") // if the test has ended meanwhile, what follows says so
 		case 'E', 'L':
 			ended, left, status = true, what == 'L', syscall.WaitStatus(x)
 		}
@@ -175,6 +191,7 @@ func (w *worker) run(r *testResult, limit time.Duration) {
 	case left:
 		r.failed, r.why = true, "the test left a program running, which was stopped"
 	}
+	return waited
 }
 
 // leftBehind stops the programs that a test in a worker of its own has started
@@ -196,6 +213,8 @@ type stopper struct {
 	mu          sync.Mutex
 	pid         int
 	timer       *time.Timer
+	since       time.Time
+	left        time.Duration // of the limit, at since
 	fired, over bool
 }
 
@@ -203,7 +222,7 @@ type stopper struct {
 // doesn't, it is killed, and what it started with it.
 func stopAfter(pid int, d time.Duration) *stopper {
 	groups.add(pid)
-	s := &stopper{pid: pid}
+	s := &stopper{pid: pid, since: time.Now(), left: d}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.timer = time.AfterFunc(d, func() {
@@ -220,6 +239,25 @@ func stopAfter(pid int, d time.Duration) *stopper {
 		}
 	})
 	return s
+}
+
+// pause stops the clock while the test waits for others.
+func (s *stopper) pause() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.fired {
+		s.timer.Stop()
+		s.left -= time.Since(s.since)
+	}
+}
+
+func (s *stopper) goOn() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.fired {
+		s.since = time.Now()
+		s.timer.Reset(max(s.left, 0))
+	}
 }
 
 // done is called when the process has ended, and says whether it was stopped.
