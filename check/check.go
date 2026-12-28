@@ -50,6 +50,8 @@ type Input struct {
 	// Uses is filled in when not nil, with what every dependency uses. Nothing
 	// is reported then for what Allow lacks.
 	Uses *[]Use
+	// Keep asks for more functions than main needs. alloyc check reports the
+	// errors of moves and borrows only in what is kept.
 	Keep Keep
 }
 
