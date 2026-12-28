@@ -18,7 +18,7 @@ usage:
   alloyc mod init PATH | download | tidy | verify  manage alloy.mod and alloy.sum
   alloyc run   [flags] <file.alloy | dir> [args...]
   alloyc build [flags] [file.alloy | dir]
-  alloyc check [file.alloy | dir]                 report errors only
+  alloyc check [file.alloy | dir]                 report errors only, unused functions included
   alloyc test  [flags] [dir | dir/...]            run the tests in _test.alloy files
   alloyc fmt   [-w] [-check] [paths...]           format source
   alloyc lsp                                      language server for editors

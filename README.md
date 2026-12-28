@@ -119,7 +119,7 @@ Hello, world!
 | `alloyc mod init PATH`, `download`, `tidy`, `verify` | manage `alloy.mod` and `alloy.sum` |
 | `alloyc run <file or dir> [args]` | builds and runs |
 | `alloyc build [-o out] [file or dir]` | builds an executable |
-| `alloyc check [file or dir]` | reports errors only |
+| `alloyc check [file or dir]` | reports errors only, in a program or a library, also in functions that nothing calls |
 | `alloyc test [-v] [-run name] [-bench name] [dir or dir/...]` | runs `_test.alloy` tests and benchmarks (`func BenchX(b mut testing.B)`) |
 | `alloyc fmt [-w] [-check] [paths]` | formats source in the one standard style, keeping comments and line breaks |
 | `alloyc lsp` | language server; editor setup in [editors/](editors/README.md) |
