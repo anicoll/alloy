@@ -9,6 +9,17 @@ promises.
 
 ### Added
 
+- `math/big.Float`: fixed-precision floating point, sign × mantissa ×
+  2**exp, with the six Go rounding modes and accuracy reporting. It is a
+  value like `Int`, with `mut` methods that overwrite the receiver into
+  fresh limbs, and covers `Add`, `Sub`, `Mul`, `Quo`, `Neg`, `Abs`, `Cmp`,
+  setters (`SetInt`, `SetInt64`, `SetUint64`, `SetFloat64`, `SetString`,
+  `Parse`, `SetPrec`, `SetMode`, `SetMantExp`), `Text` in formats
+  'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
+  `float32` and `float64`. Zero keeps its sign and there are infinities;
+  division by zero yields an infinity, as in Go. At precision 256 an
+  `Add` takes about 100 ns and a `Mul` about 200 ns.
+
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that
   need exact arithmetic past 64 bits. It is a value holding its limbs as a
   `[]uint64`, and the arithmetic methods overwrite the receiver

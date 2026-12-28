@@ -1,0 +1,111 @@
+// math/big.Float: fixed-precision floating point, checked against
+// Go's math/big in tests/float_test.go.
+package main
+
+import (
+	"fmt"
+	"math/big"
+	"strconv"
+)
+
+func parse(s string, prec int) big.Float {
+	var z big.Float
+	z.SetPrec(prec)
+	_ = z.SetString(s)
+	return z
+}
+
+func main() {
+	// Arithmetic at 53 bits, the float64 precision.
+	a := parse("1.5", 53)
+	b := parse("0.25", 53)
+	var z big.Float
+	z.SetPrec(53)
+	z.Add(a.clone(), b.clone())
+	fmt.Println(z.String(), int(z.Acc()))
+	z.Sub(a.clone(), b.clone())
+	fmt.Println(z.String(), int(z.Acc()))
+	z.Mul(a.clone(), b.clone())
+	fmt.Println(z.String(), int(z.Acc()))
+	z.Quo(a.clone(), b.clone())
+	fmt.Println(z.String(), int(z.Acc()))
+	z.Quo(b.clone(), a.clone())
+	fmt.Println(z.String(), int(z.Acc()))
+
+	// Rounding modes at precision 3: 1.5 + 0.125.
+	for _, m := range []big.RoundingMode{big.RoundingMode.ToNearestEven, big.RoundingMode.ToNearestAway, big.RoundingMode.ToZero, big.RoundingMode.AwayFromZero, big.RoundingMode.ToNegativeInf, big.RoundingMode.ToPositiveInf} {
+		x := parse("1.5", 3)
+		x.SetMode(m)
+		y := parse("0.125", 3)
+		y.SetMode(m)
+		var r big.Float
+		r.SetPrec(3)
+		r.SetMode(m)
+		r.Add(x.clone(), y.clone())
+		fmt.Println(r.String(), int(r.Acc()))
+	}
+
+	// Precision 0 adopts the larger operand precision.
+	x := parse("1.5", 10)
+	y := parse("2.25", 20)
+	var r big.Float
+	r.Add(x.clone(), y.clone())
+	fmt.Println(r.Prec(), r.String())
+
+	// SetInt, SetInt64, SetFloat64, and conversion back.
+	var f big.Float
+	f.SetInt64(-42)
+	fmt.Println(f.String(), f.IsInt(), f.Prec())
+	f.SetUint64(18446744073709551615)
+	fmt.Println(f.String(), f.Prec())
+	fl := strconv.ParseFloat("3.141592653589793", 64).unwrap()
+	f.SetFloat64(fl)
+	fmt.Println(f.String(), f.Prec())
+	i64, acc := f.Int64()
+	fmt.Println(i64, int(acc))
+	f64, acc := f.Float64()
+	fmt.Println(f64, int(acc))
+
+	// Parsing in bases, and what is rejected.
+	var p big.Float
+	fmt.Println(p.SetString("0x1.8p1").is_ok(), p.String())
+	fmt.Println(p.Parse("0b1.1p1", 0).is_ok(), p.String())
+	fmt.Println(p.Parse("17", 8).is_ok(), p.String())
+	fmt.Println(p.Parse("1_000.5", 0).is_ok(), p.String())
+	fmt.Println(p.SetString("1.2.3").is_err())
+	fmt.Println(p.SetString("").is_err())
+
+	// Text in the five formats, and prec -1.
+	v := parse("123456789.125", 53)
+	fmt.Println(v.Text('f', 2))
+	fmt.Println(v.Text('e', 10))
+	fmt.Println(v.Text('g', -1))
+	fmt.Println(v.Text('x', 4))
+	fmt.Println(v.Text('b', -1))
+	fmt.Println(v.Text('g', 6))
+
+	// MantExp and SetMantExp.
+	m, e := v.MantExp()
+	fmt.Println(m.String(), e)
+	var q big.Float
+	q.SetMantExp(m, e)
+	fmt.Println(q.String())
+
+	// Infinities and signed zero.
+	var inf big.Float
+	inf.SetInf(false)
+	fmt.Println(inf.String(), inf.IsInf(), inf.Sign())
+	negzero := 0.0
+	negzero = -negzero
+	var nz big.Float
+	nz.SetFloat64(negzero)
+	fmt.Println(nz.String(), nz.Sign(), nz.Signbit())
+	var one big.Float
+	one.SetPrec(53)
+	one.SetInt64(1)
+	var zero big.Float
+	var div big.Float
+	div.SetPrec(53)
+	div.Quo(one.clone(), zero.clone())
+	fmt.Println(div.String(), div.IsInf())
+}
