@@ -396,7 +396,12 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 		return nil, ErrDiagnostics
 	}
 	t.phase("parse")
-	l.in.All = upTo == stageCheck
+	switch {
+	case o.keep: // what the packages it imports have wrong doesn't matter to Lends
+		l.in.Keep = check.KeepPackage
+	case upTo == stageCheck:
+		l.in.Keep = check.KeepProgram
+	}
 	hp := check.Check(&l.in, &l.d)
 	l.d.PrintWarnings(o.Stderr)
 	if l.failed(o) || hp == nil {

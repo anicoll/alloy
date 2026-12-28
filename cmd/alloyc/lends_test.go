@@ -146,6 +146,12 @@ func use(s string) int { return len(Pick([]int{1}, []int{2}, 3)) + len(Pick([]Op
 	if diff, _, status := output(t, "-lends", lib, "-against", old); diff == "" || status != 1 {
 		t.Errorf("status %d with -against last:\n%s", status, diff)
 	}
+	// An imported package is not looked at beyond what this one needs.
+	write("lex/lex.alloy", "package lex\n\nimport \"./sub\"\n\nfunc F(a string) &string { sub.One(); return a }\n")
+	write("lex/sub/sub.alloy", "package sub\n\nfunc One() {}\nfunc Two() int { a := []int{1}; b := a; return len(a) + len(b) }\n")
+	if list, note, status := output(t, "-lends", lib); list != "F: borrows a\n" || status != 0 {
+		t.Errorf("status %d, %q for a package that imports one with errors:\n%s", status, list, note)
+	}
 	for _, args := range [][]string{{"-lends", lib, "F"}, {"-lends", "-against"}, {"-lends", "-all", lib}} {
 		if _, note, status := output(t, args...); status != 2 || !strings.Contains(note, "usage:") {
 			t.Errorf("%q: status %d, %q", args, status, note)

@@ -39,7 +39,7 @@ type Options struct {
 	NoLTO bool
 
 	running    bool     // the program is run and thrown away
-	keep       bool     // Lends wants the program that was checked
+	keep       bool     // Lends wants the program, with all of the package's functions
 	tests      bool     // include _test.alloy files and replace main
 	testNames  []string // filled in by the frontend when tests is set
 	benchNames []string

@@ -108,10 +108,10 @@ promises.
   `strconv.FormatFloat`, which used to stop at 100 without saying so.
   `strconv.FormatFloat` panics on a precision over a million.
 - `alloyc check` reports errors about moves and borrows in every function of your
-  own packages, as it did for types. It left out those that `main` never calls,
-  which in a library are all of them. So it can find errors in code that it passed
-  before. Generic functions that your packages don't use themselves are still left
-  out.
+  own packages, as it did for types. It left out those that `main` never calls, so
+  in a library nearly all of them. So it can find errors in code that it passed
+  before. Functions that are generic or have a parameter of an interface type are
+  still left out if your packages don't use them.
 - `alloyc check` refuses an `extern func` with a type that C doesn't have, such as
   `own string` or `[]string`, and one that is a method or has type parameters.
   Pass text as `string`, which C gets as a pointer and a length, or as
