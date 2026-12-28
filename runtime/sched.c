@@ -236,6 +236,8 @@ uint32_t rt_rand(void) {
 // ---- context switch: callee-saved registers only (macOS: ctx_darwin.S) ----
 
 RT_HIDDEN void rt_ctx_switch(void **save_sp, void *new_sp);
+// Calls fn on a stack that rt_ctx_switch has left, from where it left it. Linux only.
+RT_HIDDEN void rt_ctx_call(void *sp, void (*fn)(void));
 RT_HIDDEN void rt_task_trampoline(void);
 
 #if defined(__x86_64__)
@@ -251,6 +253,13 @@ __asm__(
     "  popq %r15\n  popq %r14\n  popq %r13\n  popq %r12\n  popq %rbx\n  popq %rbp\n"
     "  popq %rcx\n  jmpq *%rcx\n"
     ".size rt_ctx_switch,.-rt_ctx_switch\n"
+    ".p2align 4\n"
+    ".globl rt_ctx_call\n.hidden rt_ctx_call\n.type rt_ctx_call,@function\n"
+    "rt_ctx_call:\n"
+    "  movq %rdi, %rsp\n"
+    "  popq %r15\n  popq %r14\n  popq %r13\n  popq %r12\n  popq %rbx\n  popq %rbp\n"
+    "  jmpq *%rsi\n"
+    ".size rt_ctx_call,.-rt_ctx_call\n"
     ".p2align 4\n"
     ".globl rt_task_trampoline\n.hidden rt_task_trampoline\n.type rt_task_trampoline,@function\n"
     "rt_task_trampoline:\n"
@@ -292,6 +301,14 @@ __asm__(
     "  ldp d12, d13, [sp, #128]\n  ldp d14, d15, [sp, #144]\n"
     "  add sp, sp, #160\n  ret\n"
     ".size rt_ctx_switch,.-rt_ctx_switch\n"
+    ".p2align 4\n"
+    ".globl rt_ctx_call\n.hidden rt_ctx_call\n.type rt_ctx_call,%function\n"
+    "rt_ctx_call:\n"
+    "  mov x9, x1\n  mov sp, x0\n"
+    "  ldp x19, x20, [sp, #0]\n  ldp x21, x22, [sp, #16]\n  ldp x23, x24, [sp, #32]\n"
+    "  ldp x25, x26, [sp, #48]\n  ldp x27, x28, [sp, #64]\n  ldp x29, x30, [sp, #80]\n"
+    "  add sp, sp, #160\n  br x9\n"
+    ".size rt_ctx_call,.-rt_ctx_call\n"
     ".p2align 4\n"
     ".globl rt_task_trampoline\n.hidden rt_task_trampoline\n.type rt_task_trampoline,%function\n"
     "rt_task_trampoline:\n"
@@ -644,13 +661,9 @@ static inline void ready_on(rt_worker *w, rt_task *t) {
 
 void rt_ready(rt_task *t) { ready_on(self_w(), t); }
 
-static _Atomic(rt_task *) telling;  // see rt_print_waiting
-static RT_COLD void tell_next(void);
-
 void rt_park(rt_task *t) {
   t->state = T_PARKED;
   switch_out(t);
-  if (RT_UNLIKELY(LOAD(telling) == t)) tell_next();
 }
 
 static rt_task *global_get(rt_worker *w) {
@@ -1832,8 +1845,12 @@ static void init_limits(void) {
 
 // ---- where a program that is being stopped waits ----
 
-#define MAX_TELL 16
 static rt_task *root;
+
+// There are stack traces only on Linux, and the sanitizers know nothing of such a
+// jump from stack to stack.
+#if defined(__linux__) && !defined(RT_ASAN) && !defined(RT_TSAN)
+#define MAX_TELL 16
 static struct {
   rt_task *tasks[MAX_TELL];
   int n, next;
@@ -1858,22 +1875,21 @@ static void find_waiting(rt_task *t, int depth) {
   for (rt_scope *s = t->cur_scope; s && s != t->scope; s = s->parent) find_in_scope(s, depth);
 }
 
-// Every parked task sits in a call of rt_park. Switched to, it goes on there, and
-// can print its own stack before it hands on to the next.
+// tell_next runs on the stack of a waiting task, as if the call that switched away
+// from it had called this instead. So it can print that stack, and goes on to the
+// next.
 static RT_COLD void tell_next(void) {
   if (waiting.next > 0) rt_print_trace_as("waiting:\n");
   if (waiting.next == waiting.n) _exit(2);
-  rt_task *t = waiting.tasks[waiting.next++];
-  void *sp;
-  atomic_store(&telling, t);
-  rt_ctx_switch(&sp, t->sp);
+  rt_ctx_call(waiting.tasks[waiting.next++]->sp, tell_next);
 }
+#endif
 
 // rt_print_waiting prints where the main task and those it started are waiting,
 // as far as it can tell while others may go on, and ends the program. It is for a
 // signal handler of a program that is stuck.
 RT_COLD _Noreturn void rt_print_waiting(void) {
-#if !defined(RT_ASAN) && !defined(RT_TSAN)  // they know nothing of such a switch
+#ifdef MAX_TELL
   find_waiting(root, 0);
   tell_next();
 #endif
