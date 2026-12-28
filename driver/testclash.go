@@ -42,7 +42,7 @@ func (u *use) apart(v *use) bool {
 // uses reads what a test has noted, by path or port. A later use of the same kind
 // isn't noted again.
 func (p *testPackage) uses(r *testResult, into map[string][]*use, own string, dirs realDirs) {
-	notes, err := os.ReadFile(filepath.Join(p.tmp, fmt.Sprint(r.number, ".use")))
+	notes, err := os.ReadFile(p.file(r, ".use"))
 	if err != nil {
 		return
 	}
@@ -55,6 +55,9 @@ func (p *testPackage) uses(r *testResult, into map[string][]*use, own string, di
 		switch how {
 		case 'L':
 			locked = true
+			continue
+		case 'N': // the test ran once more
+			locked = false
 			continue
 		case 'P':
 		default:
@@ -180,11 +183,11 @@ func tryAlone(w io.Writer, pkgs []*testPackage) {
 		return
 	}
 	for _, f := range failed {
-		again := &testResult{name: f.r.name, number: f.r.number, apart: inProcess, done: make(chan struct{})}
-		os.Remove(filepath.Join(f.p.tmp, fmt.Sprint(f.r.number, ".out")))
+		again := &testResult{name: f.r.name, number: f.r.number, apart: inProcess, order: f.r.order, done: make(chan struct{})}
 		f.p.places.enter(test, func() {
-			f.p.run(again)
+			f.p.runOnce(again)
 			f.p.places.leave(again.hold)
+			close(again.done)
 		})
 		<-again.done
 		if !again.failed {

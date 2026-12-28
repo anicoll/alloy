@@ -582,6 +582,11 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   saves about 0.1 ms for each. Results are the same: a test that ends its process
   costs only itself. Tests that may call the program's own `extern` functions,
   change the directory, catch signals or start programs keep a process of their own.
+- `alloyc test -orders n` runs each test with `ALLOY_SCHED_SEED` 1 to n, so with n
+  orders of its tasks, until it fails in one. It prints the command that runs the
+  test in that order again. A test whose tasks leave no choice runs once.
+- `alloyc test -sanitize` and `-sanitize=thread` build the tests as `--sanitize` does
+  a program. Each test gets a new process, so that leaks are laid to the right one.
 - Tests are built with `-O0`, which is quickest, unless `-O` is given.
 - Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
   timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;

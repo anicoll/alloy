@@ -633,6 +633,124 @@ func TestBAlways(t testing.T) { t.Error("always") }
 	}
 }
 
+// -orders finds a test that depends on the order of its tasks, and says how to see
+// it fail again.
+func TestTestOrders(t *testing.T) {
+	run := testCommand(t)
+	src := `package main
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func main() {}
+
+func add(n Mutex[int]) {
+	v := 0
+	n.with(func(x) { v = x })
+	n.with(func(x) { x = v + 1 })
+}
+
+func TestLost(t testing.T) {
+	os.WriteTextFile(t.TempDir()+"/x", "x").unwrap()
+	n := mutex(0)
+	scope {
+		go add(n)
+		go add(n)
+	}
+	n.with(func(x) {
+		if x != 2 { t.Errorf("%d is not 2", x) }
+	})
+}
+
+func TestLocked(t testing.T) {
+	t.Lock("a")
+	n := mutex(0)
+	scope {
+		for _ := range 2 {
+			go n.with(func(x) { x++ })
+		}
+		go time.Sleep(time.Hour)
+	}
+	n.with(func(x) {
+		if x != 2 { t.Errorf("%d is not 2", x) }
+	})
+}
+
+func TestNoTasks(t testing.T) { t.Lock("a") }
+`
+	files := map[string]string{"a_test.alloy": src}
+	for _, group := range []string{"-group=false", "-group"} {
+		out, code := run(files, group, "-v", "-orders", "200")
+		if s, ok := inOrder(out, "--- PASS: TestLocked (", "s, 200 task orders)\n", "--- FAIL: TestLost", "\n    1 is not 2\n    in task order ",
+			"; to see it again: ALLOY_SCHED_SEED=", " alloyc test -run TestLost DIR\n", "--- PASS: TestNoTasks (0.0", "s)\n"); !ok || code != 1 {
+			t.Fatalf("%s: exit status %d, no %q in its place in:\n%s", group, code, s, out)
+		}
+		_, seed, _ := strings.Cut(out, "ALLOY_SCHED_SEED=")
+		seed, _, _ = strings.Cut(seed, " ")
+		t.Setenv("ALLOY_SCHED_SEED", seed)
+		for range 3 {
+			if out, code := run(files, "-run", "TestLost"); code != 1 || !strings.Contains(out, "\n    1 is not 2\n") {
+				t.Errorf("%s: with seed %s, exit status %d:\n%s", group, seed, code, out)
+			}
+		}
+		os.Unsetenv("ALLOY_SCHED_SEED")
+	}
+}
+
+func TestTestSanitizers(t *testing.T) {
+	run := testCommand(t)
+	src := `package main
+
+import "testing"
+
+func main() {}
+
+extern func malloc(n int) int
+extern func memset(p int, c int, n int) int
+
+func TestFine(t testing.T) {
+	scope {
+		go t.Log("one")
+		go t.Log("two")
+	}
+}
+
+func TestLeak(t testing.T) { _ = malloc(1000) }
+
+func fill(p int) {
+	for i := range 100000 {
+		_ = memset(p, i, 1000)
+	}
+}
+
+func TestRace(t testing.T) {
+	p := malloc(1000)
+	scope {
+		go fill(p)
+		go fill(p)
+	}
+}
+`
+	files := map[string]string{"a_test.alloy": src}
+	out, code := run(files, "-sanitize=thread", "-v")
+	if s, ok := inOrder(out, "--- PASS: TestFine", "--- PASS: TestLeak", "--- FAIL: TestRace", "data race", "a_test.alloy:21"); !ok || code != 1 {
+		t.Errorf("thread: exit status %d, no %q in its place in:\n%s", code, s, out)
+	}
+	if out, code := run(files, "-sanitize=thread", "-orders", "3"); code != 2 {
+		t.Errorf("thread and orders: exit status %d:\n%s", code, out)
+	}
+	if runtime.GOOS != "linux" {
+		return // leaks aren't looked for elsewhere
+	}
+	out, code = run(files, "-sanitize", "-v", "-run", "e")
+	if s, ok := inOrder(out, "--- PASS: TestFine", "--- FAIL: TestLeak", "1000 byte(s)", "a_test.alloy:17"); !ok || code != 1 {
+		t.Errorf("address: exit status %d, no %q in its place in:\n%s", code, s, out)
+	}
+}
+
 // A test that is stopped shows where its tasks wait.
 func TestTestWaits(t *testing.T) {
 	if runtime.GOOS != "linux" {

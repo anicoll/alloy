@@ -37,6 +37,10 @@ flags of test (and -O0 .. -O3, default -O0):
   -timeout d     time limit of one test (default 1m)
   -group         run many tests in one process, one after another: faster with
                  thousands of small ones, but C code's variables are shared
+  -orders n      run each test that has tasks in n orders of them, or until it
+                 fails, and print how to see that order again
+  -sanitize      find memory errors and leaks (slow); -sanitize=thread finds data
+                 races in C code
 
 flags of run and build:
   -o out        output file

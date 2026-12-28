@@ -28,6 +28,7 @@ type TestOptions struct {
 	Verbose bool
 	Timeout time.Duration // per test
 	Group   bool          // tests may share a process, one after another
+	Orders  int           // run each test in up to so many orders of its tasks
 
 	Parallel  int           // how many builds and tests may run at once
 	Bench     string        // run the benchmarks whose name contains this; "." is all, "" none
@@ -209,6 +210,11 @@ func (p *places) enter(kind int, f func()) {
 func (p *places) leave(h *hold) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.giveUp(h)
+	p.next()
+}
+
+func (p *places) giveUp(h *hold) {
 	p.free++
 	p.busy--
 	if h != nil {
@@ -219,16 +225,14 @@ func (p *places) leave(h *hold) {
 			p.alone = false
 		}
 	}
-	p.next()
 }
 
-// wait gives the place of a test to others and calls h.goOn when the test has
-// what it asked for, and a place again.
-func (p *places) wait(h *hold) {
+// wait gives the place of a test to others, with what it held before, and calls
+// h.goOn when the test has what it asks for now, and a place again.
+func (p *places) wait(h, before *hold) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.free++
-	p.busy--
+	p.giveUp(before)
 	switch {
 	case !h.alone:
 		p.waiting = append(p.waiting, h)
@@ -314,6 +318,8 @@ type testResult struct {
 	why     string // if the test didn't say
 	stopped bool   // by the time limit
 	skip    bool
+	order   int  // the seed of its task order, from 1; 0 if none was asked for
+	choice  bool // its tasks could have run in another order
 	took    time.Duration
 	done    chan struct{}
 }
@@ -329,6 +335,9 @@ func (p *testPackage) build() {
 			r := &testResult{name: name, number: i, apart: ownProcess(), done: make(chan struct{})}
 			if p.t.Group && !p.loners[name] {
 				r.apart = inGroup
+			}
+			if p.o.Sanitize != "" {
+				r.apart = inProcess // it reports when the program ends
 			}
 			p.results = append(p.results, r)
 		}
@@ -376,6 +385,18 @@ func (p *testPackage) compile() error {
 	return backend(o, clock, prog)
 }
 
+// again is the command that runs a test in the same order of tasks.
+func (p *testPackage) again(r *testResult) string {
+	flags := ""
+	if p.o.Opt != 0 {
+		flags += fmt.Sprintf(" -O%d", p.o.Opt)
+	}
+	if p.o.Sanitize != "" {
+		flags += " -sanitize=" + p.o.Sanitize
+	}
+	return fmt.Sprintf("ALLOY_SCHED_SEED=%d alloyc test%s -run %s %s", r.order, flags, r.name, p.o.Input)
+}
+
 // report prints the package's results as they come, and says whether all is
 // well and how many tests and benchmarks were run.
 func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
@@ -402,13 +423,20 @@ func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
 			if r.why != "" {
 				fmt.Fprintf(stdout, "    %s\n", r.why)
 			}
+			if r.order > 0 {
+				fmt.Fprintf(stdout, "    in task order %d; to see it again: %s\n", r.order, p.again(r))
+			}
 		case r.skip:
 			skipped++
 			if p.t.Verbose {
 				fmt.Fprintf(stdout, "%s--- SKIP: %s (%.2fs)\n", r.out, r.name, r.took.Seconds())
 			}
 		case p.t.Verbose:
-			fmt.Fprintf(stdout, "%s--- PASS: %s (%.2fs)\n", r.out, r.name, r.took.Seconds())
+			orders := ""
+			if r.order > 1 {
+				orders = fmt.Sprintf(", %d task orders", r.order)
+			}
+			fmt.Fprintf(stdout, "%s--- PASS: %s (%.2fs%s)\n", r.out, r.name, r.took.Seconds(), orders)
 		}
 	}
 	<-p.done

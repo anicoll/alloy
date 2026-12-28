@@ -2,11 +2,12 @@
 // has the other). The program is a worker: it reads from descriptor 3 which test
 // to run next and how, and writes to descriptor 4 what became of it.
 //
-//	c 12    run test 12 in a copy of this process
-//	g 12    run test 12 in this process, and go on after it
+//	c 12 5  run test 12 in a copy of this process, with the task order of seed 5,
+//	        or of ALLOY_SCHED_SEED if it is 0
+//	g 12 5  the same in this process, and go on after it
 //	S 12 P  test 12 runs in process P, which leads a process group
 //	R 12 O  it is over: O is 0 if it returned and all is well, 1 if it has failed,
-//	        2 if it was skipped
+//	        2 if it was skipped; 4 more if tasks could have run in another order
 //	W 12 N  it waits for the names in the N bytes that follow, each with a zero
 //	        byte after it, or until no other test runs if N is 0. A line on
 //	        descriptor 3 that begins with "!" says that it may go on
@@ -46,7 +47,7 @@ static void report(char what, long a, long b) {
 }
 
 // order reads the next line; false at the end.
-static bool order(char *how, int *test) {
+static bool order(char *how, int *test, unsigned *seed) {
   char s[32];
   size_t n = 0;
   for (;;) {
@@ -56,7 +57,7 @@ static bool order(char *how, int *test) {
     if (s[n++] == '\n') break;
   }
   s[n] = 0;
-  return sscanf(s, "%c %d", how, test) == 2;
+  return sscanf(s, "%c %d %u", how, test, seed) == 3;
 }
 
 // A test passes by returning. One that ends the program, with os.Exit(0) or from
@@ -103,7 +104,7 @@ static void note(char how, const char *what) {
   close(fd);
 }
 
-static void begin(int test) {
+static void begin(int test, unsigned seed) {
   char s[4096];
   snprintf(s, sizeof s, "%s/%d.out", dir, test);
   int fd = open(s, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
@@ -113,6 +114,7 @@ static void begin(int test) {
   snprintf(s, sizeof s, "%s/%d", dir, test);
   if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) _exit(3);
   current = test;
+  if (rt_seeded_on) rt_sched_seed(seed ? seed : strtoull(getenv("ALLOY_SCHED_SEED"), NULL, 10));
   atomic_store(&waited, false);
   for (int i = 0; i < NOTED; i++) atomic_store_explicit(&noted[i], 0, memory_order_relaxed);
   rt_note = note;
@@ -150,11 +152,12 @@ int64_t rt_test_next(void) {
   }
   char how;
   int test;
-  while (order(&how, &test)) {
+  unsigned seed;
+  while (order(&how, &test, &seed)) {
     if (how == '!') continue;  // for a test that ended while it waited
     if (how == 'g') {
       report('S', test, getpid());
-      begin(test);
+      begin(test, seed);
       return test;
     }
     pid_t p = rt_mt && !rt_seeded_on ? -1 : fork();  // a seeded run has no threads
@@ -163,7 +166,7 @@ int64_t rt_test_next(void) {
       setpgid(0, 0);
       report('S', test, getpid());  // before what it reports itself
       copy = true;
-      begin(test);
+      begin(test, seed);
       return test;
     }
     setpgid(p, p);  // whoever comes first
@@ -176,7 +179,7 @@ int64_t rt_test_next(void) {
 void rt_test_end(bool failed) {
   rt_out_flush();
   running = false;
-  report('R', current, failed);
+  report('R', current, failed + (rt_sched_chose() ? 4 : 0));
   if (copy) _exit(0);
   report('E', current, 0);
 }
@@ -204,8 +207,9 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
   if (write(REPORTS, s, (size_t)k) != k) _exit(3);
   char how;
   int test;
+  unsigned seed;
   rt_before_block();
-  while (order(&how, &test) && how != '!') {}
+  while (order(&how, &test, &seed) && how != '!') {}
   rt_after_block();
   note('L', "");
   return true;

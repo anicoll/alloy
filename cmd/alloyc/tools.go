@@ -215,13 +215,35 @@ func joinedLevels(args []string) []string {
 	return out
 }
 
+// sanitizer is a flag that means the address sanitizer if it has no value.
+type sanitizer string
+
+func (s *sanitizer) String() string { return string(*s) }
+
+func (s *sanitizer) IsBoolFlag() bool { return true }
+
+func (s *sanitizer) Set(v string) error {
+	switch v {
+	case "true", "address":
+		*s = "address"
+	case "thread":
+		*s = "thread"
+	default:
+		return errors.New("it is address or thread")
+	}
+	return nil
+}
+
 func testCmd(args []string, stdout, stderr io.Writer) int {
-	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-group] [-bench name] [dir | dir/...]")
+	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-group] [-orders n] [-sanitize] [-bench name] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
 	only := f.String("run", "", "only tests whose name contains this")
 	timeout := f.Duration("timeout", time.Minute, "time limit of one test")
 	parallel := f.Int("parallel", runtime.GOMAXPROCS(0), "how many builds and tests may run at once")
 	group := f.Bool("group", false, "run many tests in one process, one after another")
+	orders := f.Int("orders", 0, "run each test in up to so many orders of its tasks")
+	var sanitize sanitizer
+	f.Var(&sanitize, "sanitize", "find memory errors and leaks; -sanitize=thread finds data races")
 	bench := f.String("bench", "", "also time the benchmarks whose name contains this (. for all)")
 	benchtime := f.Duration("benchtime", time.Second, "how long to time each benchmark")
 	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 0, or 3 with -bench)")
@@ -234,6 +256,10 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		if *bench != "" {
 			*opt = 3
 		}
+	}
+	if *orders > 0 && sanitize == "thread" {
+		fmt.Fprintln(stderr, "alloyc: -orders and -sanitize=thread don't go together: a run in a given order has one thread, so there is no race to see")
+		return 2
 	}
 	if len(paths) == 0 {
 		paths = []string{"."}
@@ -264,8 +290,8 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 			dirs[i] = abs
 		}
 	}
-	o := driver.Options{Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
-	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout, Group: *group,
+	o := driver.Options{Opt: *opt, CPU: "native", Sanitize: string(sanitize), Debug: sanitize != "", Stdout: stdout, Stderr: stderr}
+	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout, Group: *group, Orders: *orders,
 		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime}) {
 		return 1
 	}
@@ -275,6 +301,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 const helloMain = `package main
 
 import (
+	"errors"
 	"args"
 	"fmt"
 )

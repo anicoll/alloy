@@ -35,6 +35,9 @@ promises.
   `parallel`. `t.Skip` and `t.Skipf` say that a test can't be run here. `t.TempDir()`
   makes a directory for the test. `t.Lock("name")` keeps tests that use the same
   thing apart, in all packages, and `t.Alone()` keeps all others away.
+- `alloyc test -orders n` runs each test in n orders of its tasks and prints how to
+  see a failure again. `alloyc test -sanitize` and `-sanitize=thread` build tests with
+  the sanitizers.
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that
   need exact arithmetic past 64 bits. It is a value holding its limbs as a
   `[]uint64`, and the arithmetic methods overwrite the receiver

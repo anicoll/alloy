@@ -580,7 +580,18 @@ static struct {
   rt_task **v;
   size_t len, cap;
   uint64_t points, busy;  // tasks picked; those since there last was none
+  bool chose;             // there was more than one way to go on
 } sq;
+
+// rt_sched_seed starts a seeded run anew.
+void rt_sched_seed(uint64_t seed) {
+  workers[0].rng = (uint32_t)(seed * 0x9e3779b97f4a7c15u >> 32) | 1;
+  sq.points = sq.busy = 0;
+  sq.chose = false;
+}
+
+// rt_sched_chose says whether another seed could have made a difference since.
+bool rt_sched_chose(void) { return sq.chose; }
 
 static RT_NOINLINE void sq_push(rt_task *t) {
   if (sq.len == sq.cap) {
@@ -1059,6 +1070,7 @@ static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
     if (atomic_load(&gq.nstarved)) rt_fatal("out of memory: cannot allocate a task stack");
     rt_fatal("all tasks are asleep - deadlock!");
   }
+  if (sq.len > 1) sq.chose = true;
   size_t i = (size_t)(((uint64_t)rt_rand() * sq.len) >> 32);
   rt_task *t = sq.v[i];
   sq.v[i] = sq.v[--sq.len];
@@ -1611,6 +1623,7 @@ void rt_after_block(void) {
 }
 
 void rt_sched_point_slow(void) {
+  if (sq.len) sq.chose = true;
   if (rt_rand() & 1) rt_yield();
 }
 
@@ -1889,8 +1902,7 @@ int main(int argc, char **argv) {
   init_limits();
   const char *seed = getenv("ALLOY_SCHED_SEED");
   if (seed && *seed) {
-    uint64_t x = strtoull(seed, NULL, 10) * 0x9e3779b97f4a7c15u;
-    workers[0].rng = (uint32_t)(x >> 32) | 1;
+    rt_sched_seed(strtoull(seed, NULL, 10));
     rt_seeded = true;
     rt_mt = true;  // the locking paths, with no other thread
   }

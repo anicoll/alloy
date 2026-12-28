@@ -51,6 +51,7 @@ type worker struct {
 	orders  io.WriteCloser
 	reports *bufio.Reader
 	from    io.Closer
+	said    *os.File
 	broken  bool
 }
 
@@ -67,7 +68,20 @@ func (p *testPackage) startWorker() (*worker, error) {
 	}
 	defer theirReports.Close()
 	w := &worker{cmd: exec.Command(p.o.Out, p.tmp), orders: orders, reports: bufio.NewReader(reports), from: reports}
+	// What it says before the first test, which has a file of its own.
+	if w.said, err = os.CreateTemp(p.tmp, "worker"); err != nil {
+		return nil, err
+	}
+	w.cmd.Stdout, w.cmd.Stderr = w.said, w.said
 	w.cmd.Dir = p.o.Input // tests find their files beside them, as in Go
+	w.cmd.Env = os.Environ()
+	if p.t.Orders > 0 {
+		w.cmd.Env = append(w.cmd.Env, "ALLOY_SCHED_SEED=1") // each test is told its own
+	}
+	if p.o.Sanitize == "thread" {
+		// It waits a second at the end for threads that still run. No task does.
+		w.cmd.Env = append(w.cmd.Env, "TSAN_OPTIONS=atexit_sleep_ms=0 "+os.Getenv("TSAN_OPTIONS"))
+	}
 	w.cmd.ExtraFiles = []*os.File{theirOrders, theirReports}
 	w.cmd.SysProcAttr = ownGroup
 	if err := w.cmd.Start(); err != nil {
@@ -84,6 +98,7 @@ func (w *worker) end() syscall.WaitStatus {
 	w.orders.Close()
 	_ = w.cmd.Wait()
 	w.from.Close()
+	w.said.Close()
 	groups.remove(w.cmd.Process.Pid)
 	status, _ := w.cmd.ProcessState.Sys().(syscall.WaitStatus)
 	return status
@@ -102,9 +117,34 @@ func (p *testPackage) worker(kind apart) (*worker, error) {
 	return p.startWorker()
 }
 
-// run runs one test.
+// run runs one test, in all the orders of tasks that were asked for or until it
+// fails in one.
 func (p *testPackage) run(r *testResult) {
 	defer close(r.done)
+	if p.t.Orders == 0 {
+		p.runOnce(r)
+		return
+	}
+	for r.order = 1; ; r.order++ {
+		p.runOnce(r)
+		if r.failed || r.skip || !r.choice || r.order == p.t.Orders {
+			return
+		}
+		// The next run is another one also for what it does before t.Lock.
+		if f, err := os.OpenFile(p.file(r, ".use"), os.O_WRONLY|os.O_APPEND, 0); err == nil {
+			_, _ = f.WriteString("N\x00")
+			f.Close()
+		}
+	}
+}
+
+// file names a file or directory of a test.
+func (p *testPackage) file(r *testResult, ext string) string {
+	return filepath.Join(p.tmp, fmt.Sprint(r.number, ext))
+}
+
+func (p *testPackage) runOnce(r *testResult) {
+	os.Remove(p.file(r, ".out"))
 	began := time.Now()
 	w, err := p.worker(r.apart)
 	if err != nil {
@@ -112,14 +152,14 @@ func (p *testPackage) run(r *testResult) {
 		return
 	}
 	waited := w.run(r, p.t.Timeout, p.places)
-	r.took = time.Since(began) - waited
+	r.took += time.Since(began) - waited
 	if !w.broken && r.apart != inProcess {
 		p.mu.Lock()
 		p.idle[r.apart] = append(p.idle[r.apart], w)
 		p.mu.Unlock()
 	}
-	r.out, _ = os.ReadFile(filepath.Join(p.tmp, fmt.Sprint(r.number, ".out")))
-	os.RemoveAll(filepath.Join(p.tmp, fmt.Sprint(r.number)))
+	r.out, _ = os.ReadFile(p.file(r, ".out"))
+	os.RemoveAll(p.file(r, ""))
 }
 
 // run has the worker run a test and waits for what becomes of it. It returns how
@@ -132,7 +172,7 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 	var status syscall.WaitStatus
 	var stop *stopper
 	returned, ended, left := false, false, false
-	_, err := fmt.Fprintf(w.orders, "%c %d\n", how, r.number)
+	_, err := fmt.Fprintf(w.orders, "%c %d %d\n", how, r.number, r.order)
 	for err == nil && !ended {
 		var line string
 		if line, err = w.reports.ReadString('\n'); err != nil {
@@ -147,7 +187,7 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 		case 'S':
 			stop = stopAfter(x, limit)
 		case 'R':
-			returned, r.failed, r.skip = true, x == 1, x == 2
+			returned, r.failed, r.skip, r.choice = true, x&3 == 1, x&3 == 2, x&4 != 0
 		case 'W':
 			names := make([]byte, x)
 			if _, err = io.ReadFull(w.reports, names); err != nil {
@@ -156,13 +196,14 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 			began := time.Now()
 			stop.pause()
 			goOn := make(chan struct{})
+			before := r.hold // from the run in another order
 			r.hold = &hold{names: strings.Split(string(names), "\x00"), alone: x == 0, goOn: func() { close(goOn) }}
 			r.hold.names = r.hold.names[:len(r.hold.names)-1] // each has a zero byte after it
-			places.wait(r.hold)
+			places.wait(r.hold, before)
 			<-goOn
 			stop.goOn()
 			waited = time.Since(began)
-			io.WriteString(w.orders, "! 0\n") // if the test has ended meanwhile, what follows says so
+			io.WriteString(w.orders, "! 0 0\n") // if the test has ended meanwhile, what follows says so
 		case 'E', 'L':
 			ended, left, status = true, what == 'L', waitStatus(x)
 		}
@@ -172,7 +213,9 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 		status = w.end()
 	}
 	if r.apart == inProcess && !w.broken {
-		w.end()
+		if status = w.end(); returned && !r.failed && (status.Signaled() || status.ExitStatus() != 0) {
+			r.failed, r.why = true, "the test program failed at its end" // a sanitizer does that
+		}
 	}
 	stopped := stop.done()
 	if w.broken || r.apart == inProcess {
@@ -183,7 +226,10 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 		r.failed, r.stopped, r.why = true, true, fmt.Sprintf("stopped after %s", limit)
 	case !returned:
 		r.failed = true
-		if status.Signaled() {
+		if stop == nil {
+			said, _ := os.ReadFile(w.said.Name())
+			r.why = "the test program doesn't start:\n" + string(said)
+		} else if status.Signaled() {
 			r.why = "killed by a signal: " + status.Signal().String()
 		} else if status.ExitStatus() == 0 { // with _exit; the test program tells of others
 			r.why = "the test ended the program before it returned"
