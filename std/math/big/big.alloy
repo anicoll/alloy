@@ -1044,8 +1044,8 @@ func (x Float) Uint64() (uint64, Accuracy) {
 	return 18446744073709551615, Below
 }
 
-// Float32 returns the float32 value nearest to x under x's
-// rounding mode, and the accuracy of the conversion, as in Go.
+// Float32 returns the float32 value nearest to x, rounded to
+// nearest even, and the accuracy of the conversion, as in Go.
 func (x Float) Float32() (float32, Accuracy) {
 	bits, acc := __fToBits(x, 23, 127, 32)
 	var f float32
@@ -1053,8 +1053,8 @@ func (x Float) Float32() (float32, Accuracy) {
 	return f, acc
 }
 
-// Float64 returns the float64 value nearest to x under x's
-// rounding mode, and the accuracy of the conversion, as in Go.
+// Float64 returns the float64 value nearest to x, rounded to
+// nearest even, and the accuracy of the conversion, as in Go.
 func (x Float) Float64() (float64, Accuracy) {
 	bits, acc := __fToBits(x, 52, 1023, 64)
 	var f float64
@@ -1076,14 +1076,41 @@ func (x Float) MantExp() (Float, int) {
 	return m, exp
 }
 
-// SetMantExp sets z to mant * 2**exp. If z.prec is 0, it adopts
-// mant.prec, as in Go.
+// SetMantExp sets z to mant * 2**exp, as in Go: it copies mant,
+// then shifts the exponent. An exponent outside MinExp..MaxExp
+// yields an infinity or a signed zero, as in Go.
 func (z mut Float) SetMantExp(mant Float, exp int) {
-	if z.prec == 0 {
-		z.prec = mant.prec
-	}
 	z.Copy(mant)
-	z.exp = exp
+	if len(mant.mag) == 0 || mant.inf {
+		return
+	}
+	newExp := mant.exp + exp
+	if newExp > MaxExp {
+		z.inf = true
+		z.neg = mant.neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if mant.neg {
+			z.acc = Below
+		} else {
+			z.acc = Above
+		}
+		return
+	}
+	if newExp < MinExp {
+		z.inf = false
+		z.neg = mant.neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if mant.neg {
+			z.acc = Above
+		} else {
+			z.acc = Below
+		}
+		return
+	}
+	z.exp = newExp
+	z.acc = Exact
 }
 
 // String returns x like Text('g', 10), as in Go.
@@ -1841,6 +1868,32 @@ func __fNormalise(z mut Float, mag []uint64, exp int, neg bool) {
 		return
 	}
 	bl := __fBitLen(mag)
+	// Range-check before shifting: an out-of-range exponent is
+	// an infinity or a signed zero, as in Go.
+	if exp > MaxExp {
+		z.inf = true
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if neg {
+			z.acc = Below
+		} else {
+			z.acc = Above
+		}
+		return
+	}
+	if exp < MinExp {
+		z.inf = false
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if neg {
+			z.acc = Above
+		} else {
+			z.acc = Below
+		}
+		return
+	}
 	if bl < z.prec {
 		__fStore(z, __fShiftLeftBits(mag, z.prec-bl), exp, Exact, neg)
 		return
@@ -1969,8 +2022,9 @@ func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
 	if x.neg {
 		sign = uint64(1) << uint(fbits-1)
 	}
+	expAll := (uint64(1) << uint(fbits-mbits-1)) - 1
 	if x.inf {
-		return sign | (uint64(0x7ff)<<52), Exact
+		return sign | (expAll << uint(mbits)), Exact
 	}
 	if len(x.mag) == 0 {
 		return sign, Exact
@@ -1989,15 +2043,18 @@ func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
 		return 0, Below
 	}
 	if p == 0 {
-		// The value is below half of (or exactly half of) the
-		// smallest subnormal: round the top bit, with sticky
-		// from the rest, to 0 or 1 ulp.
-		rbit := __fBit(x.mag, __fBitLen(x.mag)-1)
-		_, sticky := __fShiftRightBits(x.mag, __fBitLen(x.mag)-1)
-		inc := false
-		if rbit != 0 || sticky {
-			inc = rbit != 0 && sticky
+		// The value is in [0.5, 1) ulp of the smallest
+		// subnormal: round to 0 or 1 ulp, to nearest even.
+		bl := __fBitLen(x.mag)
+		sticky := false
+		if bl >= 2 {
+			sticky = __fBit(x.mag, bl-2) != 0
 		}
+		if bl > 1 {
+			_, lowSticky := __fShiftRightBits(x.mag, bl-1)
+			sticky = sticky || lowSticky
+		}
+		inc := sticky
 		if inc {
 			if x.neg {
 				return sign | 1, Below
@@ -2011,14 +2068,15 @@ func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
 	}
 	if e > emax {
 		if x.neg {
-			return sign | (uint64(0x7ff) << uint(mbits)), Below
+			return sign | (expAll << uint(mbits)), Below
 		}
-		return uint64(0x7ff) << uint(mbits), Above
+		return expAll << uint(mbits), Above
 	}
 	var rounded []uint64
 	var acc Accuracy
+	var adj int
 	if p < x.prec {
-		rounded, acc, _ = __fRoundTo(x.mag, p, x.neg, 0, false)
+		rounded, acc, adj = __fRoundTo(x.mag, p, x.neg, 0, false)
 	} else if p > x.prec {
 		rounded = __fShiftLeftBits(x.mag, p-x.prec)
 		acc = Exact
@@ -2026,27 +2084,24 @@ func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
 		rounded = __copyMag(x.mag)
 		acc = Exact
 	}
-	if __fBitLen(rounded) > p {
-		// Rounding carried up to the next power of two: the
-		// smallest normal, or overflow when already at emax.
-		if e >= emax {
+	if adj == 1 {
+		// Rounding carried up to the next power of two.
+		e++
+		if e > emax {
 			if x.neg {
-				return sign | (uint64(0x7ff) << uint(mbits)), Below
+				return sign | (expAll << uint(mbits)), Below
 			}
-			return uint64(0x7ff) << uint(mbits), Above
+			return expAll << uint(mbits), Above
 		}
-		if x.neg {
-			return sign | (uint64(1) << uint(mbits)), Below
-		}
-		return uint64(1) << uint(mbits), Above
 	}
 	if e >= emin {
 		expField := uint64(e + bias)
 		frac := rounded[0] - (uint64(1) << uint(p-1))
 		return sign | (expField << uint(mbits)) | frac, acc
 	}
-	// Subnormal: the rounded mantissa is the fraction field.
-	return sign | rounded[0], acc
+	// Subnormal: the rounded mantissa is the fraction field,
+	// shifted back by the carry adjustment.
+	return sign | (rounded[0] << uint(adj)), acc
 }
 
 // ---- Float parsing ----
@@ -2140,10 +2195,22 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 	if ndigits == 0 {
 		return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
 	}
-	// Exponent: 'e' for base 10, 'p' for the other bases.
-	exp10 := 0
-	exp2 := 0
-	if i < n && ((b == 10 && (s[i] | 32) == 'e') || (b != 10 && (s[i] | 32) == 'p')) {
+	// Exponent: 'e' or 'p', with decimal digits. A 'p'
+	// exponent is binary, an 'e' exponent decimal. Underscores
+	// between digits are allowed in base 0 only, as in Go.
+	fracExp2 := -fcount
+	if b == 8 {
+		fracExp2 = -3 * fcount
+	} else if b == 16 {
+		fracExp2 = -4 * fcount
+	}
+	exp2 := fracExp2
+	exp5 := 0
+	if b == 10 {
+		exp5 = -fcount
+	}
+	if i < n && ((s[i] | 32) == 'e' || (s[i] | 32) == 'p') {
+		isP := (s[i] | 32) == 'p'
 		i++
 		esign := 1
 		if i < n && (s[i] == '-' || s[i] == '+') {
@@ -2153,40 +2220,33 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 			i++
 		}
 		estart := i
+		expVal := 0
 		for ; i < n; i++ {
+			if s[i] == '_' {
+				if base != 0 || i == estart || i+1 >= n || s[i+1] < '0' || s[i+1] > '9' {
+					return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
+				}
+				continue
+			}
 			if s[i] < '0' || s[i] > '9' {
 				break
 			}
-			exp10 = exp10*10 + int(s[i]-'0')
-			if exp10 > 4000000000 {
-				exp10 = 4000000000
+			expVal = expVal*10 + int(s[i]-'0')
+			if expVal > 4000000000 {
+				expVal = 4000000000
 			}
 		}
 		if i == estart {
 			return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
 		}
-		exp10 *= esign
-		if b == 10 {
-			exp2 = exp10 - fcount
+		expVal *= esign
+		if isP {
+			exp2 += expVal
 		} else {
-			exp2 = exp10
-			if b == 2 {
-				exp2 -= fcount
-			} else if b == 8 {
-				exp2 -= 3 * fcount
-			} else {
-				exp2 -= 4 * fcount
+			exp2 += expVal
+			if b == 10 {
+				exp5 += expVal
 			}
-		}
-	} else {
-		if b == 10 {
-			exp2 = -fcount
-		} else if b == 2 {
-			exp2 = -fcount
-		} else if b == 8 {
-			exp2 = -3 * fcount
-		} else {
-			exp2 = -4 * fcount
 		}
 	}
 	if i != n {
@@ -2202,41 +2262,54 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 		z.acc = Exact
 		return Ok(z.clone())
 	}
-	// Value is mag * 5**exp5 * 2**exp2, where exp5 is the
-	// decimal exponent contribution of the radix point and of
-	// a base-10 exponent.
-	exp5 := 0
-	if b == 10 {
-		exp5 = exp10 - fcount
+	// Range-check the MantExp exponent before applying 5**exp5,
+	// as in Go: an out-of-range exponent is an Err, not an Inf.
+	mantExp := __fBitLen(mag) + exp2
+	if mantExp > MaxExp || mantExp < MinExp {
+		return Err(errorf("math/big: Float.Parse: exponent overflow"))
 	}
 	z.prec = prec
-	if exp5 >= 0 {
-		for j := 0; j < exp5; j++ {
-			mag = __mulMagSmall(mag, 5)
-		}
-		__fNormalise(z, mag, __fBitLen(mag)+exp2, neg)
+	if exp5 == 0 {
+		__fNormalise(z, mag, mantExp, neg)
 		return Ok(z.clone())
 	}
-	// Divide mag by 5**(-exp5), rounding to prec bits with one
-	// or two guard bits, as in Quo.
-	den := []uint64{1}
-	for j := 0; j < -exp5; j++ {
-		den = __mulMagSmall(den, 5)
-	}
-	bl := __fBitLen(mag)
-	k := prec - bl + __fBitLen(den) + 1
-	var num []uint64
-	if k >= 0 {
-		num = __fShiftLeftBits(mag, k)
+	// Apply 5**exp5 at prec+64 bits via binary exponentiation,
+	// then round to prec, as in Go.
+	wide := prec + 64
+	var w Float
+	w.SetPrec(wide)
+	__fNormalise(w, mag.clone(), mantExp, neg)
+	w.mode = z.mode
+	if exp5 < 0 {
+		w.Quo(w.clone(), __fPow5(-exp5, wide).clone())
 	} else {
-		num = mag
-		den = __fShiftLeftBits(den, -k)
+		w.Mul(w.clone(), __fPow5(exp5, wide).clone())
 	}
-	q, r := __divModMag(num, den)
-	drop := __fBitLen(q) - prec
-	rounded, acc, adj := __fRoundTo(q, prec, neg, z.mode, len(r) > 0)
-	__fCheckExp(z, rounded, exp2-k+drop+prec+adj, acc, neg)
+	w.SetPrec(prec)
+	z.Copy(w)
 	return Ok(z.clone())
+}
+
+// __fPow5 returns 5**n at the given precision, by binary
+// exponentiation. n must not be negative.
+func __fPow5(n int, prec int) Float {
+	var r Float
+	r.SetPrec(prec)
+	r.SetInt64(1)
+	var base Float
+	base.SetPrec(prec)
+	base.SetInt64(5)
+	m := n
+	for m > 0 {
+		if m&1 == 1 {
+			r.Mul(r.clone(), base.clone())
+		}
+		m >>= 1
+		if m > 0 {
+			base.Mul(base.clone(), base.clone())
+		}
+	}
+	return r
 }
 
 // ---- Float Text ----

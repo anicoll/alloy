@@ -123,6 +123,46 @@ func main() {
 		fmt.Println(z.IsInt(), z.IsInf(), z.Sign(), z.Signbit())
 		return
 	}
+	if os.Args[1] == "convhex" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		_ = z.Parse(os.Args[3], 0)
+		f32, a32 := z.Float32()
+		f64, a64 := z.Float64()
+		fmt.Println(f32, int(a32))
+		fmt.Println(f64, int(a64))
+		return
+	}
+	if os.Args[1] == "setmant" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		exp := strconv.Atoi(os.Args[3]).unwrap()
+		var m big.Float
+		m.SetPrec(prec)
+		_ = m.SetString(os.Args[4])
+		var z big.Float
+		z.SetMantExp(m.clone(), exp)
+		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.Prec())
+		return
+	}
+	if os.Args[1] == "arithprec" {
+		zprec := strconv.Atoi(os.Args[2]).unwrap()
+		xprec := strconv.Atoi(os.Args[3]).unwrap()
+		mk := func(s string) big.Float {
+			var z big.Float
+			z.SetPrec(xprec)
+			_ = z.Parse(s, 0)
+			return z
+		}
+		x := mk(os.Args[4])
+		y := mk(os.Args[5])
+		var z big.Float
+		z.SetPrec(zprec)
+		if os.Args[6] == "Add" { z.Add(x.clone(), y.clone()) }
+		if os.Args[6] == "Mul" { z.Mul(x.clone(), y.clone()) }
+		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.IsInf())
+		return
+	}
 	if os.Args[1] == "special" {
 		mk := func(t string) big.Float {
 			var z big.Float
@@ -352,6 +392,64 @@ func main() {
 		want := fmt.Sprintf("%s %d %d", z.Text('g', -1), z.Prec(), z.Acc())
 		if got != want {
 			t.Fatalf("setprec %d->%d: got %q want %q", c[0], c[1], got, want)
+		}
+	}
+	// Regression: Float32/Float64 of infinities, overflow, and
+	// rounding up to a power of two (review of PR #313).
+	for _, c := range [][2]any{
+		{53, "0x1.fffffffffffffp0"}, {53, "0x1.ffffffffp127"}, {53, "0x1.8p-1074"},
+		{53, "0x1.8p-1075"}, {53, "0x1.8p-150"}, {65, "0x1.fffffffffffffffp0"},
+		{64, "0x1.fffffffffffffffp0"}, {53, "0x1p2147483647"},
+	} {
+		prec := c[0].(int)
+		hexStr := c[1].(string)
+		got := run("convhex", strconv.Itoa(prec), hexStr)
+		var z big.Float
+		z.SetPrec(uint(prec))
+		z.Parse(hexStr, 0)
+		f32, a32 := z.Float32()
+		f64, a64 := z.Float64()
+		want := fmt.Sprintf("%v %d\n%v %d", f32, int(a32), f64, int(a64))
+		if got != want {
+			t.Fatalf("convhex prec=%d %q:\ngot:\n%s\nwant:\n%s", prec, hexStr, got, want)
+		}
+	}
+	// Regression: SetMantExp shifts the mantissa's own exponent.
+	for _, c := range [][3]any{{53, 10, "1.5"}, {53, 5, "0.25"}, {53, 2147483647, "1.5"}, {53, -10, "1.5"}, {10, -3, "123.5"}, {53, 0, "0"}} {
+		prec := c[0].(int)
+		exp := c[1].(int)
+		mantStr := c[2].(string)
+		got := run("setmant", strconv.Itoa(prec), strconv.Itoa(exp), mantStr)
+		var m, z big.Float
+		m.SetPrec(uint(prec))
+		m.SetString(mantStr)
+		z.SetMantExp(&m, exp)
+		want := fmt.Sprintf("%s %d %d %d", z.Text('g', -1), int(z.Acc()), z.Sign(), z.Prec())
+		if got != want {
+			t.Fatalf("setmant prec=%d exp=%d %q: got %q want %q", prec, exp, mantStr, got, want)
+		}
+	}
+	// Regression: Add/Mul overflow with a larger receiver precision.
+	for _, c := range [][5]any{{512, 53, "Add", "0x1p2147483646", "0x1p2147483646"}, {512, 53, "Mul", "0x1p-2147483649", "0.5"}, {512, 53, "Add", "0x1p2147483646", "0x1p2147483646"}} {
+		zprec := c[0].(int)
+		xprec := c[1].(int)
+		op := c[2].(string)
+		x, y := c[3].(string), c[4].(string)
+		got := run("arithprec", strconv.Itoa(zprec), strconv.Itoa(xprec), x, y, op)
+		var xv, yv, zv big.Float
+		xv.SetPrec(uint(xprec))
+		xv.Parse(x, 0)
+		yv.SetPrec(uint(xprec))
+		yv.Parse(y, 0)
+		zv.SetPrec(uint(zprec))
+		if op == "Add" {
+			zv.Add(&xv, &yv)
+		} else {
+			zv.Mul(&xv, &yv)
+		}
+		want := fmt.Sprintf("%s %d %d %v", zv.Text('g', -1), int(zv.Acc()), zv.Sign(), zv.IsInf())
+		if got != want {
+			t.Fatalf("arithprec %s %s %s: got %q want %q", op, x, y, got, want)
 		}
 	}
 	// Special values: zeros and infinities.

@@ -171,15 +171,15 @@ accuracy.
 func (x Float) Float32() (float32, Accuracy)
 ```
 
-Float32 returns the float32 value nearest to x under x's
-rounding mode, and the accuracy of the conversion, as in Go.
+Float32 returns the float32 value nearest to x, rounded to
+nearest even, and the accuracy of the conversion, as in Go.
 
 ```
 func (x Float) Float64() (float64, Accuracy)
 ```
 
-Float64 returns the float64 value nearest to x under x's
-rounding mode, and the accuracy of the conversion, as in Go.
+Float64 returns the float64 value nearest to x, rounded to
+nearest even, and the accuracy of the conversion, as in Go.
 
 ```
 func (x Float) Int64() (int64, Accuracy)
@@ -296,8 +296,9 @@ SetInt64 sets z to x. If z.prec is 0, it becomes 64.
 func (z mut Float) SetMantExp(mant Float, exp int)
 ```
 
-SetMantExp sets z to mant * 2**exp. If z.prec is 0, it adopts
-mant.prec, as in Go.
+SetMantExp sets z to mant * 2**exp, as in Go: it copies mant,
+then shifts the exponent. An exponent outside MinExp..MaxExp
+yields an infinity or a signed zero, as in Go.
 
 ```
 func (z mut Float) SetMode(mode RoundingMode)
