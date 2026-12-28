@@ -69,7 +69,7 @@ func (p *testPackage) startWorker() (*worker, error) {
 	w := &worker{cmd: exec.Command(p.o.Out, p.tmp), orders: orders, reports: bufio.NewReader(reports), from: reports}
 	w.cmd.Dir = p.o.Input // tests find their files beside them, as in Go
 	w.cmd.ExtraFiles = []*os.File{theirOrders, theirReports}
-	w.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	w.cmd.SysProcAttr = ownGroup
 	if err := w.cmd.Start(); err != nil {
 		orders.Close()
 		reports.Close()
@@ -164,7 +164,7 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 			waited = time.Since(began)
 			io.WriteString(w.orders, "! 0\n") // if the test has ended meanwhile, what follows says so
 		case 'E', 'L':
-			ended, left, status = true, what == 'L', syscall.WaitStatus(x)
+			ended, left, status = true, what == 'L', waitStatus(x)
 		}
 	}
 	if !ended { // the test took the worker with it
@@ -199,12 +199,12 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 func leftBehind(group int) bool {
 	// One that is just ending still counts, so look again a little later.
 	for range 10 {
-		if syscall.Kill(-group, 0) != nil {
+		if kill(-group, 0) != nil {
 			return false
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	_ = syscall.Kill(-group, syscall.SIGKILL)
+	_ = kill(-group, syscall.SIGKILL)
 	return true
 }
 
@@ -231,10 +231,10 @@ func stopAfter(pid int, d time.Duration) *stopper {
 		switch {
 		case s.over:
 		case s.fired:
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			_ = kill(-pid, syscall.SIGKILL)
 		default:
 			s.fired = true
-			_ = syscall.Kill(pid, syscall.SIGQUIT)
+			_ = kill(pid, syscall.SIGQUIT)
 			s.timer.Reset(time.Second)
 		}
 	})
@@ -300,7 +300,7 @@ func (g *processGroups) kill() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for pid := range g.pids {
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		_ = kill(-pid, syscall.SIGKILL)
 	}
 }
 
@@ -321,7 +321,7 @@ func onInterrupt(clean func()) (stop func()) {
 			groups.kill()
 			clean()
 			signal.Reset(sig)
-			_ = syscall.Kill(os.Getpid(), sig.(syscall.Signal))
+			_ = kill(os.Getpid(), sig.(syscall.Signal))
 		}
 	}()
 	return func() {
