@@ -403,7 +403,9 @@ func (p *testPackage) again(r *testResult) string {
 		flags += " -sanitize=" + p.o.Sanitize
 	}
 	dir := p.o.Input
-	if strings.ContainsFunc(dir, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("/._-+", r) }) {
+	if strings.ContainsFunc(dir, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("/._-+", r)
+	}) {
 		dir = "'" + strings.ReplaceAll(dir, "'", `'\''`) + "'" // for a shell
 	}
 	return fmt.Sprintf("ALLOY_SCHED_SEED=%d alloyc test%s -run %s %s", r.order, flags, r.name, dir)
