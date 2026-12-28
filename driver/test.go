@@ -115,9 +115,10 @@ func isTestName(name, prefix string) bool {
 }
 
 // Test builds the package in each directory with its tests and runs each test in
-// a process of its own, or with t.Group in one that it takes turns on. Builds and tests take turns on t.Parallel places, so
-// that one package's tests run while others are still being compiled. The
-// reports come in the order of dirs. Test reports whether nothing failed.
+// a process of its own, or with t.Group in one that it takes turns on. Builds and
+// tests take turns on t.Parallel places, so that one package's tests run while
+// others are still being compiled. The reports come in the order of dirs. Test
+// reports whether nothing failed.
 func Test(dirs []string, o Options, t TestOptions) bool {
 	tmp, err := os.MkdirTemp("", "alloyc")
 	if err != nil {
@@ -151,6 +152,17 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		good, n := p.report(o.Stdout, o.Stderr)
 		ok = ok && good
 		ran += n
+	}
+	if t.Parallel > 1 {
+		for _, p := range pkgs {
+			<-p.done
+		}
+		if reportClashes(o.Stdout, pkgs, tmp) {
+			ok = false
+		}
+		if !ok {
+			tryAlone(o.Stdout, pkgs)
+		}
 	}
 	if ran == 0 && ok && len(dirs) > 0 && (t.Run != "" || t.Bench != "" && t.Bench != ".") {
 		fmt.Fprintf(o.Stderr, "alloyc: no test or benchmark has a name that was asked for\n")
@@ -293,16 +305,17 @@ type testPackage struct {
 }
 
 type testResult struct {
-	name   string
-	number int
-	apart  apart
-	out    []byte
-	hold   *hold // what it has asked for
-	failed bool
-	why    string // if the test didn't say
-	skip   bool
-	took   time.Duration
-	done   chan struct{}
+	name    string
+	number  int
+	apart   apart
+	out     []byte
+	hold    *hold // what it has asked for
+	failed  bool
+	why     string // if the test didn't say
+	stopped bool   // by the time limit
+	skip    bool
+	took    time.Duration
+	done    chan struct{}
 }
 
 func (p *testPackage) build() {

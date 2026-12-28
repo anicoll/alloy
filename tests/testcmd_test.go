@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,18 +55,20 @@ const meet = `package main
 
 import (
 	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
 
 func main() {}
 
-// meet passes only if the other test runs at the same time.
+// meet passes only if the other test runs at the same time. It uses files through
+// other programs, as they would count as a clash.
 func meet(t mut testing.T, mine string, other string) {
 	dir := os.Getenv("MEET").unwrap()
-	os.WriteTextFile(dir+"/"+mine, "").unwrap()
+	exec.Command("touch", dir+"/"+mine).Run().unwrap()
 	for _ := range 1000 {
-		if os.Exists(dir + "/" + other) {
+		if exec.Command("test", "-e", dir+"/"+other).Run().unwrap().Success() {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -476,6 +479,157 @@ func TestUseZAlone(t testing.T) {
 		if code != 1 || strings.Count(out, "--- FAIL: ") != 2 || strings.Count(out, "--- FAIL: TestUseLeaves") != 2 {
 			t.Errorf("%v: exit status %d:\n%s", args, code, out)
 		}
+	}
+}
+
+// Tests that use the same file or port are named, whether or not it went wrong.
+func TestTestClashes(t *testing.T) {
+	run := testCommand(t)
+	src := `package main
+
+import (
+	"net"
+	"os"
+	"testing"
+)
+
+func main() {}
+
+func write(name string) { os.WriteTextFile(name, "x").unwrap() }
+
+func TestAWrites(t testing.T) { write("out.txt") }
+
+func TestBReads(t testing.T) {
+	_ = os.ReadTextFile("../x/./out.txt")
+	panic("the notes are not lost")
+}
+
+func TestCPort(t testing.T) {
+	for _ := range 2 {
+		_ = net.Listen("tcp", ":0")
+	}
+	_ = net.Listen("tcp", "127.0.0.1:PORT")
+}
+
+func TestDLocked(t testing.T) {
+	t.Lock("a", "locked")
+	write("locked.txt")
+}
+
+func TestELocked(t testing.T) {
+	t.Lock("locked", "b")
+	write("locked.txt")
+}
+
+func TestFAlone(t testing.T) {
+	t.Alone()
+	write("locked.txt")
+}
+
+func TestGOwn(t testing.T) {
+	os.MkdirAll("made").unwrap()
+	write("made/g")
+	write(t.TempDir() + "/x")
+	write(os.TempDir() + "/x")
+}
+
+func TestHOwn(t testing.T) {
+	os.MkdirAll("made").unwrap()
+	write("made/h")
+	write(os.TempDir() + "/x")
+}
+
+func TestIOnlyRead(t testing.T) { _ = os.ReadTextFile("a_test.alloy") }
+
+func TestJOnlyRead(t testing.T) { _ = os.ReadTextFile("a_test.alloy") }
+
+func TestKTooLate(t testing.T) {
+	_ = os.Exists("late.txt")
+	t.Lock("locked")
+}
+
+func TestLTooLate(t testing.T) {
+	t.Lock("locked")
+	write("late.txt")
+}
+
+func TestMLists(t testing.T) { _ = os.ReadDir("listed") }
+
+func TestNChanges(t testing.T) {
+	os.MkdirAll("listed").unwrap()
+	write("listed/n")
+}
+`
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	l.Close()
+	src = strings.Replace(src, "PORT", port, 1)
+	some, _, _ := strings.Cut(src, "func TestDLocked")
+	files := map[string]string{"x/a_test.alloy": src, "y/a_test.alloy": some}
+	for _, group := range []string{"-group=false", "-group"} {
+		out, code := run(files, group, "-parallel", "4", "./...")
+		if code != 1 {
+			t.Errorf("%s: exit status %d", group, code)
+		}
+		_, got, _ := strings.Cut(out, "FAIL\tDIR/y\t")
+		_, got, _ = strings.Cut(got, "\n")
+		want := `--- CLASH: DIR/x/late.txt
+    TestKTooLate in DIR/x reads it
+    TestLTooLate in DIR/x writes it
+--- CLASH: DIR/x/listed/n
+    TestMLists in DIR/x lists its directory
+    TestNChanges in DIR/x writes it
+--- CLASH: DIR/x/out.txt
+    TestAWrites in DIR/x writes it
+    TestBReads in DIR/x reads it
+    TestBReads in DIR/y reads it
+--- CLASH: TCP port PORT
+    TestCPort in DIR/x listens on it
+    TestCPort in DIR/y listens on it
+FAIL	tests that may run at the same time use the same file or port.
+`
+		want = strings.Replace(want, "PORT", port, 1)
+		if !strings.HasPrefix(got, want) {
+			t.Errorf("%s: want\n%s\nin its place in:\n%s", group, want, out)
+		}
+	}
+
+	// One after another, nothing can clash.
+	if out, _ := run(files, "-parallel", "1", "./..."); strings.Contains(out, "CLASH") {
+		t.Errorf("-parallel 1: a clash in:\n%s", out)
+	}
+}
+
+// alloyc can't see all that tests share, so it tries again those that failed.
+func TestTestsThatPassAlone(t *testing.T) {
+	run := testCommand(t)
+	t.Setenv("MEET", t.TempDir())
+	src := `package main
+
+import (
+	"os"
+	"os/exec"
+	"testing"
+)
+
+func main() {}
+
+func TestAFirst(t testing.T) {
+	path := os.Getenv("MEET").unwrap() + "/x"
+	if !exec.Command("test", "-e", path.clone()).Run().unwrap().Success() {
+		exec.Command("touch", path).Run().unwrap()
+		t.Error("for the first time")
+	}
+}
+
+func TestBAlways(t testing.T) { t.Error("always") }
+`
+	out, code := run(map[string]string{"a_test.alloy": src}, "-parallel", "2")
+	if s, ok := inOrder(out, "--- FAIL: TestAFirst", "--- FAIL: TestBAlways", "FAIL\tDIR\t", "TestAFirst in DIR passes when it runs alone"); !ok || code != 1 || strings.Contains(out, "TestBAlways in DIR passes") {
+		t.Errorf("exit status %d, no %q in its place in:\n%s", code, s, out)
 	}
 }
 

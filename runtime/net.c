@@ -11,6 +11,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -274,6 +275,7 @@ RT_NOINLINE int32_t rt_net_listen(int32_t kind, const uint8_t *addr, int64_t n) 
     struct sockaddr_un a;
     socklen_t len;
     if (!unix_addr(addr, n, &a, &len)) return -EINVAL;
+    if (a.sun_path[0]) NOTE('W', a.sun_path);
     int fd = new_socket(AF_UNIX, SOCK_STREAM);
     return fd < 0 ? fd : bind_listen(fd, (void *)&a, len, true);
   }
@@ -291,6 +293,14 @@ RT_NOINLINE int32_t rt_net_listen(int32_t kind, const uint8_t *addr, int64_t n) 
         pick = i;
         break;
       }
+  if (rt_note && pick) {
+    // Port 0 is any free one.
+    int number = ntohs(pick->ai_family == AF_INET6 ? ((struct sockaddr_in6 *)pick->ai_addr)->sin6_port
+                                                   : ((struct sockaddr_in *)pick->ai_addr)->sin_port);
+    char what[32];
+    snprintf(what, sizeof what, "%s port %d", type == SOCK_STREAM ? "TCP" : "UDP", number);
+    if (number) rt_note('P', what);
+  }
   int fd = -EADDRNOTAVAIL;
   for (int tries = 0; pick && tries < 2; tries++) {
     fd = new_socket(pick->ai_family, type);

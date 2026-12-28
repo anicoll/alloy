@@ -7,6 +7,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+void (*rt_note)(char how, const char *what);
+
 // path_of copies a path into buf, ending it with NUL. NULL if it can't be one.
 static const char *path_of(const uint8_t *p, int64_t n, char *buf, size_t size) {
   if (n < 0 || (size_t)n >= size || memchr(p, 0, (size_t)n)) return NULL;
@@ -22,6 +24,7 @@ static const char *path_of(const uint8_t *p, int64_t n, char *buf, size_t size) 
 // out: size, mode (Go's bits for type and permissions), modification time in ns.
 RT_NOINLINE int64_t rt_stat_full(const uint8_t *path, int64_t len, bool follow, int64_t *out) {
   PATH(s, path, len);
+  NOTE('R', s);
   struct stat st;
   rt_before_block();
   int r = follow ? stat(s, &st) : lstat(s, &st);
@@ -51,6 +54,7 @@ RT_NOINLINE int64_t rt_stat_full(const uint8_t *path, int64_t len, bool follow, 
 
 RT_NOINLINE int64_t rt_chmod(const uint8_t *path, int64_t len, int64_t mode) {
   PATH(s, path, len);
+  NOTE('W', s);
   RESULT(chmod(s, (mode_t)mode));
 }
 
@@ -62,18 +66,22 @@ RT_NOINLINE int64_t rt_chdir(const uint8_t *path, int64_t len) {
 RT_NOINLINE int64_t rt_symlink(const uint8_t *target, int64_t tlen, const uint8_t *path, int64_t len) {
   PATH(t, target, tlen);
   PATH(s, path, len);
+  NOTE('W', s);
   RESULT(symlink(t, s));
 }
 
 RT_NOINLINE int64_t rt_rename(const uint8_t *from, int64_t flen, const uint8_t *to, int64_t tlen) {
   PATH(a, from, flen);
   PATH(b, to, tlen);
+  NOTE('W', a);
+  NOTE('W', b);
   RESULT(rename(a, b));
 }
 
 // These fill buf (4096 bytes) and return the length.
 RT_NOINLINE int64_t rt_readlink(const uint8_t *path, int64_t len, uint8_t *buf) {
   PATH(s, path, len);
+  NOTE('R', s);
   ssize_t n = readlink(s, (char *)buf, 4096);
   return n < 0 ? -errno : n;
 }

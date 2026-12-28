@@ -570,6 +570,14 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   On Linux it also prints where the test and its tasks wait.
 - What a test leaves in `os.TempDir()` is removed with it, however it ends. A test
   that leaves a program running fails, and the program is stopped.
+- Tests that use the same file, where one changes it, or listen on the same port
+  are a mistake, also in two packages and when all went well. `alloyc test` names
+  them and what they share, and fails. It sees what Alloy code opens, makes, removes,
+  looks for or lists, but not what C code or other programs do. Tests that hold a
+  `t.Lock` name in common, or one that has called `t.Alone`, may share from that call
+  on. So may all with `-parallel 1`.
+- A test that fails is run once more on its own at the end, if no more than 10 failed.
+  If it passes then, `alloyc test` says so; it has failed all the same.
 - `alloyc test -group` runs many tests in one process, one after another, which
   saves about 0.1 ms for each. Results are the same: a test that ends its process
   costs only itself. Tests that may call the program's own `extern` functions,

@@ -822,10 +822,10 @@ buffer any of them.
 
 ## Tests
 
-Tests are functions `func TestX(t testing.T)` in files ending
-`_test.alloy`, and `alloyc test` runs them. `t` has `Error`, `Errorf`, `Fatal`, `Fatalf`, `Log`, `Logf`,
-`Fail`, `FailNow`, `Failed`, `Skip` and `Skipf`. Each test runs in its own process,
-and as many at once as there are CPUs.
+Tests are functions `func TestX(t testing.T)` in files ending `_test.alloy`, and
+`alloyc test` runs them. `t` has `Error`, `Errorf`, `Fatal`, `Fatalf`, `Log`,
+`Logf`, `Fail`, `FailNow`, `Failed`, `Skip` and `Skipf`. Each test runs in its
+own process, and as many at once as there are CPUs.
 
 A test with many cases gives each a name with `t.Run`, and `parallel` runs them at
 the same time:
@@ -856,12 +856,13 @@ func TestSquare(t testing.T) {
 }
 ```
 
-Two tests that write the same file or listen on the same port get in each other's
-way. A test that writes files puts them in `t.TempDir()`, which is removed after
-it, and one that listens asks for port 0, which is any free one. Where there is
-only one of something, the tests that use it say so with `t.Lock("database")`, and
-run one after another. A test that measures time asks for the whole machine with
-`t.Alone()`.
+Two tests that write the same file or listen on the same port get in each
+other's way, so `alloyc test` fails and names them, even if it went well this
+time. A test that writes files puts them in `t.TempDir()`, which is removed
+after it, and one that listens asks for port 0, which is any free one. Where
+there is only one of something, the tests that use it say so with
+`t.Lock("database")`, and run one after another. A test that measures time asks
+for the whole machine with `t.Alone()`.
 
 Tests are built without optimisation, which is quicker. For tests that compute a
 lot, `alloyc test -O2` may be. With thousands of small tests, `alloyc test -group`

@@ -11,6 +11,7 @@ RT_NOINLINE int64_t rt_open_file(const uint8_t *path, int64_t n, int64_t flags, 
   if (n < 0 || (size_t)n >= sizeof s || memchr(path, 0, (size_t)n)) return -EINVAL;
   if (n) memcpy(s, path, (size_t)n);
   s[n] = 0;
+  NOTE((flags & 3) || (flags & 0100) ? 'W' : 'R', s);  // for writing, or made if missing
   rt_before_block();
   int fd;
   do fd = open(s, os_open_flags(flags) | O_CLOEXEC, (mode_t)mode);

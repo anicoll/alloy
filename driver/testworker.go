@@ -180,7 +180,7 @@ func (w *worker) run(r *testResult, limit time.Duration, places *places) (waited
 	}
 	switch {
 	case stopped:
-		r.failed, r.why = true, fmt.Sprintf("stopped after %s", limit)
+		r.failed, r.stopped, r.why = true, true, fmt.Sprintf("stopped after %s", limit)
 	case !returned:
 		r.failed = true
 		if status.Signaled() {

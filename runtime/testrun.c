@@ -30,12 +30,13 @@
 #include <sys/prctl.h>
 #endif
 
-enum { ORDERS = 3, REPORTS = 4, MAX_NAMES = 4000 };
+enum { ORDERS = 3, REPORTS = 4, MAX_NAMES = 4000, NOTED = 256 };
 
 static const char *dir;  // of the run: N.out is what test N prints, N its files
 static int current;
 static bool copy;
 static _Atomic bool running;
+static _Atomic uint64_t noted[NOTED];
 static _Atomic bool waited;  // the test has called rt_test_wait
 
 static void report(char what, long a, long b) {
@@ -75,6 +76,33 @@ static void on_quit(int sig) {
   rt_print_waiting();
 }
 
+// note writes down that the test uses a file or port, for alloyc to compare with
+// what other tests use. It goes straight to N.use, a line with a zero byte at its
+// end, so that nothing is lost if the test panics. What is there already is left
+// out, going by a hash.
+static void note(char how, const char *what) {
+  if (!atomic_load(&running)) return;
+  char s[2 * 4096 + 8], at[4096];
+  size_t n = 1;
+  s[0] = how;
+  if (how != 'P' && how != 'L' && what[0] != '/') {
+    if (!getcwd(at, sizeof at)) return;
+    n += (size_t)snprintf(s + n, sizeof at, "%s/", at);
+  }
+  size_t len = strlen(what);
+  if (len >= 4096) return;
+  memcpy(s + n, what, len + 1);
+  n += len + 1;
+  uint64_t h = 14695981039346656037u;
+  for (size_t i = 0; i < n; i++) h = (h ^ (uint8_t)s[i]) * 1099511628211u;
+  if (atomic_exchange_explicit(&noted[h % NOTED], h, memory_order_relaxed) == h) return;
+  snprintf(at, sizeof at, "%s/%d.use", dir, current);
+  int fd = open(at, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+  if (fd < 0) return;  // the test may have used up all descriptors
+  if (write(fd, s, n) != (ssize_t)n) _exit(3);
+  close(fd);
+}
+
 static void begin(int test) {
   char s[4096];
   snprintf(s, sizeof s, "%s/%d.out", dir, test);
@@ -86,6 +114,8 @@ static void begin(int test) {
   if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) _exit(3);
   current = test;
   atomic_store(&waited, false);
+  for (int i = 0; i < NOTED; i++) atomic_store_explicit(&noted[i], 0, memory_order_relaxed);
+  rt_note = note;
   running = true;
 }
 
@@ -177,5 +207,6 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
   rt_before_block();
   while (order(&how, &test) && how != '!') {}
   rt_after_block();
+  note('L', "");
   return true;
 }

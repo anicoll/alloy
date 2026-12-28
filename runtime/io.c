@@ -152,10 +152,11 @@ static char *cpath(const uint8_t *p, int64_t n, char *buf, size_t cap) {
   s[n] = 0;
   return s;
 }
-#define WITH_PATH(var, path, len, expr)                  \
+#define WITH_PATH(how, var, path, len, expr)             \
   char buf_[512];                                        \
   char *var = cpath(path, len, buf_, sizeof buf_);       \
   if (!var) return -EINVAL;                              \
+  NOTE(how, var);                                        \
   int32_t rc_ = (expr) < 0 ? -errno : 0;                 \
   if (var != buf_) free(var)
 
@@ -164,6 +165,7 @@ RT_NOINLINE int32_t rt_open(const uint8_t *path, int64_t path_len, int32_t flags
   char buf[512];
   char *s = cpath(path, path_len, buf, sizeof buf);
   if (!s) return -EINVAL;
+  NOTE(flags ? 'W' : 'R', s);
   rt_before_block();
   int fd;
   do fd = open(s, f | O_CLOEXEC, 0666);
@@ -186,18 +188,20 @@ int64_t rt_file_size(int32_t fd) {
 }
 
 RT_NOINLINE int32_t rt_remove(const uint8_t *path, int64_t path_len) {
-  WITH_PATH(s, path, path_len, remove(s));
+  WITH_PATH('W', s, path, path_len, remove(s));
   return rc_;
 }
 
+// Two tests may both make sure that a directory is there, so making one is no
+// change.
 RT_NOINLINE int32_t rt_mkdir(const uint8_t *path, int64_t path_len) {
-  WITH_PATH(s, path, path_len, mkdir(s, 0777));
+  WITH_PATH('R', s, path, path_len, mkdir(s, 0777));
   return rc_;
 }
 
 RT_NOINLINE int32_t rt_stat(const uint8_t *path, int64_t path_len, int64_t *size, int32_t *is_dir) {
   struct stat st;
-  WITH_PATH(s, path, path_len, stat(s, &st));
+  WITH_PATH('R', s, path, path_len, stat(s, &st));
   if (rc_ == 0) {
     *size = st.st_size;
     *is_dir = S_ISDIR(st.st_mode);
@@ -228,6 +232,7 @@ RT_NOINLINE int64_t rt_readdir(const uint8_t *path, int64_t path_len, uint8_t **
   char buf[512];
   char *s = cpath(path, path_len, buf, sizeof buf);
   if (!s) return -EINVAL;
+  NOTE('D', s);
   rt_before_block();
   DIR *d = opendir(s);
   int err = errno;
