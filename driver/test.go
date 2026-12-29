@@ -27,6 +27,10 @@ type TestOptions struct {
 	Parallel  int           // how many tests may run at once
 	Bench     string        // run the benchmarks whose name contains this; "." is all, "" none
 	BenchTime time.Duration // how long to time each benchmark
+
+	Inputs int    // tapes to try for each property check; below 1 means 100
+	Replay string // token from a failing check; replay it instead of searching
+	Seed   uint64 // scheduler seed recorded in tokens, unless ALLOY_SCHED_SEED is set
 }
 
 // TestDirs finds the directories at or under root that hold _test.alloy files.
@@ -109,6 +113,11 @@ func isTestName(name, prefix string) bool {
 // Test builds the package in o.Input with its tests and runs each test in a
 // process of its own. ok is false when one failed.
 func Test(o Options, t TestOptions) (ok bool, err error) {
+	if t.Replay != "" {
+		if _, _, err := DecodeToken(t.Replay); err != nil {
+			return false, err
+		}
+	}
 	start := time.Now()
 	dir, err := os.MkdirTemp("", "alloyc-test-")
 	if err != nil {
@@ -161,14 +170,28 @@ func Test(o Options, t TestOptions) (ok bool, err error) {
 }
 
 // runTests runs each named test in a process of its own, up to t.Parallel at
-// once, and reports them in the order given.
+// once, and reports them in the order given. A test that calls t.Check is
+// probed once, then searched and shrunk with one forked attempt at a time;
+// a replay token runs the one recorded attempt instead.
 func runTests(o *Options, t TestOptions, names []string) bool {
+	type checkFailure struct {
+		inputs int
+		shrunk int
+		output string
+		token  string
+	}
 	type result struct {
-		out      bytes.Buffer
-		err      error
+		out      string // the test's own output, protocol lines gone
+		note     string
+		failed   bool
 		timedOut bool
 		took     float64
 		done     chan struct{}
+		check    *checkFailure
+	}
+	inputs := t.Inputs
+	if inputs < 1 {
+		inputs = 100
 	}
 	results := make([]*result, len(names))
 	slots := make(chan struct{}, max(t.Parallel, 1))
@@ -181,15 +204,107 @@ func runTests(o *Options, t TestOptions, names []string) bool {
 			go func(r *result, name string) {
 				defer func() { <-slots; close(r.done) }()
 				began := time.Now()
+				defer func() { r.took = time.Since(began).Seconds() }()
+
+				run := func(tape []uint64, seed uint64) attempt {
+					return runAttempt(o, t, name, tape, seed)
+				}
+				// shrinkFrom shrinks a tape known to fail with sig
+				// under seed and records the report for it.
+				shrinkFrom := func(tape []uint64, sig string, seed uint64, n int) {
+					tryRun := func(tp []uint64) (bool, string, string) {
+						a := run(tp, seed)
+						if a.timedOut {
+							return false, "", a.output
+						}
+						return a.failed, a.signature, a.output
+					}
+					shrunk, count := shrinkTape(tryRun, cloneTape(tape), sig)
+					final := run(shrunk, seed)
+					r.check = &checkFailure{inputs: n, shrunk: count, output: stripProtocol(final.output), token: EncodeToken(seed, shrunk)}
+					r.failed = true
+				}
+
+				if t.Replay != "" {
+					seed, tape, err := DecodeToken(t.Replay)
+					if err != nil {
+						r.failed = true
+						r.out = err.Error() + "\n"
+						return
+					}
+					a := run(tape, seed)
+					r.out = stripProtocol(a.output)
+					r.timedOut = a.timedOut
+					switch {
+					case a.hasDone && a.failed:
+						r.check = &checkFailure{inputs: 1, output: r.out, token: t.Replay}
+						r.failed = true
+					case a.hasDone:
+						// The recorded tape passes now.
+					case a.failed:
+						r.check = &checkFailure{inputs: 1, output: r.out, token: t.Replay}
+						r.failed = true
+					}
+					return
+				}
+
 				ctx, cancel := context.WithTimeout(context.Background(), t.Timeout)
-				defer cancel()
 				cmd := exec.CommandContext(ctx, o.Out, name)
 				cmd.Dir = o.Input // tests find their files beside them, as in Go
-				cmd.Stdout, cmd.Stderr = &r.out, &r.out
+				var probe bytes.Buffer
+				cmd.Stdout, cmd.Stderr = &probe, &probe
 				cmd.WaitDelay = time.Second
-				r.err = cmd.Run()
+				probeErr := cmd.Run()
 				r.timedOut = ctx.Err() != nil
-				r.took = time.Since(began).Seconds()
+				cancel()
+				probeOut := probe.String()
+				r.out = stripProtocol(probeOut)
+				r.failed = probeErr != nil
+				if !hasBegin(probeOut) || r.timedOut {
+					return
+				}
+
+				doneLine, hasDone := parseDone(probeOut)
+				seed := seedForAttempts(t)
+				switch {
+				case hasDone && doneLine.fail:
+					a := run(doneLine.draws, seed)
+					if a.failed && !a.timedOut {
+						shrinkFrom(doneLine.draws, a.signature, seed, 1)
+					} else {
+						r.failed = true
+						r.note = fmt.Sprintf("    note: did not reproduce under ALLOY_SCHED_SEED=%d\n", seed)
+					}
+				case hasDone:
+					if probeErr != nil {
+						return // failed outside the check
+					}
+					for i := 0; i < inputs; i++ {
+						tape := searchTape(seed, i)
+						a := run(tape, seed)
+						if a.timedOut {
+							r.failed = true
+							r.timedOut = true
+							r.out = stripProtocol(a.output)
+							return
+						}
+						if !a.failed {
+							continue
+						}
+						base := tape
+						if a.hasDone {
+							base = a.draws
+						}
+						shrinkFrom(base, a.signature, seed, i+1)
+						return
+					}
+				default:
+					// The check began, then panicked before done.
+					a := run(nil, seed)
+					if a.failed && !a.timedOut {
+						shrinkFrom(nil, a.signature, seed, 1)
+					}
+				}
 			}(results[i], name)
 		}
 	}()
@@ -201,14 +316,25 @@ func runTests(o *Options, t TestOptions, names []string) bool {
 		r := results[i]
 		<-r.done
 		switch {
-		case r.err != nil:
+		case r.check != nil:
 			ok = false
-			fmt.Fprintf(o.Stdout, "--- FAIL: %s (%.2fs)\n%s", name, r.took, r.out.String())
+			fmt.Fprintf(o.Stdout, "--- FAIL: %s (after %d inputs, shrunk %d times)\n", name, r.check.inputs, r.check.shrunk)
+			fmt.Fprint(o.Stdout, r.check.output)
+			if r.check.output != "" && !strings.HasSuffix(r.check.output, "\n") {
+				fmt.Fprint(o.Stdout, "\n")
+			}
+			fmt.Fprintf(o.Stdout, "    again: alloyc test -run %s -replay %s\n", name, r.check.token)
+		case r.failed:
+			ok = false
+			fmt.Fprintf(o.Stdout, "--- FAIL: %s (%.2fs)\n%s", name, r.took, r.out)
+			if r.note != "" {
+				fmt.Fprint(o.Stdout, r.note)
+			}
 			if r.timedOut {
 				fmt.Fprintf(o.Stdout, "    stopped after %s\n", t.Timeout)
 			}
 		case t.Verbose:
-			fmt.Fprintf(o.Stdout, "%s--- PASS: %s (%.2fs)\n", r.out.String(), name, r.took)
+			fmt.Fprintf(o.Stdout, "%s--- PASS: %s (%.2fs)\n", r.out, name, r.took)
 		}
 	}
 	return ok
