@@ -301,10 +301,13 @@ Rounds borrow from `v`, as a `match` on a place borrows (§6).
 A `match` arm may name a concrete type (§4.1).
 It matches when that type is the subject type at instantiation.
 This holds when the subject type is an enclosing type argument.
+It also holds when the subject is `f.value` in a fields round, whose type
+is concrete in that round.
 An arm for another type is still type-checked in that instantiation.
 The checker drops it from the compiled body and keeps no dependency on it.
 Exhaustiveness is judged on the live arms of that instantiation.
-A generic helper called on `f.value` branches on the field type this way.
+A generic helper called on `f.value` branches on the field type this way too,
+but a helper call is not required: the round itself may branch on the type.
 `switch` has no type arms (§6.1).
 
 Instantiating a helper on a field type can reach the same instantiation again.
