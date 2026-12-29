@@ -1,0 +1,119 @@
+package tests
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// driverDir is the SQLite driver in this repository, as an absolute path.
+func driverDir(t *testing.T) string {
+	t.Helper()
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(wd, "..", "drivers", "sqlite")
+}
+
+// sqliteProbe reports whether a program can link -lsqlite3.
+func sqliteProbe(t *testing.T) {
+	t.Helper()
+	probe := exec.Command("clang", "-x", "c", "-", "-lsqlite3", "-o", os.DevNull)
+	probe.Stdin = strings.NewReader("int main(void) { return 0; }\n")
+	if out, err := probe.CombinedOutput(); err != nil {
+		t.Skipf("SQLite's development files are not installed: %s", out)
+	}
+}
+
+const sqliteApp = `package main
+
+import (
+	"fmt"
+	"github.com/anicoll/sqlite"
+)
+
+func work(name string) Result[void] {
+	db := sqlite.Open("app.db")?
+	_ = db.Exec("create table if not exists t (n integer, name text, score real, data blob, flag integer, note text)")?
+	_ = db.Exec("delete from t")?
+	_ = db.Exec("insert into t values (?, ?, ?, ?, ?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"), sqlite.Value.Float(9.5), sqlite.Value.Bytes([]byte{1, 2, 3}), sqlite.Value.Bool(true), sqlite.Value.Null)?
+	_ = db.Exec("insert into t values (?, ?, ?, ?, ?, ?)", sqlite.Value.Int(2), sqlite.Value.Text("Bob"), sqlite.Value.Float(7.25), sqlite.Value.Bytes([]byte{}), sqlite.Value.Bool(false), sqlite.Value.Text("hi"))?
+	tag := db.Exec("update t set score = score + 1 where n = ?", sqlite.Value.Int(1))?
+	fmt.Println(name, "changed", tag.RowsAffected)
+	rows := db.Query("select n, name, score, flag, note, data from t order by n")?
+	for rows.Next() {
+		r := rows.Row()?
+		fmt.Println(name, r.Int(0)?, r.Text(1)?, r.Float(2)?, r.Bool(3)?, r.IsNull(4), r.Bytes(5)?)
+	}
+	row := db.QueryRow("select name from t where n = ?", sqlite.Value.Int(2))?
+	fmt.Println(name, row.Text(0)?)
+	fmt.Println(name, "no-row:", db.QueryRow("select name from t where n = 99"))
+	return Ok()
+}
+
+func main() Result[void] {
+	fmt.Println(work("main"))
+	scope {
+		t := go work("task")
+		fmt.Println(t.wait())
+	}
+	db := sqlite.Open("app.db")?
+	fmt.Println("reopened:", db.QueryRow("select name from t where n = 1")?.Text(0)?)
+	bad := sqlite.Open("bad.db")?
+	fmt.Println("bad ping:", bad.Ping())
+	fmt.Println("bad query:", bad.Query("select 1 from t"))
+	return Ok()
+}
+`
+
+// TestSQLiteDriver runs the driver in this repository against files and
+// in a task, plain and under the address sanitizer. A damaged file gives
+// errors, not a panic.
+func TestSQLiteDriver(t *testing.T) {
+	r := newRunner(t)
+	sqliteProbe(t)
+	moduleCache(t)
+	app := t.TempDir()
+	writeTree(t, app, map[string]string{
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/sqlite\n",
+		"main.alloy": sqliteApp,
+	})
+	if err := os.WriteFile(filepath.Join(app, "bad.db"), []byte("this is not a database at all, just text"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"main changed 1\nmain 1 Ann 10.5 true true [1 2 3]\nmain 2 Bob 7.25 false false []\nmain Bob",
+		"task changed 1\ntask 1 Ann 10.5 true true [1 2 3]\ntask 2 Bob 7.25 false false []\ntask Bob",
+		"no-row: Err(sqlite: no rows in result set)",
+		"reopened: Ann",
+		"bad ping: Err(sqlite: prepare: file is not a database)",
+		"bad query: Err(sqlite: prepare: file is not a database)",
+		"\nOk\n",
+	}
+	r.run(app, 0, args("run ."), want...)
+	r.run(app, 0, args("run --sanitize=address ."), want...)
+}
+
+// TestSQLiteDriverAlloyTests runs the driver's own _test.alloy tests.
+func TestSQLiteDriverAlloyTests(t *testing.T) {
+	r := newRunner(t)
+	sqliteProbe(t)
+	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "ok")
+}
+
+// TestSQLiteDriverNeedsAllowC: the shipped driver calls C, so a program
+// that uses it without an allow-c line is refused.
+func TestSQLiteDriverNeedsAllowC(t *testing.T) {
+	r := newRunner(t)
+	sqliteProbe(t)
+	moduleCache(t)
+	app := t.TempDir()
+	writeTree(t, app, map[string]string{
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\n",
+		"main.alloy": "package main\n\nimport \"github.com/anicoll/sqlite\"\n\nfunc main() {\n\t_, _ = sqlite.Open(\":memory:\")\n}\n",
+	})
+	r.run(app, 1, args("check ."), "calls C", "add to alloy.mod:  allow-c github.com/anicoll/sqlite")
+}

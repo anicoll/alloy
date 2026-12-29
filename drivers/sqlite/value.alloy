@@ -1,0 +1,53 @@
+// Package sqlite is a driver for SQLite, over the C library.
+//
+// It is a dependency, not part of the standard library: it calls C, so a
+// program that uses it needs a "link sqlite3" line in its alloy.mod and an
+// "allow-c" line for this module, and the SQLite development files must be
+// installed on the machine that builds it. See README.md.
+package sqlite
+
+import (
+	"errors"
+	"strconv"
+)
+
+// Value is one parameter or one column value: a SQL value of any shape.
+//
+// Match on it to read it, or use the typed getters on Row. A driver makes
+// one of these for each column of a result, from the type SQLite stored.
+type Value enum {
+	Null
+	Int(int)
+	Float(float64)
+	Text(string)
+	Bytes([]byte)
+	Bool(bool)
+}
+
+// IsNull reports whether v is SQL NULL.
+func (v Value) IsNull() bool {
+	match v {
+		Null => return true
+		_ => return false
+	}
+}
+
+// __name is what the value is, for error messages.
+func (v Value) __name() string {
+	match v {
+		Null => return "Null"
+		Int(_) => return "Int"
+		Float(_) => return "Float"
+		Text(_) => return "Text"
+		Bytes(_) => return "Bytes"
+		Bool(_) => return "Bool"
+	}
+}
+
+// __want is an error for a getter of the wrong type, or of a NULL.
+func __want(want string, v Value, i int) error {
+	if v.IsNull() {
+		return errors.New("sqlite: column " + strconv.Itoa(i) + " is NULL, not " + want)
+	}
+	return errors.New("sqlite: column " + strconv.Itoa(i) + " is " + v.__name() + ", not " + want)
+}

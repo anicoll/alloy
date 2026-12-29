@@ -42,6 +42,7 @@ promises.
   division by zero yields an infinity, as in Go. At precision 256 an
   `Add` takes about 100 ns and a `Mul` about 200 ns.
 
+- A SQLite driver, `github.com/anicoll/sqlite`, in `drivers/sqlite`: `Open`, `Exec`, `Query` and `QueryRow` over the C library through `ffi`, with typed parameters (`sqlite.Value`) bound to `?` placeholders and typed row getters. It is a dependency, not part of the standard library, so a program that uses it needs `link sqlite3` (in the driver's `alloy.mod`) and an `allow-c` line, and the SQLite development files installed. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
   with `-against FILE` compares it with an earlier listing, for libraries. See

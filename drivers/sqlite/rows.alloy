@@ -1,0 +1,180 @@
+// Rows and the values read out of them.
+//
+// The shape follows pgx: Query returns Rows to step through one row at a
+// time, QueryRow takes the first row, Exec reports how many rows changed.
+// The difference is that Alloy has no pointers to hand values to, so a row
+// is read with typed getters by column number, or by name through Index.
+package sqlite
+
+import (
+	"errors"
+	"strconv"
+)
+
+// Row is one result row. It is read with the typed getters, which fail on
+// a NULL, on a column of another type, or on a number out of range.
+type Row struct {
+	Columns []string
+	Values  []Value
+}
+
+// Index gives the number of the first column called name, or an error if
+// there is none. Column names come from the query, as written.
+func (r Row) Index(name string) Result[int] {
+	for i := 0; i < len(r.Columns); i++ {
+		if r.Columns[i] == name {
+			return Ok(i)
+		}
+	}
+	return Err(errors.New("sqlite: no column called " + strconv.Quote(name)))
+}
+
+// __at gives the value of column i, or an error if i is out of range.
+func (r Row) __at(i int) Result[Value] {
+	if i < 0 || i >= len(r.Values) {
+		return Err(errors.New("sqlite: column " + strconv.Itoa(i) + " is out of range"))
+	}
+	return Ok(r.Values[i].clone())
+}
+
+// Value gives column i, whatever it holds, including Null.
+func (r Row) Value(i int) Result[Value] {
+	return r.__at(i)
+}
+
+// Int gives column i as an integer. A NULL, or a column of another type, is
+// an error; SQLite stores integers as 64 bits, so any int fits.
+func (r Row) Int(i int) Result[int] {
+	v := r.__at(i)?
+	if Int(n) := v {
+		return Ok(n)
+	}
+	return Err(__want("Int", v, i))
+}
+
+// Text gives column i as text. A NULL, or a column of another type, is an
+// error.
+func (r Row) Text(i int) Result[string] {
+	v := r.__at(i)?
+	if Text(s) := v {
+		return Ok(s.clone())
+	}
+	return Err(__want("Text", v, i))
+}
+
+// Float gives column i as a float. An Int column is taken as its float
+// value; a NULL, or a column of another type, is an error.
+func (r Row) Float(i int) Result[float64] {
+	v := r.__at(i)?
+	if Float(f) := v {
+		return Ok(f)
+	}
+	if Int(n) := v {
+		return Ok(float64(n))
+	}
+	return Err(__want("Float", v, i))
+}
+
+// Bool gives column i as a bool. SQLite has no bool storage class, so a
+// bool is bound and read as the integer 0 or 1; any other integer, a NULL,
+// or a column of another type, is an error.
+func (r Row) Bool(i int) Result[bool] {
+	v := r.__at(i)?
+	if Bool(b) := v {
+		return Ok(b)
+	}
+	if Int(n) := v {
+		if n == 0 {
+			return Ok(false)
+		}
+		if n == 1 {
+			return Ok(true)
+		}
+	}
+	return Err(__want("Bool", v, i))
+}
+
+// Bytes gives column i as bytes. A NULL, or a column of another type, is an
+// error.
+func (r Row) Bytes(i int) Result[[]byte] {
+	v := r.__at(i)?
+	if Bytes(b) := v {
+		return Ok(b.clone())
+	}
+	return Err(__want("Bytes", v, i))
+}
+
+// IsNull reports whether column i is SQL NULL. Out of range is a panic, as
+// with any index: check len(r.Values) first.
+func (r Row) IsNull(i int) bool {
+	return r.Values[i].IsNull()
+}
+
+// Rows is the result of a Query, buffered when the query returns: every row
+// is read then, so the database is free to run the next query at once.
+// Step through it with Next and Row, and check Err when it ends. Close is
+// safe to call at any time, and again after it has ended.
+type Rows struct {
+	columns []string
+	rows    []Row
+	at      int
+	closed  bool
+}
+
+// Next moves to the next row. False means there is none, or Close was
+// called.
+func (r mut Rows) Next() bool {
+	if r.closed {
+		return false
+	}
+	r.at++
+	return r.at < len(r.rows)
+}
+
+// Row gives the current row: the one the last Next stepped to. It is an
+// error before the first Next and after the last row.
+func (r Rows) Row() Result[Row] {
+	if r.at < 0 || r.at >= len(r.rows) || r.closed {
+		return Err(errors.New("sqlite: Rows.Row called before Next or after the last row"))
+	}
+	return Ok(r.rows[r.at].clone())
+}
+
+// Columns gives the column names, in order, as the query wrote them.
+func (r Rows) Columns() []string {
+	return r.columns.clone()
+}
+
+// Err gives the error that stopped the query, or None. Errors are reported
+// by Query itself, since the rows are buffered, so this is always None for
+// now; it is here so that the shape matches the drivers to come.
+func (r Rows) Err() Option[error] {
+	return None
+}
+
+// Close ends the Rows. It does nothing but mark it ended: the rows are
+// already read, and there is nothing to give back.
+func (r mut Rows) Close() {
+	r.closed = true
+	r.at = len(r.rows)
+}
+
+// CommandTag reports what an Exec did: how many rows it changed. A SELECT
+// run with Exec changes none: use Query to read its rows.
+type CommandTag struct {
+	RowsAffected int
+}
+
+// NoRows is the error of QueryRow when the query returns no row. Check it
+// with errors.Is(e, errors.Kind.NotFound), or with errors.Has[NoRows](e).
+type NoRows struct{}
+
+// Error is the text of the error.
+func (n NoRows) Error() string {
+	return "sqlite: no rows in result set"
+}
+
+// Kind is the kind of the error, for errors.Is.
+func (n NoRows) Kind() errors.Kind {
+	return errors.Kind.NotFound
+}
