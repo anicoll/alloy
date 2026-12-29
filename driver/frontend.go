@@ -37,6 +37,11 @@ type loader struct {
 	d     diag.List
 	in    check.Input
 	tests bool // the main package includes its _test.alloy files
+	// stdImp and stdPkg record a std package loaded from disk in a
+	// test run's input directory (see partitionStdSiblings): its
+	// import path and declared package name. Empty when none loaded.
+	stdImp string
+	stdPkg string
 }
 
 func (l *loader) parse(name string, src []byte) *ast.File { return parser.ParseFile(name, src, &l.d) }
@@ -70,12 +75,20 @@ func (l *loader) embeddedPrelude() error {
 // that nothing imports need not be parsed at all: parsing all 85 files
 // cost a fixed ~22 ms on every build.
 func (l *loader) embedded(needed map[string]bool) error {
+	// A package already in Std was loaded from disk and wins over the
+	// embedded copy. Snapshot it first: the walk itself fills Std.
+	disk := map[string]bool{}
+	for dir, files := range l.in.Std {
+		if len(files) > 0 {
+			disk[dir] = true
+		}
+	}
 	return fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
 		if err != nil || e.IsDir() || !source(p) {
 			return err
 		}
 		dir := path.Dir(p)
-		if dir == "prelude" || (needed != nil && !needed[dir]) {
+		if dir == "prelude" || (needed != nil && !needed[dir]) || disk[dir] {
 			return nil
 		}
 		src, err := fs.ReadFile(std.FS, p)
@@ -102,6 +115,94 @@ func stdNames() map[string]bool {
 		return nil
 	})
 	return names
+}
+
+// stdImportPathOfDir reports the std import path of a directory inside a
+// std tree: some "std" path segment followed by a suffix that is a std
+// package (std/strconv gives strconv, std/encoding/json gives
+// encoding/json). It scans segments of the cleaned path, then of the
+// absolute path, so relative, ./-prefixed, trailing-slash and "." forms
+// all classify the same way. The last matching segment wins.
+func stdImportPathOfDir(dir string, names map[string]bool) (string, bool) {
+	clean := filepath.Clean(dir)
+	candidates := []string{clean}
+	if abs, err := filepath.Abs(clean); err == nil && abs != clean {
+		candidates = append(candidates, abs)
+	}
+	for _, c := range candidates {
+		segs := strings.Split(c, string(filepath.Separator))
+		for i := len(segs) - 1; i >= 0; i-- {
+			if segs[i] != "std" || i+1 >= len(segs) {
+				continue
+			}
+			imp := strings.Join(segs[i+1:], "/")
+			if names[imp] {
+				return imp, true
+			}
+		}
+	}
+	return "", false
+}
+
+// resolveStdImport reports the std import path for files declaring
+// package pkg in directory dir. The declared package owns identity
+// and privilege; the path only keys the import path. First choice is
+// the std tree the directory sits in, when that import path's last
+// segment is pkg. Second choice is the unique std package whose last
+// segment is pkg, wherever the directory lives.
+func (l *loader) resolveStdImport(dir, pkg string) (string, bool) {
+	if imp, ok := stdImportPathOfDir(dir, l.in.StdNames); ok && path.Base(imp) == pkg {
+		return imp, true
+	}
+	found := ""
+	count := 0
+	for imp := range l.in.StdNames {
+		if path.Base(imp) == pkg {
+			found, count = imp, count+1
+		}
+	}
+	if count == 1 {
+		return found, true
+	}
+	return "", false
+}
+
+// partitionStdSiblings splits a test run's input directory by declared
+// package. Files declaring main stay in the user load. Files declaring
+// one other package P move into Std under P's import path, library and
+// _test.alloy alike, when P resolves to a std package: they then load
+// from disk at std privilege instead of the embedded copy. When P does
+// not resolve, every file stays in the user load merged as before, so
+// a non-std package's white-box tests keep working.
+func (l *loader) partitionStdSiblings(dir string, files []*ast.File) []*ast.File {
+	pkg := ""
+	for _, f := range files {
+		if f == nil || f.Package == "" || f.Package == "main" {
+			continue
+		}
+		if pkg == "" {
+			pkg = f.Package
+		} else if pkg != f.Package {
+			return files // more than one other package: leave merged
+		}
+	}
+	if pkg == "" {
+		return files
+	}
+	imp, ok := l.resolveStdImport(dir, pkg)
+	if !ok {
+		return files
+	}
+	kept := make([]*ast.File, 0, len(files))
+	for _, f := range files {
+		if f != nil && f.Package == pkg {
+			l.in.Std[imp] = append(l.in.Std[imp], f)
+			continue
+		}
+		kept = append(kept, f)
+	}
+	l.stdImp, l.stdPkg = imp, pkg
+	return kept
 }
 
 // stdImport reports whether an import path names a std package: a plain
@@ -214,6 +315,20 @@ func (l *loader) neededStd() map[string]bool {
 			}
 		}
 	}
+	// A std package loaded from disk brings its own imports, which
+	// may differ from the embedded copy's.
+	for _, files := range l.in.Std {
+		for _, f := range files {
+			if f == nil {
+				continue
+			}
+			for _, im := range f.Imports {
+				if stdImport(im.Path) {
+					queue = append(queue, im.Path)
+				}
+			}
+		}
+	}
 	for len(queue) > 0 {
 		imp := queue[0]
 		queue = queue[1:]
@@ -267,7 +382,12 @@ func (l *loader) user(input string) error {
 		if main, err = l.dirFiles(input, l.tests); err != nil {
 			return err
 		}
-		if len(main) == 0 {
+		if l.tests {
+			// Files declaring a std package load from disk at std
+			// privilege; package main files stay as user code.
+			main = l.partitionStdSiblings(input, main)
+		}
+		if len(main) == 0 && l.stdImp == "" {
 			return fmt.Errorf("%s: no .alloy files", input)
 		}
 	} else {

@@ -1,0 +1,34 @@
+package main
+
+import (
+	"strconv"
+	"testing"
+)
+
+// Uses: stdio, process
+func TestItoaAtoi(t mut testing.T) {
+	if strconv.Itoa(42) != "42" {
+		t.Fatal("Itoa(42) is not 42")
+	}
+	vals := []int{0, 1, -1, 42, -42, 123456789, -987654321}
+	for i := 0; i < len(vals); i++ {
+		n := vals[i]
+		got := strconv.Atoi(strconv.Itoa(n)).unwrap()
+		if got != n {
+			t.Fatalf("Atoi(Itoa(%d)) = %d", n, got)
+		}
+	}
+}
+
+// Uses: stdio, process
+func TestFormatParseIntBase16(t mut testing.T) {
+	if strconv.FormatInt(255, 16) != "ff" {
+		t.Fatal("FormatInt(255, 16) is not ff")
+	}
+	if strconv.ParseInt("ff", 16, 64).unwrap() != 255 {
+		t.Fatal("ParseInt(ff, 16) is not 255")
+	}
+	if strconv.ParseInt(strconv.FormatInt(-255, 16), 16, 64).unwrap() != -255 {
+		t.Fatal("base 16 round trip of -255 failed")
+	}
+}
