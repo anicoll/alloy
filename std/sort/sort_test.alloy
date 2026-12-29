@@ -1,0 +1,20 @@
+package main
+
+import (
+	"sort"
+	"testing"
+)
+
+func TestInts(t mut testing.T) {
+	xs := []int{3, 1, 2}
+	sort.Ints(xs)
+	if xs[0] != 1 || xs[1] != 2 || xs[2] != 3 {
+		t.Fatal("Ints did not sort ascending")
+	}
+	if !sort.IsSorted(xs) {
+		t.Fatal("IsSorted is false after Ints")
+	}
+	if sort.IsSorted([]int{2, 1}) {
+		t.Fatal("IsSorted is true on a reversed list")
+	}
+}
