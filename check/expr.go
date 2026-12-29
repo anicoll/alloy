@@ -182,6 +182,9 @@ func (f *fn) ident(e *ast.Ident, want *types.Type) *opd {
 	}
 	if v := f.lookupVar(e.Name, e.Pos); v != nil {
 		v.used = true
+		if v.fields != nil {
+			return f.bad(e.Pos, "%s is a compile-time loop variable; use %s.name, %s.tag or %s.value", e.Name, e.Name, e.Name, e.Name)
+		}
 		o := f.varOpd(v, e.Pos)
 		if f.inGo {
 			t := v.t
@@ -529,6 +532,26 @@ func (f *fn) enumRef(x ast.Expr, name string, args []ast.Expr, want *types.Type,
 
 func (f *fn) selector(e *ast.Selector, want *types.Type) *opd {
 	c := f.c
+	if id, ok := e.X.(*ast.Ident); ok {
+		if v := f.localVar(id.Name); v != nil && v.fields != nil {
+			v.used = true
+			switch e.Name {
+			case "name":
+				return f.strOpd(v.fields.name, e.Pos)
+			case "tag":
+				return f.strOpd(v.fields.tag, e.Pos)
+			case "value":
+				r := v.fields.makeValue()
+				r.pos = e.Pos
+				if r.name == "" {
+					r.name = id.Name + ".value"
+				}
+				return r
+			default:
+				return f.bad(e.Pos, "%s.%s is not part of a compile-time loop variable: it has name, tag and value", id.Name, e.Name)
+			}
+		}
+	}
 	if im := f.importOf(e.X); im != nil {
 		return f.pkgMember(im, e, want)
 	}

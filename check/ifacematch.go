@@ -84,7 +84,7 @@ func (f *fn) typeMatcher(x hir.Expr, t *types.Type, src matchSrc, pats []ast.Pat
 		for _, a := range f.env {
 			static = static || a == t
 		}
-		if !static || t.Kind == types.Enum {
+		if !static {
 			return nil
 		}
 	}
