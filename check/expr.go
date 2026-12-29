@@ -788,6 +788,15 @@ func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	if len(e.Args) != 1 {
 		return f.bad(e.Pos, "an index needs exactly one value")
 	}
+	// A constant string base (a literal, a folded concatenation, or a
+	// fields round's f.name) keeps its value here: container would
+	// materialise it and lose cv. An in-range constant index folds to a
+	// constant byte below instead of a bounds-checked load.
+	var constStr string
+	hasConstStr := base.cv != nil && base.cv.Kind() == constant.String
+	if hasConstStr {
+		constStr = constant.StringVal(base.cv)
+	}
 	o := f.container(base)
 	if o == nil {
 		return f.bad(e.Pos, "%s can't be indexed (it's %s)", base.text(), an(c.ts(f.noRef(base).t)))
@@ -802,6 +811,11 @@ func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	i, io := f.indexValue(e.Args[0], n)
 	if io.isBad(c) {
 		return io
+	}
+	if hasConstStr && o.t.Kind == types.String && io.cv != nil {
+		if idx, exact := constant.Int64Val(constant.ToInt(io.cv)); exact && idx >= 0 && idx < int64(len(constStr)) {
+			return konst(constant.MakeInt64(int64(constStr[idx])), utNone, c.tByte, e.Pos)
+		}
 	}
 	return f.elem(o, i, io.cv != nil && n >= 0, e.Pos)
 }

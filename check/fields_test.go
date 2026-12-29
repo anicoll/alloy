@@ -1,11 +1,13 @@
 package check
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/diag"
+	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/parser"
 )
 
@@ -234,4 +236,101 @@ func TestFieldsSkippedFieldNoZero(t *testing.T) {
 	if !strings.Contains(errs, "the field mode is not in the loop and has no zero value") {
 		t.Errorf("want skipped-field error, got:\n%s", errs)
 	}
+}
+
+// walkHIR visits every hir node reachable from v, descending only through
+// hir values so type graphs are not traversed.
+func walkHIR(v reflect.Value, seen map[uintptr]bool, visit func(any)) {
+	if !v.IsValid() {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		if v.Kind() == reflect.Ptr {
+			p := v.Pointer()
+			if seen[p] {
+				return
+			}
+			seen[p] = true
+		}
+		visit(v.Interface())
+		walkHIR(v.Elem(), seen, visit)
+	case reflect.Struct:
+		if v.Type().PkgPath() != reflect.TypeOf(hir.Block{}).PkgPath() {
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath != "" {
+				continue
+			}
+			walkHIR(v.Field(i), seen, visit)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			walkHIR(v.Index(i), seen, visit)
+		}
+	}
+}
+
+// mainHIR returns the index loads and byte constants in the main package's
+// functions of p.
+func mainHIR(p *hir.Program) (indexes int, consts map[int64]bool) {
+	consts = map[int64]bool{}
+	for _, fn := range p.Funcs {
+		if !strings.HasPrefix(fn.Sym, "main.") || fn.Body == nil {
+			continue
+		}
+		walkHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(n any) {
+			switch n := n.(type) {
+			case *hir.Index:
+				indexes++
+			case *hir.Const:
+				switch v := n.V.(type) {
+				case int64:
+					consts[v] = true
+				case uint64:
+					consts[int64(v)] = true
+				}
+			}
+		})
+	}
+	return indexes, consts
+}
+
+// An in-range constant string index folds to the constant byte: no index
+// load remains. An out-of-range one keeps the runtime load (and its bounds
+// panic), exactly as before.
+func TestConstStringIndex(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`type U struct { Abc string; Xy int }
+func sink(b byte) int { return int(b) }
+func main() {
+	u := U{Abc: "a", Xy: 1}
+	s := sink("abc"[1])
+	for f := range fields(u) { s += sink(f.name[0]) }
+	fmt.Println(s)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	indexes, consts := mainHIR(p)
+	if indexes != 0 {
+		t.Errorf("in-range const string indexes left %d index loads, want 0", indexes)
+	}
+	for _, want := range []int64{'A', 'X', 'b'} {
+		if !consts[want] {
+			t.Errorf("no constant byte %d in HIR (consts %v)", want, consts)
+		}
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func main() { fmt.Println("abc"[9]) }`))
+	if errs != "" {
+		t.Fatalf("out-of-range index rejected at check time:\n%s", errs)
+	}
+	if indexes, _ := mainHIR(p); indexes == 0 {
+		t.Error("out-of-range const string index folded; want the runtime index load")
+	}
+	fieldsRejects(t, `func main() { fmt.Println("abc"[-1]) }`, "index -1 is out of range")
 }
