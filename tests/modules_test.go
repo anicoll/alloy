@@ -1,7 +1,10 @@
 package tests
 
 import (
+	"archive/zip"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -782,4 +785,169 @@ func TestModulesShared(t *testing.T) {
 	writeTree(t, three, map[string]string{"alloy.mod": "module example.com/ann/app\n"})
 	os.Remove(filepath.Join(three, "alloy.sum"))
 	r.run(three, 1, args("get "+path+"@v1.0.0"), "checksum mismatch")
+}
+
+// A mirror holds a version whose repository is gone, one zip per version.
+func TestModulesMirror(t *testing.T) {
+	f, r := newForge(t), newRunner(t)
+	publish(f)
+	cache := moduleCache(t)
+	app := filepath.Join(t.TempDir(), "app")
+	writeTree(t, app, map[string]string{
+		"main.alloy": "package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/a/left\"\n\t\"example.com/b/right\"\n)\n\nfunc main() { fmt.Println(left.Ask(), right.Ask()) }\n",
+	})
+	r.run(app, 0, args("mod init example.com/ann/app"))
+	r.run(app, 0, args("get example.com/a/left"))
+	r.run(app, 0, args("get example.com/b/right"))
+	r.run(app, 0, args("run ."), "1.1.0 1.1.0")
+
+	mirrorDir := t.TempDir()
+	var dirs []string
+	if err := filepath.WalkDir(cache, func(p string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() && p != cache && strings.Contains(e.Name(), "@") {
+			dirs = append(dirs, p)
+			return filepath.SkipDir
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range dirs {
+		rel, err := filepath.Rel(cache, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(mirrorDir, rel) + ".zip"
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Create(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zip.NewWriter(file)
+		werr := filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			data, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			name, err := filepath.Rel(dir, p)
+			if err != nil {
+				return err
+			}
+			w, err := z.Create(filepath.ToSlash(name))
+			if err != nil {
+				return err
+			}
+			_, err = w.Write(data)
+			return err
+		})
+		if err := z.Close(); werr == nil {
+			werr = err
+		}
+		if err := file.Close(); werr == nil {
+			werr = err
+		}
+		if werr != nil {
+			t.Fatal(werr)
+		}
+	}
+	var server *httptest.Server
+	defer func() {
+		if server != nil {
+			server.Close()
+		}
+	}()
+	server = httptest.NewServer(http.FileServer(http.Dir(mirrorDir)))
+	t.Setenv("ALLOY_MIRROR", server.URL)
+
+	if err := os.Rename(f.root, f.root+".away"); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { os.Rename(f.root+".away", f.root) }()
+
+	fresh := moduleCache(t)
+	app2 := filepath.Join(t.TempDir(), "app")
+	for _, name := range []string{"alloy.mod", "alloy.sum", "main.alloy"} {
+		data, err := os.ReadFile(filepath.Join(app, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTree(t, app2, map[string]string{name: string(data)})
+	}
+	r.run(app2, 0, args("mod download"))
+	r.run(app2, 0, args("run ."), "1.1.0 1.1.0")
+	for _, v := range []string{"v1.0.0", "v1.1.0"} {
+		if _, err := os.Stat(filepath.Join(fresh, "example.com/c/shared@"+v)); err != nil {
+			t.Errorf("example.com/c/shared %s is not in the fresh cache: %v", v, err)
+		}
+	}
+
+	// Offline commands do not use the mirror.
+	moduleCache(t)
+	r.run(app2, 1, args("run ."), "is not downloaded; run: alloyc mod download")
+	r.run(app2, 1, args("check ."), "is not downloaded; run: alloyc mod download")
+
+	// Contents that differ from alloy.sum are refused, wherever they came from.
+	sharedZip := filepath.Join(mirrorDir, "example.com/c/shared@v1.1.0.zip")
+	original, err := os.ReadFile(sharedZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modFile, err := os.ReadFile(filepath.Join(cache, "example.com/c/shared@v1.1.0/alloy.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Create(sharedZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(file)
+	for name, text := range map[string]string{
+		"alloy.mod":    string(modFile),
+		"shared.alloy": "package shared\n\nfunc Version() string { return \"9.9.9\" }\n",
+	} {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	refused := moduleCache(t)
+	r.run(app2, 1, args("mod download"), "checksum mismatch")
+	if _, err := os.Stat(filepath.Join(refused, "example.com/c/shared@v1.1.0")); err == nil {
+		t.Error("a download that differs from alloy.sum was kept")
+	}
+	if err := os.WriteFile(sharedZip, original, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mirror down and repository gone: both failures are said.
+	server.Close()
+	server = nil
+	moduleCache(t)
+	r.run(app2, 1, args("mod download"), "mirror")
+
+	// The latest version is not the mirror's to answer.
+	server = httptest.NewServer(http.FileServer(http.Dir(mirrorDir)))
+	t.Setenv("ALLOY_MIRROR", server.URL)
+	moduleCache(t)
+	latest := t.TempDir()
+	writeTree(t, latest, map[string]string{"main.alloy": "package main\n\nfunc main() {}\n"})
+	r.run(latest, 0, args("mod init example.com/ann/app"))
+	r.run(latest, 1, args("get example.com/bob/tables"))
 }

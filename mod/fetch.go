@@ -151,8 +151,33 @@ func (g *fetcher) resolve(r *repository, sub, path, query string) (string, sourc
 	return untagged(s, nil)
 }
 
-// get fetches the module at path in the version that query asks for.
+// get fetches the module at path in the version that query asks for. An
+// exact version is asked of a mirror first, when one is set, and then of the
+// repository; anything else only the repository can answer.
 func (g *fetcher) get(path, query string) (*found, error) {
+	var mirrorErr error
+	if ValidVersion(query) && matches(path, query) {
+		base, set, err := mirrorBase()
+		switch {
+		case err != nil:
+			mirrorErr = err
+		case set:
+			var m *found
+			m, mirrorErr = g.fromMirror(base, path, query)
+			if mirrorErr == nil {
+				return m, nil
+			}
+		}
+	}
+	m, err := g.fromOrigin(path, query)
+	if err != nil && mirrorErr != nil {
+		return nil, fmt.Errorf("mirror: %v\n%w", mirrorErr, err)
+	}
+	return m, err
+}
+
+// fromOrigin fetches the module at path from its repository.
+func (g *fetcher) fromOrigin(path, query string) (*found, error) {
 	r, sub, err := g.locate(path)
 	if err != nil {
 		return nil, err
@@ -165,6 +190,12 @@ func (g *fetcher) get(path, query string) (*found, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", version, err)
 	}
+	return finish(path, version, files)
+}
+
+// finish checks that files hold an alloy.mod of the module at path, wherever
+// they came from.
+func finish(path, version string, files []blob) (*found, error) {
 	for _, f := range files {
 		if f.name != FileName {
 			continue
