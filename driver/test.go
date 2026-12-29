@@ -36,9 +36,8 @@ type TestOptions struct {
 }
 
 // TestDirs finds the directories at or under root that hold _test.alloy
-// files for the host target.
-func TestDirs(root string) ([]string, error) {
-	host := target.Host()
+// files for tgt.
+func TestDirs(root string, tgt target.Target) ([]string, error) {
 	seen := map[string]bool{}
 	var dirs []string
 	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
@@ -48,7 +47,7 @@ func TestDirs(root string) ([]string, error) {
 		if e.IsDir() && p != root && strings.HasPrefix(e.Name(), ".") {
 			return filepath.SkipDir
 		}
-		if !e.IsDir() && target.Source(e.Name(), &host, true) && testSource(e.Name()) {
+		if !e.IsDir() && target.Source(e.Name(), &tgt, true) && testSource(e.Name()) {
 			if d := filepath.Dir(p); !seen[d] {
 				seen[d] = true
 				dirs = append(dirs, d)

@@ -13,6 +13,7 @@ import (
 
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/parser"
+	"github.com/anicoll/alloy/target"
 )
 
 // Init writes an alloy.mod for the module path in dir.
@@ -284,8 +285,9 @@ func ownPackage(root, sub string) bool {
 }
 
 // imports lists what the .alloy files of the main module import, tests
-// included.
-func (p *Project) imports() ([]string, error) {
+// included. A file for another system that doesn't parse is warned
+// about and left out; one for this system stops the list.
+func (p *Project) imports(log io.Writer) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(p.Root, func(name string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -310,6 +312,10 @@ func (p *Project) imports() ([]string, error) {
 		var d diag.List
 		f := parser.ParseFile(name, src, &d)
 		if d.HasErrors() {
+			if c, _ := target.ConstraintOf(e.Name()); !c.Matches(target.Host()) {
+				fmt.Fprintf(log, "alloyc: %s has errors, so it may use more than was found\n", name)
+				return nil
+			}
 			return fmt.Errorf("%s: fix its syntax errors first", name)
 		}
 		for _, im := range f.Imports {
@@ -445,7 +451,7 @@ func Tidy(dir string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	imports, err := p.imports()
+	imports, err := p.imports(log)
 	if err != nil {
 		return err
 	}

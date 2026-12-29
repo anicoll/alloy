@@ -24,7 +24,12 @@ type Lent struct {
 // itself is left out, as nothing is worked out for it. Errors in the package
 // are printed to errs.
 func Lends(dir string, errs io.Writer) (map[ast.Pos]Lent, error) {
-	p, err := frontend(&Options{Input: dir, keep: true, Stdout: io.Discard, Stderr: errs}, &timer{last: time.Now()}, stageCheck)
+	return LendsTarget(dir, errs, "")
+}
+
+// LendsTarget is Lends for one target ("" is the host for a check).
+func LendsTarget(dir string, errs io.Writer, target string) (map[ast.Pos]Lent, error) {
+	p, err := frontend(&Options{Input: dir, keep: true, Target: target, Stdout: io.Discard, Stderr: errs}, &timer{last: time.Now()}, stageCheck)
 	if err != nil {
 		return nil, err
 	}

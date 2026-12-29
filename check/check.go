@@ -450,7 +450,10 @@ func (c *checker) addOsConsts(p *pkg, add func(string, ast.Pos, any)) {
 		}
 	}
 	for _, nc := range []struct{ name, val string }{{"GOOS", osName}, {"GOARCH", archName}} {
-		if _, dup := p.objs[nc.name]; dup {
+		if dup, ok := p.objs[nc.name]; ok {
+			if co, ok := dup.(*constObj); ok && co.d != nil {
+				c.errf(co.d.Pos, "os.%s is provided by the compiler for the target; don't declare it", nc.name)
+			}
 			continue
 		}
 		d := &ast.ConstDecl{Name: nc.name, Pos: pos, Value: &ast.BasicLit{Pos: pos, Kind: ast.StringLit, Str: nc.val, Text: strconv.Quote(nc.val)}}
@@ -463,6 +466,27 @@ func (c *checker) otherLabel(pkgPath, name string) string {
 		return ""
 	}
 	return c.in.Other[pkgPath+"\x00"+name]
+}
+
+// otherAny is the label for name in any package, only when every
+// package that has it elsewhere agrees on the label.
+func (c *checker) otherAny(name string) string {
+	if c.in == nil || c.in.Other == nil {
+		return ""
+	}
+	suffix := "\x00" + name
+	label := ""
+	for k, v := range c.in.Other {
+		if !strings.HasSuffix(k, suffix) {
+			continue
+		}
+		if label == "" {
+			label = v
+		} else if label != v {
+			return ""
+		}
+	}
+	return label
 }
 
 func (c *checker) targetLabel() string {

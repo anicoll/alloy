@@ -162,10 +162,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 // AnalyzeFor is Analyze for one target.
 func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *Analysis) {
 	parsedStd()
-	a = &Analysis{Info: &check.Info{}, Sources: map[string][]byte{}, Std: map[string][]*ast.File{"prelude": stdCache.prelude}}
-	for k, v := range stdCache.std {
-		a.Std[k] = v
-	}
+	a = &Analysis{Info: &check.Info{}, Sources: map[string][]byte{}, Std: map[string][]*ast.File{}}
 	for k, v := range stdCache.sources {
 		a.Sources[k] = v
 	}
@@ -185,6 +182,10 @@ func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *A
 			prelude = append(prelude, f)
 		}
 	}
+	a.Std["prelude"] = prelude
+	for k, v := range stdIn {
+		a.Std[k] = v
+	}
 	z := &analyzer{overlay: overlay, a: a, tgt: tgt, other: map[string]string{}, in: check.Input{Prelude: prelude, Std: stdIn, StdNames: stdNames(&tgt), User: map[string][]*ast.File{}, Info: a.Info, TargetOS: tgt.OS, TargetArch: tgt.Arch}}
 	defer func() {
 		// Half-written code must not take the editor's server down.
@@ -201,9 +202,18 @@ func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *A
 	}
 	main := []*ast.File{this}
 	alone := false
+	focusedMismatch := false
+	if fc, _ := target.ConstraintOf(filepath.Base(file)); !fc.Matches(tgt) {
+		alone = true
+		focusedMismatch = true
+	}
 	var others []*ast.File
 	for _, name := range z.names(dir) {
 		if name == file {
+			continue
+		}
+		if focusedMismatch {
+			z.excluded(name, "")
 			continue
 		}
 		if !target.Source(filepath.Base(name), &z.tgt, testSource(file)) {
@@ -258,7 +268,7 @@ func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *A
 	project, err := mod.Load(dir)
 	if err == nil && project != nil {
 		a.cache, queue = project.Cache, nil
-		a.dirs, err = loadModules(project, &z.in, dir, read)
+		a.dirs, err = loadModules(project, &z.in, dir, z.other, read)
 	}
 	if err != nil {
 		// The imports that need the project say what is wrong with it. The

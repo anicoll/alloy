@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/anicoll/alloy/doc"
 	"github.com/anicoll/alloy/driver"
 	"github.com/anicoll/alloy/mod"
+	"github.com/anicoll/alloy/target"
 )
 
 // docCommand is "alloyc doc [package[.Symbol] | dir [Symbol]]".
@@ -137,6 +139,42 @@ func addLends(p *doc.Package, errs io.Writer) (unknown, some []string, err error
 	for pos, l := range lends {
 		at[key(pos.File, pos.Line, pos.Col)] = l
 	}
+	host := target.Host()
+	seenC := map[target.Constraint]bool{}
+	var extra []target.Constraint
+	for _, list := range [][]doc.Symbol{p.Symbols, p.Hidden} {
+		for _, s := range list {
+			for _, pl := range s.Placements() {
+				c := pl.Constraint
+				if c.Label() == "" || c.Matches(host) || seenC[c] {
+					continue
+				}
+				seenC[c] = true
+				extra = append(extra, c)
+			}
+		}
+	}
+	for _, c := range extra {
+		rep := ""
+		switch {
+		case c.OS != "" && c.Arch != "":
+			rep = c.OS + "/" + c.Arch
+		case c.OS != "":
+			rep = c.OS + "/" + runtime.GOARCH
+		case c.Arch != "":
+			rep = runtime.GOOS + "/" + c.Arch
+		}
+		more, err := driver.LendsTarget(p.Dir, io.Discard, rep)
+		if err != nil {
+			continue
+		}
+		for pos, l := range more {
+			k := key(pos.File, pos.Line, pos.Col)
+			if _, ok := at[k]; !ok {
+				at[k] = l
+			}
+		}
+	}
 	for _, list := range [][]doc.Symbol{p.Symbols, p.Hidden} {
 		for i := range list {
 			s := &list[i]
@@ -144,6 +182,14 @@ func addLends(p *doc.Package, errs io.Writer) (unknown, some []string, err error
 				continue
 			}
 			l, ok := at[key(s.File, s.Line, s.Col)]
+			if !ok {
+				for _, pl := range s.Placements() {
+					l, ok = at[key(pl.File, pl.Line, pl.Col)]
+					if ok {
+						break
+					}
+				}
+			}
 			s.Lends = l.Says
 			if !ok {
 				unknown = append(unknown, s.Name)

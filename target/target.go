@@ -83,6 +83,10 @@ var suffixes = []struct {
 	{"_linux_arm64", Constraint{"linux", "arm64"}},
 	{"_darwin_amd64", Constraint{"darwin", "amd64"}},
 	{"_darwin_arm64", Constraint{"darwin", "arm64"}},
+	{"_amd64_linux", Constraint{"linux", "amd64"}},
+	{"_arm64_linux", Constraint{"linux", "arm64"}},
+	{"_amd64_darwin", Constraint{"darwin", "amd64"}},
+	{"_arm64_darwin", Constraint{"darwin", "arm64"}},
 	{"_linux", Constraint{"linux", ""}},
 	{"_darwin", Constraint{"darwin", ""}},
 	{"_amd64", Constraint{"", "amd64"}},
@@ -100,11 +104,14 @@ func ConstraintOf(name string) (Constraint, bool) {
 	if !strings.HasSuffix(base, ".alloy") {
 		return Constraint{}, false
 	}
-	test := strings.HasSuffix(base, "_test.alloy")
-	stem := strings.TrimSuffix(base, ".alloy")
-	stem = strings.TrimSuffix(stem, "_test")
+	rawStem := strings.TrimSuffix(base, ".alloy")
+	test := strings.HasSuffix(rawStem, "_test") && len(rawStem) > len("_test")
+	stem := rawStem
+	if test {
+		stem = strings.TrimSuffix(stem, "_test")
+	}
 	for _, s := range suffixes {
-		if strings.HasSuffix(stem, s.suffix) {
+		if len(stem) > len(s.suffix) && strings.HasSuffix(stem, s.suffix) {
 			return s.c, test
 		}
 	}
@@ -134,7 +141,7 @@ func IsTest(name string) bool {
 	if i := strings.LastIndexByte(base, '/'); i >= 0 {
 		base = base[i+1:]
 	}
-	return strings.HasSuffix(base, "_test.alloy")
+	return strings.HasSuffix(base, "_test.alloy") && len(base) > len("_test.alloy")
 }
 
 // IsSource reports whether name is a .alloy file, tests included iff tests.

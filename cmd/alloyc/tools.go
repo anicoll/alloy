@@ -216,7 +216,7 @@ func joinedLevels(args []string) []string {
 }
 
 func testCmd(args []string, stdout, stderr io.Writer) int {
-	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-bench name] [-inputs n] [-replay token] [-seed n] [dir | dir/...]")
+	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-bench name] [-inputs n] [-target] [-replay token] [-seed n] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
 	only := f.String("run", "", "only tests whose name contains this")
 	timeout := f.Duration("timeout", time.Minute, "time limit of one test")
@@ -259,7 +259,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	var dirs []string
 	for _, p := range paths {
 		if root, ok := strings.CutSuffix(p, "/..."); ok {
-			found, err := driver.TestDirs(root)
+			found, err := driver.TestDirs(root, parsedTarget)
 			if err != nil {
 				fmt.Fprintln(stderr, "alloyc:", err)
 				return 1

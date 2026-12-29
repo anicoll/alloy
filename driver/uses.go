@@ -55,7 +55,7 @@ func ReportUses(dir, module string, w io.Writer) error {
 		}
 		l.in.User[""] = []*ast.File{l.parse("main.alloy", []byte(main+")\n\nfunc main() {}\n"))}
 		var failed error
-		_, err = loadModules(p, &l.in, p.Root, func(dir, key string) []*ast.File {
+		_, err = loadModules(p, &l.in, p.Root, l.other, func(dir, key string) []*ast.File {
 			files, err := l.dirFiles(dir, false, key)
 			if err != nil {
 				failed = err

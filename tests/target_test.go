@@ -103,4 +103,81 @@ func TestTargetFiles(t *testing.T) {
 	} else {
 		r.run(d, 1, args("check ."), "name exists only on linux/arm64")
 	}
+
+	// A build for another system refuses: the clang here builds for this
+	// machine, and -target must agree with it.
+	d = dir("buildother", map[string]string{
+		"main.alloy": "package main\n\nfunc main() {}\n",
+	})
+	r.run(d, 1, args("build -target="+otherOS+"/"+otherArch+" ."), "ALLOYC_CC")
+
+	// -target with no value is an error, not this machine silently.
+	r.run(d, 1, args("check -target"), "-target needs a target")
+	r.run(d, 1, args("check -target= ."), "-target needs a target")
+
+	// A method only on the other operating system says so.
+	d = dir("missingmethod", map[string]string{
+		"main.alloy":              "package main\n\nimport \"fmt\"\n\ntype W struct { N int }\n\nfunc main() { w := W{N: 1}; fmt.Println(w.Only()) }\n",
+		"a_" + otherOS + ".alloy": "package main\n\nfunc (w W) Only() string { return \"x\" }\n",
+	})
+	r.run(d, 1, args("check ."), "Only exists only on "+otherOS)
+	r.run(d, 0, args("check -target="+otherOS+" ."))
+
+	// A dir whose files are all for the other system says so.
+	d = dir("onlyother", map[string]string{
+		"app_" + otherOS + ".alloy": "package main\n\nfunc main() {}\n",
+	})
+	r.run(d, 1, args("check ."), "no .alloy files for", otherOS)
+
+	// Naming a _test.alloy file directly is refused.
+	d = dir("explicit", map[string]string{
+		"main_test.alloy": "package main\n\nfunc main() {}\n",
+	})
+	r.run(d, 1, args("check main_test.alloy"), "_test.alloy")
+
+	// A relative import whose files are all for the other system says so.
+	d = dir("relonly", map[string]string{
+		"main.alloy":                    "package main\n\nimport \"./lib\"\n\nfunc main() { _ = lib.F() }\n",
+		"lib/lib_" + otherOS + ".alloy": "package lib\n\nfunc F() int { return 1 }\n",
+	})
+	r.run(d, 1, args("check ."), "files are for "+otherOS)
+
+	// The same through a module import.
+	moduleCache(t)
+	modRoot := t.TempDir()
+	appD := filepath.Join(modRoot, "app")
+	depD := filepath.Join(modRoot, "dep")
+	writeTree(t, depD, map[string]string{
+		"alloy.mod":                 "module example.com/bob/dep\n",
+		"dep_" + otherOS + ".alloy": "package dep\n\nfunc F() int { return 1 }\n",
+	})
+	writeTree(t, appD, map[string]string{
+		"alloy.mod":  "module example.com/ann/app\n\nrequire example.com/bob/dep v1.0.0\nreplace example.com/bob/dep => ../dep\n",
+		"main.alloy": "package main\n\nimport \"example.com/bob/dep\"\n\nfunc main() { _ = dep.F() }\n",
+	})
+	r.run(appD, 1, args("check ."), "files are for "+otherOS)
+
+	// A name only on two other systems lists both, in file order.
+	d = dir("twoonly", map[string]string{
+		"main.alloy":              mainPrint("Two()"),
+		"a_" + otherOS + ".alloy": "package main\n\nfunc Two() string { return \"a\" }\n",
+		"b_" + hostOS + "_" + otherArch + ".alloy": "package main\n\nfunc Two() string { return \"b\" }\n",
+	})
+	r.run(d, 1, args("check -target="+hostOS+"/"+hostArch+" ."), "Two exists only on "+otherOS+", "+hostOS+"/"+otherArch)
+
+	// A method defined for both systems is known whichever file a doc
+	// listing happens to name first.
+	d = dir("docboth", map[string]string{
+		"w.alloy":        "package foo\n\ntype W struct { Name string }\n",
+		"a_linux.alloy":  "package foo\n\nfunc (w W) Area() string { return w.Name }\n",
+		"a_darwin.alloy": "package foo\n\nfunc (w W) Area() string { return w.Name }\n",
+	})
+	got := r.run(d, 0, args("doc ."))
+	if !strings.Contains(got, "Area") {
+		t.Errorf("doc without Area:\n%s", got)
+	}
+	if strings.Contains(got, "isn't known") {
+		t.Errorf("doc says Area isn't known:\n%s", got)
+	}
+
 }

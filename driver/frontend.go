@@ -50,10 +50,10 @@ type loader struct {
 func (l *loader) parse(name string, src []byte) *ast.File { return parser.ParseFile(name, src, &l.d) }
 
 func source(name string) bool {
-	return strings.HasSuffix(name, ".alloy") && !strings.HasSuffix(name, "_test.alloy")
+	return strings.HasSuffix(name, ".alloy") && !target.IsTest(name)
 }
 
-func testSource(name string) bool { return strings.HasSuffix(name, "_test.alloy") }
+func testSource(name string) bool { return target.IsTest(name) }
 
 // noteOther records the top-level names of f under its constraint label.
 func noteOther(other map[string]string, key string, f *ast.File, label string) {
@@ -64,9 +64,7 @@ func noteOther(other map[string]string, key string, f *ast.File, label string) {
 		var name string
 		switch d := d.(type) {
 		case *ast.FuncDecl:
-			if d.Recv == nil {
-				name = d.Name
-			}
+			name = d.Name
 		case *ast.TypeDecl:
 			name = d.Name
 		case *ast.ConstDecl:
@@ -76,13 +74,45 @@ func noteOther(other map[string]string, key string, f *ast.File, label string) {
 			continue
 		}
 		k := key + "\x00" + name
-		if _, dup := other[k]; !dup {
+		if old, dup := other[k]; dup {
+			other[k] = joinLabel(old, label)
+		} else {
 			other[k] = label
 		}
 	}
 }
 
 func (l *loader) noteOther(key string, f *ast.File, label string) { noteOther(l.other, key, f, label) }
+
+// joinLabel adds label to a ", "-joined list of distinct labels.
+func joinLabel(old, label string) string {
+	for _, s := range strings.Split(old, ", ") {
+		if s == label {
+			return old
+		}
+	}
+	return old + ", " + label
+}
+
+// labelsFor is the sorted distinct labels recorded for key in other.
+func labelsFor(other map[string]string, key string) []string {
+	seen := map[string]bool{}
+	var out []string
+	prefix := key + "\x00"
+	for k, v := range other {
+		if !strings.HasPrefix(k, prefix) {
+			continue
+		}
+		for _, s := range strings.Split(v, ", ") {
+			if s != "" && !seen[s] {
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 // embeddedPrelude parses the prelude, which is always needed. It runs
 // before the user's packages are loaded: loadModules counts prelude
@@ -447,11 +477,19 @@ func (l *loader) user(input string) error {
 			main = l.partitionStdSiblings(input, main)
 		}
 		if len(main) == 0 && l.stdImp == "" {
+			if l.tgt != nil {
+				if labs := labelsFor(l.other, ""); len(labs) > 0 {
+					return fmt.Errorf("%s: no .alloy files for %s; the files here are for %s", input, l.tgt.String(), strings.Join(labs, ", "))
+				}
+			}
 			return fmt.Errorf("%s: no .alloy files", input)
 		}
 	} else {
 		if !strings.HasSuffix(input, ".alloy") {
 			return fmt.Errorf("%s: not a .alloy file or a directory", input)
+		}
+		if target.IsTest(input) && !l.tests {
+			return fmt.Errorf("%s is a _test.alloy file, which builds leave out: name its directory, or use alloyc test", input)
 		}
 		src, err := os.ReadFile(input)
 		if err != nil {
@@ -467,7 +505,7 @@ func (l *loader) user(input string) error {
 	}
 	if project != nil {
 		var failed error
-		_, err := loadModules(project, &l.in, root, func(dir, key string) []*ast.File {
+		_, err := loadModules(project, &l.in, root, l.other, func(dir, key string) []*ast.File {
 			files, err := l.dirFiles(dir, false, key)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				failed = err
@@ -496,6 +534,14 @@ func (l *loader) user(input string) error {
 				}
 				files, err := l.dirFiles(filepath.Join(root, filepath.FromSlash(key)), false, key)
 				if err != nil || len(files) == 0 {
+					if err == nil && len(files) == 0 {
+						if labs := labelsFor(l.other, key); len(labs) > 0 {
+							if l.in.Imports == nil {
+								l.in.Imports = map[check.Import]check.Imported{}
+							}
+							l.in.Imports[check.Import{From: from, Path: im.Path}] = check.Imported{Err: fmt.Sprintf("package %q not found: its files are for %s only (this build is for %s)", im.Path, strings.Join(labs, ", "), inputTargetLabel(&l.in))}
+						}
+					}
 					continue // the checker reports the import
 				}
 				l.in.User[key] = files
@@ -537,8 +583,8 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 		}
 		tgt = parsed
 	} else if upTo == stageAll {
-		if tc, err := newToolchain(*o); err == nil {
-			tgt = target.Target{OS: tc.os, Arch: tc.arch}
+		if probed, err := probeClangTarget(*o); err == nil {
+			tgt = probed
 		} else {
 			tgt = target.Host()
 		}

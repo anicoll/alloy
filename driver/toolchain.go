@@ -14,11 +14,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anicoll/alloy"
 	"github.com/anicoll/alloy/codegen"
 	"github.com/anicoll/alloy/mod"
+	"github.com/anicoll/alloy/target"
 )
 
 // toolchain is clang plus the flags every object is built with.
@@ -48,6 +50,61 @@ func clangMajor(out string) (int, bool) {
 		return 0, false
 	}
 	return major, true
+}
+
+type probeResult struct {
+	tgt target.Target
+	err error
+}
+
+var probeMu sync.Mutex
+var probes = map[string]probeResult{}
+
+// probeClangTarget is the lightweight clang probe for the frontend: it
+// names the target ALLOYC_CC builds for, memoized by the env value.
+func probeClangTarget(o Options) (target.Target, error) {
+	key := os.Getenv("ALLOYC_CC")
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	if r, ok := probes[key]; ok {
+		return r.tgt, r.err
+	}
+	name := key
+	if name == "" {
+		name = "clang"
+	}
+	cc, err := exec.LookPath(name)
+	if err != nil {
+		err = fmt.Errorf("C compiler %q not found: alloyc needs clang %d or later to build programs; install it (e.g. sudo apt-get install clang-%d lld-%d) or set ALLOYC_CC to a clang %d or later binary", name, minClangMajor, minClangMajor, minClangMajor, minClangMajor)
+		probes[key] = probeResult{err: err}
+		return target.Target{}, err
+	}
+	v, err := exec.Command(cc, "--version").Output()
+	if err != nil {
+		err = fmt.Errorf("%s --version: %w", cc, err)
+		probes[key] = probeResult{err: err}
+		return target.Target{}, err
+	}
+	goos, goarch := clangTarget(string(v))
+	tgt := target.Target{OS: goos, Arch: goarch}
+	probes[key] = probeResult{tgt: tgt}
+	return tgt, nil
+}
+
+// checkBuildTarget refuses a -target that the C compiler won't build for.
+func checkBuildTarget(o *Options, tc *toolchain) error {
+	if o.Target == "" {
+		return nil
+	}
+	parsed, err := target.Parse(o.Target, target.Host())
+	if err != nil {
+		return err
+	}
+	want := target.Target{OS: tc.os, Arch: tc.arch}
+	if parsed != want {
+		return fmt.Errorf("-target=%s, but %s builds for %s: name the other system's clang in ALLOYC_CC to build for it, and let -target agree with it", o.Target, tc.cc, want.String())
+	}
+	return nil
 }
 
 func newToolchain(o Options) (*toolchain, error) {

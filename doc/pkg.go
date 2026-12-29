@@ -16,6 +16,13 @@ import (
 	"github.com/anicoll/alloy/target"
 )
 
+// Placement is one place a symbol is declared, with its file's constraint.
+type Placement struct {
+	File       string
+	Line, Col  int
+	Constraint target.Constraint
+}
+
 // Symbol is one exported declaration of a package.
 type Symbol struct {
 	Name string // "Split", or "Builder.Write" for a method
@@ -30,8 +37,13 @@ type Symbol struct {
 	// Whoever makes the package fills it in: it takes a compiler.
 	Lends []string
 	// Target is "" for every target, else where this symbol exists.
-	Target string
+	Target     string
+	placements []Placement
 }
+
+// Placements are the places this symbol is declared, one per file it
+// merges from.
+func (s Symbol) Placements() []Placement { return s.placements }
 
 // Package is what there is to say about a package.
 type Package struct {
@@ -203,6 +215,7 @@ func load(files []source, prelude bool) (*Package, error) {
 		}
 		add := func(s Symbol, pos ast.Pos) {
 			s.File, s.Line, s.Col, s.Doc = pos.File, pos.Line, pos.Col, CommentLines(lines, pos.Line)
+			s.placements = []Placement{{File: pos.File, Line: pos.Line, Col: pos.Col, Constraint: f.c}}
 			syms = append(syms, &ent{s, copySet(fileSet)})
 		}
 		for _, decl := range tree.Decls {
@@ -221,6 +234,7 @@ func load(files []source, prelude bool) (*Package, error) {
 					add(s, x.Pos)
 				} else {
 					s.File, s.Line, s.Col = x.Pos.File, x.Pos.Line, x.Pos.Col
+					s.placements = []Placement{{File: x.Pos.File, Line: x.Pos.Line, Col: x.Pos.Col, Constraint: f.c}}
 					hids = append(hids, &ent{s, copySet(fileSet)})
 				}
 			case *ast.ConstDecl:
@@ -243,6 +257,7 @@ func load(files []source, prelude bool) (*Package, error) {
 				for t := range e.set {
 					old.set[t] = true
 				}
+				old.sym.placements = append(old.sym.placements, e.sym.placements...)
 				if old.sym.Doc == "" {
 					old.sym.Doc = e.sym.Doc
 				}

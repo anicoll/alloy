@@ -54,6 +54,10 @@ func TestConstraintOf(t *testing.T) {
 		"a_linux_arm64_test.alloy": {Constraint{"linux", "arm64"}, true},
 		"a_test.alloy":             {Constraint{}, true},
 		"a_windows.alloy":          {Constraint{}, false},
+		"a_amd64_linux.alloy":      {Constraint{"linux", "amd64"}, false},
+		"a_arm64_darwin.alloy":     {Constraint{"darwin", "arm64"}, false},
+		"_test.alloy":              {Constraint{}, false},
+		"_linux.alloy":             {Constraint{}, false},
 		"a.txt":                    {Constraint{}, false},
 		"dir/a_darwin.alloy":       {Constraint{"darwin", ""}, false},
 	} {
@@ -90,7 +94,10 @@ func TestMatchesAndSource(t *testing.T) {
 	if !Source("a_linux.alloy", &linuxArm, false) || Source("a_darwin.alloy", &linuxArm, false) || Source("a_linux_test.alloy", &linuxArm, false) || !Source("a_linux_test.alloy", &linuxArm, true) || Source("a.txt", &linuxArm, true) {
 		t.Error("Source with target")
 	}
-	if !IsTest("x_test.alloy") || IsTest("x.alloy") || !IsSource("x.alloy", false) || IsSource("x_test.alloy", false) || !IsSource("x_test.alloy", true) || IsSource("x.txt", true) {
+	if !IsTest("x_test.alloy") || IsTest("x.alloy") || IsTest("_test.alloy") || !IsSource("x.alloy", false) || IsSource("x_test.alloy", false) || !IsSource("x_test.alloy", true) || IsSource("x.txt", true) {
 		t.Error("IsTest/IsSource")
+	}
+	if IsTest("_test.alloy") || !Source("_test.alloy", &linuxArm, false) || !Source("_linux.alloy", &linuxArm, false) {
+		t.Error("bare suffix names are ordinary source")
 	}
 }

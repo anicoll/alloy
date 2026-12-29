@@ -587,7 +587,24 @@ func (f *fn) noMember(o *opd, name string, pos ast.Pos) *opd {
 		t = t.Elem
 	}
 	r := f.bad(pos, "%s has no field or method %s (it's %s)", o.text(), name, an(c.ts(t)))
+	other := ""
+	if t.Named != nil {
+		if to, ok := t.Named.Origin.(*typeObj); ok && to.pkg != nil {
+			other = c.otherLabel(to.pkg.path, name)
+		}
+		if other == "" {
+			other = c.otherLabel(strings.TrimSuffix(t.Named.Pkg, "."), name)
+		}
+	}
+	if other == "" && f.pkg != nil {
+		other = c.otherLabel(f.pkg.path, name)
+	}
+	if other == "" {
+		other = c.otherAny(name)
+	}
 	switch {
+	case other != "":
+		r.help(f, name+" exists only on "+other+"; this build is for "+c.targetLabel())
 	case (c.isPrelude(t, "Option") || c.isPrelude(t, "Result")) && f.hasMember(t.Named.Args[0], name):
 		r.help(f, "the value inside has it; take it out with ?, match, if Some(x) := .. or .unwrap()")
 	case strings.EqualFold(name, "len") || strings.EqualFold(name, "length") || strings.EqualFold(name, "size"):

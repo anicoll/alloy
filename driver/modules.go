@@ -22,7 +22,7 @@ import (
 // full import path. root is the main package's directory, as file names are to
 // be written, and read parses the package in a directory. It returns the
 // directories of the packages imported by their full path.
-func loadModules(p *mod.Project, in *check.Input, root string, read func(dir, key string) []*ast.File) (map[importSite]string, error) {
+func loadModules(p *mod.Project, in *check.Input, root string, other map[string]string, read func(dir, key string) []*ast.File) (map[importSite]string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -76,7 +76,11 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir, ke
 					files := read(name, t.Path)
 					switch {
 					case len(files) == 0:
-						in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" not found: there are no .alloy files in " + name}
+						if labs := labelsFor(other, t.Path); len(labs) > 0 {
+							in.Imports[site] = check.Imported{Err: fmt.Sprintf("package %q not found: its files are for %s only (this build is for %s)", im.Path, strings.Join(labs, ", "), inputTargetLabel(in))}
+						} else {
+							in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" not found: there are no .alloy files in " + name}
+						}
 						continue
 					case slices.ContainsFunc(files, func(f *ast.File) bool { return f != nil && f.Package == "main" }):
 						in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" is package main, which can't be imported"}
@@ -101,6 +105,18 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir, ke
 }
 
 type importSite struct{ dir, path string }
+
+// inputTargetLabel is "os/arch" from in, with host parts filled in.
+func inputTargetLabel(in *check.Input) string {
+	t := target.Host()
+	if in.TargetOS != "" {
+		t.OS = in.TargetOS
+	}
+	if in.TargetArch != "" {
+		t.Arch = in.TargetArch
+	}
+	return t.String()
+}
 
 // prefixes names the symbols and types of each package after it, or after its
 // whole path in quotes when the name alone could be taken for another's: two

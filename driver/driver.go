@@ -112,6 +112,9 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 	var target codegen.Options
 	tc, tcErr := newToolchain(*o)
 	if tcErr == nil {
+		if err := checkBuildTarget(o, tc); err != nil {
+			return err
+		}
 		if objs, target, tcErr = tc.prepare(); tcErr != nil && o.Emit != "llvm" {
 			return tcErr
 		}
