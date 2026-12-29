@@ -532,6 +532,10 @@ func (f *fn) place(e ast.Expr) *opd {
 			}
 			return c.badOpd(id.Pos)
 		}
+		if v.fields != nil {
+			f.errf(id.Pos, "can't assign to %s: it is a compile-time loop variable", id.Name)
+			return c.badOpd(id.Pos)
+		}
 		o := f.varOpd(v, id.Pos)
 		if v.t == c.bad {
 			return c.badOpd(id.Pos)
@@ -1020,6 +1024,10 @@ func (f *fn) rangeStmt(s *ast.RangeStmt) {
 		s = rangePatterns(s)
 	}
 	b := f.block(func() {
+		if kind, call, ok := f.fieldsCall(s.X); ok {
+			f.fieldsLoop(s, kind, call)
+			return
+		}
 		o := f.expr(s.X, nil)
 		if o.isBad(c) {
 			f.quietly(func() { // names in the body still count as used

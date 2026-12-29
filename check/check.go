@@ -200,10 +200,12 @@ type checker struct {
 
 	gen map[string]*hir.Func // clone$T, eq$T, ...
 
-	localTypes map[localKey]*typeObj
-	convs      []*ifaceConv
-	promos     map[promoKey]*promotion
-	jsonInsts  map[jsonKey]*inst // the functions written for std/json
+	localTypes  map[localKey]*typeObj
+	convs       []*ifaceConv
+	promos      map[promoKey]*promotion
+	jsonInsts   map[jsonKey]*inst           // the functions written for std/json
+	fieldsTypes map[*types.Type]*types.Type // synthetic fields loop variable types
+	loopBinds   map[string]*ast.BindPat     // stable payload bindings of variants rounds
 
 	ifaces    map[*types.Type]*ifaceInfo
 	vtables   []*hir.VTable

@@ -88,10 +88,11 @@ type variable struct {
 	noUse bool // no complaint when unused
 	// For func values: what is known about the closure.
 	clo     cloKind
-	borrows bool   // holds a closure that borrows
-	window  bool   // holds xs[a:b]
-	recast  bool   // a &mut Iface made from a value of another interface
-	whole   string // a pattern binding: the owned local it is a part of
+	borrows bool       // holds a closure that borrows
+	window  bool       // holds xs[a:b]
+	recast  bool       // a &mut Iface made from a value of another interface
+	whole   string     // a pattern binding: the owned local it is a part of
+	fields  *fieldsVar // a fields/variants loop variable (check/fields.go)
 }
 
 type cloKind int
@@ -382,6 +383,12 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 	}
 	c, p := f.c, f.parent
 	outer.used = true
+	if outer.fields != nil {
+		f.errf(pos, "%s is a compile-time loop variable and can't be used in a func", outer.name)
+		v := &variable{name: outer.name, pos: outer.pos, t: c.bad, fn: f, param: outer.param, used: true, local: &hir.Local{Name: outer.name, Type: c.bad, Pos: pos}}
+		f.caps[outer] = v
+		return v
+	}
 	key := capKey{f.lit, outer.pos, outer.name}
 	from := p.varOpd(outer, pos)
 	v := &variable{name: outer.name, pos: outer.pos, t: outer.t, fn: f, param: outer.param, used: true, clo: outer.clo, recast: outer.recast}
