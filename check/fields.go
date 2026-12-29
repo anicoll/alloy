@@ -476,9 +476,13 @@ func (f *fn) fieldsBodyOnce(s *ast.RangeStmt, varName string, pos ast.Pos, vt *t
 	})
 }
 
-// unrollLoop emits the counted loop whose body dispatches on the counter to
+// unrollLoop emits the counted loop whose body switches on the counter to
 // the round blocks. Rounds are checked inside the jump scope, so break and
-// continue in a round find this loop's label.
+// continue in a round find this loop's label. The switch is a hir.Match —
+// the shape switchBody lowers an int switch to, lowering to a mir.Switch —
+// built around the already-checked rounds, so it adds no jump scope of its
+// own: a break or continue in a round still targets this loop, labelled or
+// not, as it does inside the match of a variants round.
 func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) *hir.Block, burn func()) {
 	c := f.c
 	i := f.hidden("i", f.intOpd(0, pos))
@@ -496,13 +500,17 @@ func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) 
 			rounds = append(rounds, round(k))
 		}
 		loop.Body = f.block(func() {
-			els := &hir.Block{}
-			for k := n - 1; k >= 0; k-- {
-				cond := &hir.Binary{T: ht(c.tBool, pos), Op: "==", X: f.take(i, ""), Y: f.intConst(int64(k), pos)}
-				blk := &hir.Block{Stmts: []hir.Stmt{&hir.IfStmt{Cond: cond, Then: rounds[k], Else: els}}}
-				els = blk
+			if n == 0 {
+				f.emit(&hir.BlockStmt{Block: &hir.Block{}})
+				return
 			}
-			f.emit(&hir.BlockStmt{Block: els})
+			m := &hir.Match{T: ht(c.tVoid, pos), X: i.x, Exhaustive: true}
+			for k := 0; k < n; k++ {
+				pat := &hir.ConstPat{Value: &hir.Const{T: ht(c.tInt, pos), V: int64(k)}}
+				m.Arms = append(m.Arms, &hir.Arm{Pat: pat, Body: f.stmtsExpr(rounds[k], false, pos)})
+			}
+			m.Arms = append(m.Arms, &hir.Arm{Pat: &hir.WildPat{}, Body: f.stmtsExpr(&hir.Block{}, false, pos)})
+			f.emit(&hir.ExprStmt{X: m, Pos: pos})
 		})
 		loop.Post = f.block(func() { f.emit(f.incr(i, 1)) })
 	})
