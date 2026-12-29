@@ -342,6 +342,12 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 		c.noteFunc(h.obj, pos)
 	}
 	if h == nil {
+		// A constant string receiver clones to itself: cloning a constant
+		// is the constant. Checked before an untyped receiver is
+		// materialised below, which would drop its cv and allocate.
+		if name == "clone" && len(args) == 0 && o.cv != nil && o.cv.Kind() == constant.String {
+			return konst(constant.MakeString(constant.StringVal(o.cv)), utNone, c.tString, pos)
+		}
 		if o.t == nil {
 			x := f.toValue(o)
 			n := o.name

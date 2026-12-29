@@ -418,6 +418,105 @@ func main() { fmt.Println(f("hello")) }`,
 	fieldsRejects(t, `func main() { fmt.Println("hello"[-1:2]) }`, "index -1 is out of range")
 }
 
+// walkOwnHIR is walkHIR without descending into called functions: only
+// the root body's own nodes are visited.
+func walkOwnHIR(v reflect.Value, seen map[uintptr]bool, visit func(any)) {
+	if !v.IsValid() {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		if v.Kind() == reflect.Ptr {
+			p := v.Pointer()
+			if seen[p] {
+				return
+			}
+			seen[p] = true
+		}
+		if _, isFunc := v.Interface().(*hir.Func); isFunc {
+			return
+		}
+		visit(v.Interface())
+		walkOwnHIR(v.Elem(), seen, visit)
+	case reflect.Struct:
+		if v.Type().PkgPath() != reflect.TypeOf(hir.Block{}).PkgPath() {
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath != "" {
+				continue
+			}
+			walkOwnHIR(v.Field(i), seen, visit)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			walkOwnHIR(v.Index(i), seen, visit)
+		}
+	}
+}
+
+// callsInMainBody counts calls whose callee symbol contains sub in
+// main.main's own body, and collects its string constants there.
+func callsInMainBody(p *hir.Program, sub string) (int, map[string]bool) {
+	calls := 0
+	strs := map[string]bool{}
+	for _, fn := range p.Funcs {
+		if fn.Sym != "main.main" || fn.Body == nil {
+			continue
+		}
+		walkOwnHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(n any) {
+			switch n := n.(type) {
+			case *hir.Call:
+				if n.Fn != nil && strings.Contains(n.Fn.Sym, sub) {
+					calls++
+				}
+			case *hir.Const:
+				if s, ok := n.V.(string); ok {
+					strs[s] = true
+				}
+			}
+		})
+	}
+	return calls, strs
+}
+
+// clone of a constant string is the constant itself: no clone call remains
+// in main's body, and the result still typechecks as an owned string in a
+// declaration and an assignment. Clone of a non-constant still calls the
+// generated clone, which allocates.
+func TestConstStringClone(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`func main() {
+	s := "hello"[1:3].clone()
+	name := "x"
+	name = "years".clone()
+	fmt.Println(s, name)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n, _ := callsInMainBody(p, "clone"); n != 0 {
+		t.Errorf("constant string clone left %d clone calls in main, want 0", n)
+	}
+	_, strs := callsInMainBody(p, "clone")
+	for _, want := range []string{"el", "years"} {
+		if !strs[want] {
+			t.Errorf("no constant string %q in main body (consts %v)", want, strs)
+		}
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func f(s string) string { return s.clone() }
+func main() { fmt.Println(f("hello")) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "clone"); n == 0 {
+		t.Error("clone of a non-constant string folded; want the runtime clone call")
+	}
+}
+
 // strings.Index on two constant strings folds to the constant byte index
 // (found, absent, empty needle, empty haystack) and leaves no call. A
 // non-constant argument keeps the call, and a user-written Index never
