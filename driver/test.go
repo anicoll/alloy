@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -54,7 +55,9 @@ func TestDirs(root string) ([]string, error) {
 
 // testMain gives the main package a main that runs the test or benchmark named
 // by its first argument. The program's own main is kept under another name, so
-// that what only it uses stays used.
+// that what only it uses stays used. Tests of a std package loaded from disk
+// (a white-box _test.alloy beside its sources) run qualified, as P.TestX. A
+// test name declared in both packages produces a duplicate switch case.
 func (l *loader) testMain(input string) (names, benches []string, err error) {
 	for _, f := range l.in.User[""] {
 		if f == nil {
@@ -78,24 +81,65 @@ func (l *loader) testMain(input string) (names, benches []string, err error) {
 			}
 		}
 	}
+	var wbNames, wbBenches []string
+	if l.stdImp != "" {
+		for _, f := range l.in.Std[l.stdImp] {
+			if f == nil || !testSource(f.Path) {
+				continue
+			}
+			for _, d := range f.Decls {
+				fn, ok := d.(*ast.FuncDecl)
+				if !ok || fn.Recv != nil || len(fn.Params) != 1 || len(fn.TypeParams) != 0 {
+					continue
+				}
+				if isTestName(fn.Name, "Test") {
+					wbNames = append(wbNames, fn.Name)
+				} else if isTestName(fn.Name, "Bench") {
+					wbBenches = append(wbBenches, fn.Name)
+				}
+			}
+		}
+	}
 	sort.Strings(names)
 	sort.Strings(benches)
+	sort.Strings(wbNames)
+	sort.Strings(wbBenches)
+	allNames := append(append([]string{}, names...), wbNames...)
+	sort.Strings(allNames)
+	allBenches := append(append([]string{}, benches...), wbBenches...)
+	sort.Strings(allBenches)
 	var b strings.Builder
 	b.WriteString("package main\n\n")
-	if len(names)+len(benches) == 0 {
+	if len(allNames)+len(allBenches) == 0 {
 		b.WriteString("func main() {}\n")
 	} else {
-		b.WriteString("import (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc main() {\n\targs := os.Args()\n\tswitch args[1] {\n")
+		b.WriteString("import (\n\t\"os\"\n\t\"testing\"\n")
+		// The white-box package, when it has tests to call. "os" and
+		// "testing" are already imported above under their own names.
+		if len(wbNames)+len(wbBenches) > 0 && l.stdImp != "os" && l.stdImp != "testing" {
+			if path.Base(l.stdImp) == l.stdPkg {
+				fmt.Fprintf(&b, "\t%q\n", l.stdImp)
+			} else {
+				fmt.Fprintf(&b, "\t%s %q\n", l.stdPkg, l.stdImp)
+			}
+		}
+		b.WriteString(")\n\nfunc main() {\n\targs := os.Args()\n\tswitch args[1] {\n")
 		for _, n := range names {
 			fmt.Fprintf(&b, "\tcase %q:\n\t\tt := testing.T{}\n\t\t%s(t)\n\t\tif t.Failed() {\n\t\t\tos.Exit(1)\n\t\t}\n", n, n)
+		}
+		for _, n := range wbNames {
+			fmt.Fprintf(&b, "\tcase %q:\n\t\tt := testing.T{}\n\t\t%s.%s(t)\n\t\tif t.Failed() {\n\t\t\tos.Exit(1)\n\t\t}\n", n, l.stdPkg, n)
 		}
 		for _, n := range benches {
 			fmt.Fprintf(&b, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s)\n", n, n)
 		}
+		for _, n := range wbBenches {
+			fmt.Fprintf(&b, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s.%s)\n", n, l.stdPkg, n)
+		}
 		b.WriteString("\t}\n}\n")
 	}
 	l.in.User[""] = append(l.in.User[""], l.parse(filepath.Join(input, "alloyc_test_main.alloy"), []byte(b.String())))
-	return names, benches, nil
+	return allNames, allBenches, nil
 }
 
 // isTestName reports whether name is prefix followed by something that doesn't
