@@ -72,8 +72,9 @@ func joinKey(prefix string, name string) string {
 // writeStruct writes the fields of a struct value under prefix. The
 // per-round key selection is inlined: f.name and f.tag are the round's
 // constants, so the exported check and the empty-tag branch are on
-// constants, and untagged fields use f.name itself rather than a
-// cloned effKey result. The joined key is built only under a
+// constants, untagged fields use f.name itself, and a tagged field's
+// effKey parse runs inline (no call, no clone of the extracted name).
+// The joined key is built only under a
 // non-empty prefix, so top-level fields pass f.name as the key with
 // no allocation, and no joinKey call or clone is paid per field. The
 // type dispatch is in the round too: a match on f.value picks the arm
@@ -89,7 +90,15 @@ func writeStruct[T any](out mut string, prefix string, v T) {
 		}
 		name := f.name
 		if f.tag != "" {
-			name = effKey(f.name, f.tag)
+			// effKey's tag parse, inlined: the name checks it repeats are
+			// the guards above, and untagged rounds never reach here
+			// because f.tag is a round constant.
+			if i := strings.Index(f.tag, "kv:\""); i >= 0 {
+				rest := f.tag[i+4:]
+				if j := strings.Index(rest, "\""); j >= 0 {
+					name = rest[:j].clone()
+				}
+			}
 		}
 		key := name
 		if prefix != "" {
