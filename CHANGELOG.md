@@ -9,8 +9,40 @@ promises.
 
 ### Added
 
-- A SQLite driver, `github.com/anicoll/sqlite`, in `drivers/sqlite`: `Open`, `Exec`, `Query` and `QueryRow` over the C library through `ffi`, with typed parameters (`sqlite.Value`) bound to `?` placeholders and typed row getters. It is a dependency, not part of the standard library, so a program that uses it needs `link sqlite3` (in the driver's `alloy.mod`) and an `allow-c` line, and the SQLite development files installed. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
+- `math/big`: arbitrary-precision integers, `Int` only, for the places that
+  need exact arithmetic past 64 bits. It is a value holding its limbs as a
+  `[]uint64`, and the arithmetic methods overwrite the receiver
+  (`z.Add(x, y)`) into fresh limbs, so `z.Add(z, z)` is safe and nothing is
+  aliased. It covers `Add`, `Sub`, `Neg`, `Abs`, `Mul`, `Quo`/`Rem`, `Div`/`Mod`
+  (Euclidean), `Exp`, `ExpMod`, `GCD`, `ModInverse`, `ProbablePrime`, parsing
+  and formatting in bases 2 to 36, and conversion to and from `int64` and
+  `uint64`. Division by zero and the other damaged inputs panic, as in Go;
+  `SetString` returns an `Err` for text it can't read. A 2048-bit `ExpMod`
+  takes about 60 ms. The loops are variable-time, so prime generation and
+  private-key work built on it need a timing review before they are trusted
+  with secrets.
+- `math/big.Rat`: arbitrary-precision rationals a/b, always reduced with
+  a positive denominator and zero as 0/1, built on `Int` above. It covers
+  `SetInt`, `SetInt64`, `SetUint64`, `SetFrac`/`SetFrac64`, `SetFloat64`
+  (exact), `SetString` in base 10 only (fractions a/b and decimals with
+  exponents; other bases, spaces and underscores are refused), `Add`,
+  `Sub`, `Mul`, `Quo`, `Inv`, `Neg`, `Abs`, `Cmp`, `Sign`, `IsInt`,
+  `Num`/`Denom` (which return copies), `String`/`RatString`, and
+  `Float64`/`Float32`/`FloatPrec`. A zero denominator or divisor panics,
+  as in Go. The loops are variable-time, like `Int`'s.
 
+- `math/big.Float`: fixed-precision floating point, sign × mantissa ×
+  2**exp, with the six Go rounding modes and accuracy reporting. It is a
+  value like `Int`, with `mut` methods that overwrite the receiver into
+  fresh limbs, and covers `Add`, `Sub`, `Mul`, `Quo`, `Neg`, `Abs`, `Cmp`,
+  setters (`SetInt`, `SetInt64`, `SetUint64`, `SetFloat64`, `SetString`,
+  `Parse`, `SetPrec`, `SetMode`, `SetMantExp`), `Text` in formats
+  'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
+  `float32` and `float64`. Zero keeps its sign and there are infinities;
+  division by zero yields an infinity, as in Go. At precision 256 an
+  `Add` takes about 100 ns and a `Mul` about 200 ns.
+
+- A SQLite driver, `github.com/anicoll/sqlite`, in `drivers/sqlite`: `Open`, `Exec`, `Query` and `QueryRow` over the C library through `ffi`, with typed parameters (`sqlite.Value`) bound to `?` placeholders and typed row getters. It is a dependency, not part of the standard library, so a program that uses it needs `link sqlite3` (in the driver's `alloy.mod`) and an `allow-c` line, and the SQLite development files installed. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
   with `-against FILE` compares it with an earlier listing, for libraries. See
@@ -47,6 +79,10 @@ promises.
   address may have at once. When all of `MaxConns` are taken, a new connection now
   gets the place of the one that has been idle longest, instead of waiting for it
   to time out.
+- `crypto/pbkdf2`: PBKDF2 (RFC 8018) over `crypto/hmac`, with any of the hashes
+  `hmac` accepts. `Key` takes a new hash, as `hmac.New` does, and is a `Result`:
+  a non-positive iteration count or key length is an `Err`. This is the first
+  step of SCRAM-SHA-256 logins, as PostgreSQL and MongoDB use.
 
 ### Changed
 
@@ -109,6 +145,11 @@ promises.
 - A float precision above 100 gives all the digits, in `fmt` and
   `strconv.FormatFloat`, which used to stop at 100 without saying so.
   `strconv.FormatFloat` panics on a precision over a million.
+- `alloyc check` reports errors about moves and borrows in every function of your
+  own packages, as it did for types. It left out those that `main` never calls:
+  in a library, nearly all of them. Code that passed before can now have errors,
+  and a library takes longer to check. Functions that are generic or have a parameter of an interface type are
+  still left out if your packages don't use them.
 - `alloyc check` refuses an `extern func` with a type that C doesn't have, such as
   `own string` or `[]string`, and one that is a method or has type parameters.
   Pass text as `string`, which C gets as a pointer and a length, or as

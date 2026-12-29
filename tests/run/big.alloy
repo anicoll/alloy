@@ -1,0 +1,294 @@
+// math/big: arbitrary-precision integers, checked against Go's math/big
+// in tests/big_test.go on random inputs.
+package main
+
+import (
+	"encoding/hex"
+	"fmt"
+	"math"
+	"math/big"
+	"rand"
+	"strconv"
+)
+
+func parse(s string) big.Int {
+	return big.SetString(s, 10).unwrap()
+}
+
+func rat(a string, b string) big.Rat {
+	var r big.Rat
+	r.SetFrac(parse(a), parse(b))
+	return r
+}
+
+// ratFloats prints x as float64 and float32, Go's shortest forms, with
+// the exact flags.
+func ratFloats(x big.Rat) {
+	f, exact := x.Float64()
+	fmt.Println(strconv.FormatFloat(f, 'g', -1, 64), exact)
+	g, exact32 := x.Float32()
+	fmt.Println(strconv.FormatFloat(float64(g), 'g', -1, 32), exact32)
+}
+
+// signs prints Quo, Rem, Div and Mod of x/y for one sign combination.
+func signs(x string, y string) {
+	q := big.Int{}
+	q.Quo(parse(x), parse(y))
+	r := big.Int{}
+	r.Rem(parse(x), parse(y))
+	d := big.Int{}
+	d.Div(parse(x), parse(y))
+	m := big.Int{}
+	m.Mod(parse(x), parse(y))
+	fmt.Println(q.String(), r.String(), d.String(), m.String())
+}
+
+func main() {
+	// Parsing, in the bases SetString takes.
+	fmt.Println(parse("255").String())
+	fmt.Println(big.SetString("0xff", 0).unwrap().String())
+	fmt.Println(big.SetString("0b101", 0).unwrap().String())
+	fmt.Println(big.SetString("017", 0).unwrap().String())
+	fmt.Println(big.SetString("ff", 16).unwrap().String())
+	fmt.Println(big.SetString("-ff", 16).unwrap().String())
+	fmt.Println(big.SetString("+42", 10).unwrap().String())
+	fmt.Println(big.SetString("-0", 10).unwrap().String())
+	fmt.Println(big.SetString("12a", 10).is_err())
+	fmt.Println(big.SetString("", 10).is_err())
+	fmt.Println(big.SetString("10", 37).is_err())
+	// Underscores in base 0, as in Go: between digits, or after a prefix.
+	fmt.Println(big.SetString("1_000", 0).unwrap().String())
+	fmt.Println(big.SetString("0x_ff", 0).unwrap().String())
+	fmt.Println(big.SetString("0_1", 0).unwrap().String())
+	fmt.Println(big.SetString("1__0", 0).is_err())
+	fmt.Println(big.SetString("1_", 0).is_err())
+	fmt.Println(big.SetString("1_0", 10).is_err())
+
+	// Text in other bases, and the limits of int64 and uint64.
+	fmt.Println(parse("-255").Text(16))
+	fmt.Println(parse("5").Text(2))
+	fmt.Println(parse("35").Text(36))
+	fmt.Println(parse("9223372036854775807").Int64())
+	fmt.Println(parse("9223372036854775808").Int64())
+	fmt.Println(parse("-9223372036854775808").Int64())
+	fmt.Println(parse("18446744073709551615").Uint64())
+	fmt.Println(parse("-1").Uint64())
+	fmt.Println(parse("9223372036854775807").BitLen())
+	fmt.Println(parse("0").BitLen(), parse("1").BitLen(), parse("255").BitLen(), parse("256").BitLen())
+	fmt.Println(parse("340282366920938463463374607431768211456").BitLen())
+	fmt.Println(parse("3").Cmp(parse("4")), parse("4").Cmp(parse("4")), parse("4").Cmp(parse("3")))
+	fmt.Println(parse("-7").Sign(), parse("0").Sign(), parse("7").Sign(), parse("0").IsZero())
+	fmt.Println(hex.EncodeToString(parse("256").Bytes()))
+	fmt.Println(hex.EncodeToString(parse("-255").Bytes()))
+	fmt.Println(hex.EncodeToString(parse("0").Bytes()))
+
+	// Add and Sub, including a receiver that is also an operand.
+	z2 := big.Int{}
+	z2.Add(parse("340282366920938463463374607431768211456"), parse("123456789"))
+	fmt.Println(z2.String())
+	z2.Add(parse("-5"), parse("3"))
+	fmt.Println(z2.String())
+	z2.Sub(parse("5"), parse("7"))
+	fmt.Println(z2.String())
+	z := big.New(21)
+	z.Add(z.clone(), z.clone())
+	fmt.Println(z.String())
+	z.Sub(z.clone(), z.clone())
+	fmt.Println(z.String())
+
+	// Mul, and division in the four sign combinations, then with a
+	// divisor past one limb.
+	z2.Mul(parse("123456789"), parse("123456789"))
+	fmt.Println(z2.String())
+	z2.Mul(parse("-3"), parse("4"))
+	fmt.Println(z2.String())
+	signs("7", "2")
+	signs("-7", "2")
+	signs("7", "-2")
+	signs("-7", "-2")
+	a := parse("340282366920938463463374607431768212001")
+	b := parse("18446744073709551719")
+	q := big.Int{}
+	q.Quo(a, b)
+	fmt.Println(q.String())
+	r := big.Int{}
+	r.Rem(a, b)
+	fmt.Println(r.String())
+	d := big.Int{}
+	d.Div(a, b)
+	fmt.Println(d.String())
+	m := big.Int{}
+	m.Mod(a, b)
+	fmt.Println(m.String())
+
+	// Powers, plain and modular.
+	e := big.Int{}
+	e.Exp(parse("2"), parse("128"))
+	fmt.Println(e.String())
+	e.Exp(parse("3"), parse("5"))
+	fmt.Println(e.String())
+	e.Exp(parse("0"), parse("0"))
+	fmt.Println(e.String())
+	e.Exp(parse("-2"), parse("3"))
+	fmt.Println(e.String())
+	e.Exp(parse("-2"), parse("4"))
+	fmt.Println(e.String())
+	e.ExpMod(parse("65"), parse("17"), parse("3233"))
+	fmt.Println(e.String())
+	e.ExpMod(parse("2"), parse("10"), parse("1000"))
+	fmt.Println(e.String())
+	e.ExpMod(parse("123"), parse("0"), parse("1000"))
+	fmt.Println(e.String())
+	e.ExpMod(parse("123"), parse("5"), parse("1"))
+	fmt.Println(e.String())
+	// A multi-limb divisor whose top limb has no top bit set: Knuth
+	// normalisation must shift it, or the quotient estimate is far too
+	// large and the correction loop runs for an unbounded time.
+	// (Regression: an unparenthesised top&1<<63 tested parity, not the
+	// top bit, so the shift never happened.)
+	bigM := parse("1673475226497579889589978751567911421016279295578792885071546029171853354892474386478614735546460694189")
+	smallD := parse("131728057362805368572895")
+	e.ExpMod(bigM, parse("81970372896609099193418688362126730578043602730423169"), smallD)
+	fmt.Println(e.String())
+	var r big.Int
+	r.Mod(bigM, smallD)
+	fmt.Println(r.String())
+	r.Quo(bigM, smallD)
+	fmt.Println(r.String())
+
+	// GCD and inverses.
+	g := big.Int{}
+	g.GCD(parse("48"), parse("180"))
+	fmt.Println(g.String())
+	g.GCD(parse("-48"), parse("0"))
+	fmt.Println(g.String())
+	g.GCD(parse("0"), parse("0"))
+	fmt.Println(g.String())
+	fmt.Println(big.ModInverse(parse("3"), parse("11")).unwrap().String())
+	fmt.Println(big.ModInverse(parse("2"), parse("4")).is_none())
+	fmt.Println(big.ModInverse(parse("-3"), parse("11")).unwrap().String())
+
+	// Primes: small, a Carmichael number, and a 255-bit curve prime.
+	rng := rand.New(42)
+	for _, s := range []string{"0", "1", "-7", "4", "97", "91", "561", "104729", "57896044618658097711785492504343953926634992332820282019728792003956564819949"} {
+		fmt.Println(big.ProbablePrime(parse(s), rng, 10))
+	}
+
+	// Neg flips the sign; zero stays zero.
+	z2.Neg(parse("5"))
+	fmt.Println(z2.String())
+	z2.Neg(parse("-5"))
+	fmt.Println(z2.String())
+	z2.Neg(parse("0"))
+	fmt.Println(z2.String())
+
+	// Rats: always reduced, with a positive denominator.
+	half := rat("2", "4")
+	fmt.Println(half.String(), half.RatString(), half.Num().String(), half.Denom().String())
+	fmt.Println(rat("4", "2").String(), rat("4", "2").RatString(), rat("4", "2").IsInt())
+	fmt.Println(half.Sign(), half.IsInt(), rat("-1", "2").Sign(), rat("3", "-4").String())
+	third := rat("1", "3")
+	half = rat("1", "2")
+	u := big.Rat{}
+	u.Add(half.clone(), third.clone())
+	fmt.Println(u.String())
+	u.Sub(half.clone(), third.clone())
+	fmt.Println(u.String())
+	u.Mul(half.clone(), third.clone())
+	fmt.Println(u.String())
+	u.Quo(half.clone(), third.clone())
+	fmt.Println(u.String())
+	u.Inv(third.clone())
+	fmt.Println(u.String())
+	u.Neg(half.clone())
+	fmt.Println(u.String())
+	u.Abs(u.clone())
+	fmt.Println(u.String())
+	fmt.Println(half.Cmp(third), third.Cmp(half), half.Cmp(half))
+	az := rat("3", "4")
+	az.Add(az.clone(), az.clone())
+	fmt.Println(az.String())
+	az.SetFrac(az.Num(), az.Denom())
+	fmt.Println(az.String())
+	n := az.Num()
+	n.SetInt64(99)
+	fmt.Println(az.String(), n.String())
+	dd := az.Denom()
+	dd.SetInt64(99)
+	fmt.Println(az.String(), dd.String())
+	zero := big.Rat{}
+	fmt.Println(zero.String(), zero.RatString(), zero.Sign(), zero.IsInt(), zero.Denom().String())
+	zero.Add(zero.clone(), zero.clone())
+	fmt.Println(zero.String())
+
+	// The other setters, at their edges.
+	er := big.Rat{}
+	er.SetFrac64(math.MinInt64, 1)
+	fmt.Println(er.String())
+	er.SetFrac64(math.MinInt64, -1)
+	fmt.Println(er.String())
+	er.SetFrac64(6, -8)
+	fmt.Println(er.String())
+	er.SetFrac64(0, -5)
+	fmt.Println(er.String())
+	er.SetInt64(-42)
+	fmt.Println(er.String(), er.RatString())
+	oneU := uint64(1)
+	maxU := uint64(0) - oneU
+	er.SetUint64(maxU)
+	fmt.Println(er.String())
+	er.SetInt(parse("-123456789012345678901234567890"))
+	fmt.Println(er.String())
+
+	// SetString: fractions and decimals in base 10, and its failures,
+	// which leave the Rat unchanged.
+	for _, s := range []string{"3/4", "-1.25", "1.5e3", "2e-2", "+7/8", ".5", "5.", "1e2", "-0.0", "0"} {
+		var r big.Rat
+		ok := r.SetString(s)
+		fmt.Println(ok, r.String())
+	}
+	for _, s := range []string{"1/0", "", "1/", "1.2.3", "abc", "3/-4", "1_0", "-", ".", "1e", "1e+", "0x10", " 1", "/5", "1/2/3"} {
+		var r big.Rat
+		r.SetInt64(7)
+		ok := r.SetString(s)
+		fmt.Println(ok, r.String())
+	}
+
+	// SetFloat64 is exact: 0.1 is its binary fraction, not 1/10.
+	var sf big.Rat
+	sf.SetFloat64(0.5)
+	fmt.Println(sf.String())
+	sf.SetFloat64(0.1)
+	fmt.Println(sf.String())
+	sf.SetFloat64(-2.5)
+	fmt.Println(sf.String())
+	sf.SetFloat64(0.0)
+	fmt.Println(sf.String())
+
+	// FloatPrec, on Go's published vectors.
+	for _, s := range []string{"0", "1/2", "1/3", "1/4", "1/6", "1/12"} {
+		var r big.Rat
+		r.SetString(s)
+		fmt.Println(r.FloatPrec())
+	}
+
+	// Float64 and Float32: ordinary, a float32 overflow, ties to even,
+	// and values at the bottom of the float64 range.
+	ratFloats(rat("1", "3"))
+	ratFloats(rat("1", "10"))
+	ratFloats(rat("340282366920938463463374607431768211456", "1"))
+	ratFloats(rat("9007199254740993", "9007199254740992"))
+	p := big.Int{}
+	p.Exp(parse("2"), parse("1075"))
+	tiny := big.Rat{}
+	tiny.SetFrac(parse("1"), p.clone())
+	ratFloats(tiny.clone())
+	negtiny := big.Rat{}
+	negtiny.Neg(tiny.clone())
+	ratFloats(negtiny.clone())
+	p140 := big.Int{}
+	p140.Exp(parse("2"), parse("140"))
+	small := big.Rat{}
+	small.SetFrac(parse("1"), p140.clone())
+	ratFloats(small.clone())
+}

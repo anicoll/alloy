@@ -24,7 +24,7 @@ type Lent struct {
 // itself is left out, as nothing is worked out for it. Errors in the package
 // are printed to errs.
 func Lends(dir string, errs io.Writer) (map[ast.Pos]Lent, error) {
-	p, err := frontend(&Options{Input: dir, all: true, Stdout: io.Discard, Stderr: errs}, &timer{last: time.Now()}, stageCheck)
+	p, err := frontend(&Options{Input: dir, keep: true, Stdout: io.Discard, Stderr: errs}, &timer{last: time.Now()}, stageCheck)
 	if err != nil {
 		return nil, err
 	}
