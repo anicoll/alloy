@@ -35,6 +35,9 @@ flags of test (and -O0 .. -O3):
   -benchtime d   how long to time each benchmark (default 1s)
   -parallel n    how many tests may run at once
   -timeout d     time limit of one test (default 1m)
+  -inputs n      inputs to try for each property check (default 100)
+  -replay token  replay a failing property check from its token
+  -seed n        scheduler seed for property checks (default 0)
 
 flags of run and build:
   -o out        output file
