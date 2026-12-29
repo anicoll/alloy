@@ -226,12 +226,22 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	replay := f.String("replay", "", "replay token from a failing property check")
 	seed := f.Uint64("seed", 0, "scheduler seed for property checks (ALLOY_SCHED_SEED in the environment wins)")
 	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 1, or 3 with -bench)")
+	overflow := f.String("overflow", "", "panic: signed arithmetic overflow panics instead of wrapping; wrap (default) keeps wrapping")
 	paths, code := parseArgs(f, joinedLevels(args))
 	if code >= 0 {
 		return code
 	}
 	if *inputs < 1 {
 		fmt.Fprintln(stderr, "alloyc: -inputs must be at least 1")
+		return 1
+	}
+	overflowPanic := false
+	switch *overflow {
+	case "", "wrap":
+	case "panic":
+		overflowPanic = true
+	default:
+		fmt.Fprintf(stderr, "alloyc: unknown -overflow value %q (want panic or wrap)\n", *overflow)
 		return 1
 	}
 	if *replay != "" {
@@ -276,7 +286,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			abs = d
 		}
-		o := driver.Options{Input: abs, Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
+		o := driver.Options{Input: abs, Opt: *opt, CPU: "native", OverflowPanic: overflowPanic, Stdout: stdout, Stderr: stderr}
 		ok, err := driver.Test(o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout,
 			Parallel: *parallel, Bench: *bench, BenchTime: *benchtime,
 			Inputs: *inputs, Replay: *replay, Seed: *seed})

@@ -544,6 +544,7 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	if l.failed(o) {
 		return nil, ErrDiagnostics
 	}
+	p.OverflowPanic = o.OverflowPanic
 	t.phase("lower")
 	if err := mir.Verify(p); err != nil {
 		return nil, fmt.Errorf("internal error after lowering: %w", err)

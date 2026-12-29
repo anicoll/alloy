@@ -26,6 +26,8 @@ type Program struct {
 	Funcs   []*Func
 	BySym   map[string]*Func
 	Main    *Func
+	// OverflowPanic: signed +,-,*,negation panic instead of wrapping; set by driver frontend from Options.
+	OverflowPanic bool
 }
 
 type Func struct {

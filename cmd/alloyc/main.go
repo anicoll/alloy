@@ -38,6 +38,7 @@ flags of test (and -O0 .. -O3):
   -inputs n      inputs to try for each property check (default 100)
   -replay token  replay a failing property check from its token
   -seed n        scheduler seed for property checks (default 0)
+  -overflow=panic  signed arithmetic overflow panics instead of wrapping (default -overflow=wrap)
 
 flags of run and build:
   -o out        output file
@@ -51,6 +52,8 @@ flags of run and build:
                 --pgo=OUT.profile then builds one that is laid out for it
   --time        print how long each phase takes
   --no-mir-opt  skip Alloy's own optimiser (for finding compiler bugs)
+  -overflow=panic  signed +,-,*,negation panic on overflow instead of wrapping
+                (default -overflow=wrap)
 
 An unchanged program isn't built twice; ALLOYC_CACHE=off turns that off.
 
@@ -143,6 +146,24 @@ func run(args []string) int {
 			}
 		case a == "--no-mir-opt":
 			o.NoMIROpt = true
+		case strings.HasPrefix(a, "-overflow=") || strings.HasPrefix(a, "--overflow="):
+			switch v := a[strings.IndexByte(a, '=')+1:]; v {
+			case "panic":
+				o.OverflowPanic = true
+			case "wrap":
+				o.OverflowPanic = false
+			default:
+				return fail("unknown -overflow value %q (want panic or wrap)", v)
+			}
+		case a == "-overflow" || a == "--overflow":
+			switch v := value(); v {
+			case "panic":
+				o.OverflowPanic = true
+			case "wrap":
+				o.OverflowPanic = false
+			default:
+				return fail("unknown -overflow value %q (want panic or wrap)", v)
+			}
 		case a == "--time" || a == "-time":
 			o.Time = true
 		case strings.HasPrefix(a, "-"):

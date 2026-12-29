@@ -3,6 +3,7 @@ package codegen
 import (
 	"fmt"
 
+	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/mir"
 	"github.com/anicoll/alloy/types"
 )
@@ -24,6 +25,16 @@ func (e *fn) assign(s *mir.Assign) {
 		switch {
 		case r.Op == "-" && r.X.Type.IsFloat():
 			v = e.val("fneg contract %s %s", ty, x)
+		case r.Op == "-" && g.p.OverflowPanic && r.X.Type.IsSigned():
+			f := g.intrinsic("llvm.ssub.with.overflow."+ty, "{ "+ty+", i1 }", ty+", "+ty)
+			m := e.val("call { %s, i1 } %s(%s 0, %s %s)", ty, f, ty, ty, x)
+			v = e.val("extractvalue { %s, i1 } %s, 0", ty, m)
+			bad := e.val("extractvalue { %s, i1 } %s, 1", ty, m)
+			xb := x
+			if ty != "i64" {
+				xb = e.val("sext %s %s to i64", ty, x)
+			}
+			e.check(bad, fmt.Sprintf("call void %s(i64 %s, i64 0, i64 0, %s)", g.rt("rt_panic_overflow"), xb, e.where(s.Pos)))
 		case r.Op == "-":
 			v = e.val("sub %s 0, %s", ty, x)
 		case r.Op == "!":
@@ -35,7 +46,7 @@ func (e *fn) assign(s *mir.Assign) {
 		}
 		e.store(v, dst(), t)
 	case *mir.Binary:
-		v := e.binary(r, s.Dst)
+		v := e.binary(r, s.Dst, s.Pos)
 		e.store(v, dst(), t)
 	case *mir.Cast:
 		v := e.cast(e.operand(r.X), r.X.Type, r.To)
@@ -205,7 +216,7 @@ func (e *fn) aggregate(s *mir.Assign, r *mir.Aggregate, t *types.Type) {
 	}
 }
 
-func (e *fn) binary(r *mir.Binary, dst mir.Place) string {
+func (e *fn) binary(r *mir.Binary, dst mir.Place, pos ast.Pos) string {
 	t := r.X.Type
 	x, y := e.operand(r.X), e.operand(r.Y)
 	ty := e.g.regTy(t)
@@ -235,12 +246,23 @@ func (e *fn) binary(r *mir.Binary, dst mir.Place) string {
 		return e.val("%s contract %s %s, %s", op, ty, x, y)
 	}
 	switch r.Op {
-	case "+":
-		return e.val("add %s %s, %s", ty, x, y)
-	case "-":
-		return e.val("sub %s %s, %s", ty, x, y)
-	case "*":
-		return e.val("mul %s %s, %s", ty, x, y)
+	case "+", "-", "*":
+		if e.g.p.OverflowPanic && t.IsSigned() {
+			ival := map[string]string{"+": "sadd", "-": "ssub", "*": "smul"}[r.Op]
+			f := e.g.intrinsic("llvm."+ival+".with.overflow."+ty, "{ "+ty+", i1 }", ty+", "+ty)
+			m := e.val("call { %s, i1 } %s(%s %s, %s %s)", ty, f, ty, x, ty, y)
+			v := e.val("extractvalue { %s, i1 } %s, 0", ty, m)
+			bad := e.val("extractvalue { %s, i1 } %s, 1", ty, m)
+			xb, yb := x, y
+			if ty != "i64" {
+				xb = e.val("sext %s %s to i64", ty, x)
+				yb = e.val("sext %s %s to i64", ty, y)
+			}
+			e.check(bad, fmt.Sprintf("call void %s(i64 %s, i64 %s, i64 %d, %s)", e.g.rt("rt_panic_overflow"), xb, yb, int64(r.Op[0]), e.where(pos)))
+			return v
+		}
+		op := map[string]string{"+": "add", "-": "sub", "*": "mul"}[r.Op]
+		return e.val("%s %s %s, %s", op, ty, x, y)
 	case "&":
 		return e.val("and %s %s, %s", ty, x, y)
 	case "|":

@@ -37,6 +37,8 @@ type Options struct {
 	noVersion bool
 	// NoLTO links the runtime as ordinary objects, which builds faster.
 	NoLTO bool
+	// OverflowPanic makes signed +,-,*,negation panic instead of wrapping.
+	OverflowPanic bool
 
 	running    bool     // the program is run and thrown away
 	keep       bool     // Lends wants the program, with all of the package's functions

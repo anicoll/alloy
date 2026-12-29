@@ -34,6 +34,7 @@ _Noreturn void rt_panic(const char *msg, int64_t len, const char *file, int64_t 
 _Noreturn void rt_panic_index(int64_t idx, int64_t len, const char *file, int64_t file_len, int32_t line);
 _Noreturn void rt_panic_slice(int64_t idx, int64_t len, const char *file, int64_t file_len, int32_t line);
 _Noreturn void rt_panic_div(const char *file, int64_t file_len, int32_t line);
+_Noreturn void rt_panic_overflow(int64_t x, int64_t y, int64_t op, const char *file, int64_t file_len, int32_t line);
 _Noreturn void rt_exit(int32_t code);            // flushes stdout
 
 // ---- I/O. Results below 0 are -errno ----

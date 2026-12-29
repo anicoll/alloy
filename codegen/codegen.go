@@ -221,13 +221,14 @@ var rtDecls = map[string]string{
 	"rt_free":         `declare void @rt_free(ptr allocptr noundef, i64 noundef) allockind("free") "alloc-family"="alloy" nounwind`,
 	// Not allockind("realloc"): LLVM would turn free(realloc(p)) into free(p)
 	// and keep the new size, which rt_free takes as the size of the block.
-	"rt_realloc":     `declare noalias nonnull align 16 ptr @rt_realloc(ptr noundef, i64 noundef, i64 noundef) allocsize(2) nounwind`,
-	"rt_panic":       `declare void @rt_panic(ptr, i64, ptr, i64, i32) cold noreturn nounwind`,
-	"rt_panic_index": `declare void @rt_panic_index(i64, i64, ptr, i64, i32) cold noreturn nounwind`,
-	"rt_panic_slice": `declare void @rt_panic_slice(i64, i64, ptr, i64, i32) cold noreturn nounwind`,
-	"rt_panic_div":   `declare void @rt_panic_div(ptr, i64, i32) cold noreturn nounwind`,
-	"rt_write":       `declare i64 @rt_write(i32, ptr, i64) nounwind`,
-	"rt_out_flush":   `declare void @rt_out_flush() nounwind`,
+	"rt_realloc":        `declare noalias nonnull align 16 ptr @rt_realloc(ptr noundef, i64 noundef, i64 noundef) allocsize(2) nounwind`,
+	"rt_panic":          `declare void @rt_panic(ptr, i64, ptr, i64, i32) cold noreturn nounwind`,
+	"rt_panic_index":    `declare void @rt_panic_index(i64, i64, ptr, i64, i32) cold noreturn nounwind`,
+	"rt_panic_slice":    `declare void @rt_panic_slice(i64, i64, ptr, i64, i32) cold noreturn nounwind`,
+	"rt_panic_div":      `declare void @rt_panic_div(ptr, i64, i32) cold noreturn nounwind`,
+	"rt_panic_overflow": `declare void @rt_panic_overflow(i64, i64, i64, ptr, i64, i32) cold noreturn nounwind`,
+	"rt_write":          `declare i64 @rt_write(i32, ptr, i64) nounwind`,
+	"rt_out_flush":      `declare void @rt_out_flush() nounwind`,
 }
 
 func (g *gen) rt(name string) string {
