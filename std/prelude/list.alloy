@@ -68,6 +68,9 @@ func __at_least(a int, b int) int {
 
 // reserve makes room for extra more elements.
 func [T any] (s mut []T) reserve(extra int) {
+	if extra > 0 && extra > 9223372036854775807-len(s) {
+		panic("reserve: size out of range")
+	}
 	need := len(s) + extra
 	if extra > 0 && need < 0 {
 		panic("reserve: size out of range")

@@ -263,6 +263,43 @@ Where Alloy is behind, on this machine:
 - **wordmap** goes the other way here: Alloy 0.045 against C's 0.059, where
   the fixed-size C table was ahead on the i5-8600.
 
+### Cost of `-overflow=panic`
+
+Best of 7 interleaved runs (plain and flagged alternating, order reversed
+every other round), Alloy only at `-O3`, on the i5-8600 machine above
+(clang 23.1.5, 2026-12-29). The machine was not idle: other work ran during
+the measurement (load average between 5 and 9 on 6 cores), so ratios near
+1.0 are within noise. Every program printed the same output with the flag
+as without it, except `interp` below.
+
+| | Flagged / plain |
+|---|---|
+| median (45 benchmarks) | 1.05x |
+| geometric mean | 1.25x |
+| blur | 37x |
+| stencil | 5.4x |
+| prefixsum | 1.9x |
+| closures | 1.9x |
+| runes | 1.8x |
+| histogram | 1.7x |
+| spectralnorm | 1.6x |
+| parsum | 1.6x |
+
+Most programs hardly notice the checks. The loop benchmarks above are hit
+hard; the likely reason is that the overflow checks stop LLVM vectorising
+them, which assembly inspection has not confirmed. The loop-versioning
+pass is also skipped under the flag (its range-test sums assume wrapping
+arithmetic), which costs more on some of these loops. `editdist` measured
+0.91x — faster with the checks — and that is unexplained.
+
+`interp` does not finish with the flag. Its program computes
+`sum = sum * 3 + i - 1` for ten million rounds, which passes the largest
+`int` at about round 40 and then relies on wrapping, like the C version it
+must match. That is deliberate wrapping arithmetic, not a bug in the
+benchmark, so the program is left as it is: under `-overflow=panic` it
+panics with `integer overflow: ... * 3`. Code that means to wrap should
+use unsigned types (which keep wrapping) or stay unflagged.
+
 ### How to measure
 
 `bench/run.sh [-n runs] [name...]` builds everything, checks that all versions

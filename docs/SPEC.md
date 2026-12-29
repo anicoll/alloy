@@ -102,7 +102,7 @@ extern func getpid() int32          // C function, no body
 
 | Type | Notes |
 |---|---|
-| `bool int int8..int64 uint uint8..uint64 uintptr byte rune float32 float64` | `int` is 64-bit. Overflow wraps. |
+| `bool int int8..int64 uint uint8..uint64 uintptr byte rune float32 float64` | `int` is 64-bit. Overflow wraps by default; with `-overflow=panic` signed `+`, `-`, `*` and negation panic on overflow instead. |
 | `string` | UTF-8, immutable contents, owned. Literals cost nothing. |
 | `[]T` | owned growable list |
 | `[N]T` | inline array |
@@ -504,8 +504,12 @@ storage are borrowed until the function returns); a trailing comma may follow
 the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
-`None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and
-exits with code 2.** It doesn't unwind or run defers. An `http.Server` can
+`None`/`Err` panic. Signed integer overflow (`+`, `-`, `*`, negation) also
+panics when built with `-overflow=panic`; otherwise it wraps. Unsigned
+arithmetic and conversions keep wrapping either way (float-to-int conversion
+saturates, as before); `MinInt/-1` division and shifts follow the usual Go
+rules. **A panic prints `panic: msg` and
+`file:line` to stderr and exits with code 2.** It doesn't unwind or run defers. An `http.Server` can
 be told to let it end only the request it happened in: see
 [CONCURRENCY.md](CONCURRENCY.md#panics-in-handlers).
 

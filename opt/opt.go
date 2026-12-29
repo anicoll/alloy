@@ -36,7 +36,10 @@ func Run(p *mir.Program, o Options) {
 		if !o.NoBoundsElim || !o.NoDropElide {
 			prove(f, o)
 		}
-		if !o.NoVersion && !o.NoBoundsElim && p.U != nil {
+		// The version pass synthesises its range-test sums (s*last + a and
+		// the like) assuming wrapping arithmetic; under -overflow=panic
+		// codegen would check them and panic where the program must not.
+		if !o.NoVersion && !o.NoBoundsElim && p.U != nil && !p.OverflowPanic {
 			version(p.U, f)
 		}
 		expectSuccess(f)

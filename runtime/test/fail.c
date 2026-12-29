@@ -56,6 +56,8 @@ int32_t alloy_main(void) {
   if (!strcmp(m, "index")) rt_panic_index(5, 3, "a.alloy", 7, 12);
   if (!strcmp(m, "slice")) rt_panic_slice(5, 3, "a.alloy", 7, 12);
   if (!strcmp(m, "div")) rt_panic_div("a.alloy", 7, 12);
+  if (!strcmp(m, "int-overflow")) rt_panic_overflow(INT64_MAX, 1, '+', "a.alloy", 7, 12);
+  if (!strcmp(m, "int-overflow-neg")) rt_panic_overflow(INT64_MIN, 0, 0, "a.alloy", 7, 12);
   if (!strcmp(m, "panic-task")) go(&s, boom, NULL, 0);
   if (!strcmp(m, "send-closed")) {
     void *ch = rt_chan_new(8, 1, NULL);

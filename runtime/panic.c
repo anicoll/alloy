@@ -119,6 +119,26 @@ RT_COLD _Noreturn void rt_panic_div(const char *file, int64_t file_len, int32_t 
   finish(&m, file, file_len, line);
 }
 
+RT_COLD _Noreturn void rt_panic_overflow(int64_t x, int64_t y, int64_t op, const char *file,
+                                         int64_t file_len, int32_t line) {
+  struct msg m;
+  begin(&m, false);
+  puts_(&m, "integer overflow: ");
+  if (op == 0) {
+    puts_(&m, "-(");
+    putint(&m, x);
+    puts_(&m, ")");
+  } else {
+    char opb[2] = {(char)op, 0};
+    putint(&m, x);
+    puts_(&m, " ");
+    puts_(&m, opb);
+    puts_(&m, " ");
+    putint(&m, y);
+  }
+  finish(&m, file, file_len, line);
+}
+
 _Noreturn void rt_exit(int32_t code) {
   rt_out_flush();
   exit(code);

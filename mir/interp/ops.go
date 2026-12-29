@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"fmt"
 	"math"
 	"math/bits"
 
@@ -131,6 +132,12 @@ func (m *machine) unary(r *mir.Unary, x value) value {
 	switch {
 	case r.Op == "-" && t.IsFloat():
 		return -x.(float64)
+	case r.Op == "-" && t.IsSigned() && m.p.OverflowPanic:
+		xv := x.(int64)
+		if xv == minInt(t.Bits()) {
+			m.die(fmt.Sprintf("integer overflow: -(%d)", xv))
+		}
+		return wrap(-xv, t)
 	case r.Op == "-":
 		return wrap(-x.(int64), t)
 	case r.Op == "!":
@@ -220,10 +227,19 @@ func (m *machine) binary(r *mir.Binary, x, y value) value {
 	case ">=":
 		return b2i(!less(a, b))
 	case "+":
+		if m.p.OverflowPanic && signed {
+			m.checkOverflow(t, a, b, r.Op)
+		}
 		v = a + b
 	case "-":
+		if m.p.OverflowPanic && signed {
+			m.checkOverflow(t, a, b, r.Op)
+		}
 		v = a - b
 	case "*":
+		if m.p.OverflowPanic && signed {
+			m.checkOverflow(t, a, b, r.Op)
+		}
 		v = a * b
 	case "&":
 		v = a & b
@@ -276,6 +292,56 @@ func (m *machine) binary(r *mir.Binary, x, y value) value {
 		m.unsupported("binary %s", r.Op)
 	}
 	return wrap(v, t)
+}
+
+func minInt(w int) int64 {
+	if w >= 64 {
+		return math.MinInt64
+	}
+	return -(int64(1) << (w - 1))
+}
+
+// checkOverflow dies when a op b overflows the signed width of t. a and b are
+// already wrapped (sign-extended) values of that width.
+func (m *machine) checkOverflow(t *types.Type, a, b int64, op string) {
+	w := t.Bits()
+	over := false
+	if w < 64 {
+		var exact int64
+		switch op {
+		case "+":
+			exact = a + b
+		case "-":
+			exact = a - b
+		case "*":
+			exact = a * b
+		}
+		over = exact != wrap(exact, t)
+	} else {
+		switch op {
+		case "+":
+			over = b > 0 && a > math.MaxInt64-b || b < 0 && a < math.MinInt64-b
+		case "-":
+			over = b < 0 && a > math.MaxInt64+b || b > 0 && a < math.MinInt64+b
+		case "*":
+			hi, lo := bits.Mul64(uint64(a), uint64(b))
+			// bits.Mul64 multiplies the unsigned bit patterns. The signed
+			// product's high word is that hi minus the sign extensions of
+			// the negative operands: a = ua - (a<0 ? 2^64 : 0), so
+			// a*b = ua*ub - (a<0 ? ub : 0)*2^64 - (b<0 ? ua : 0)*2^64
+			// (mod 2^128).
+			if a < 0 {
+				hi -= uint64(b)
+			}
+			if b < 0 {
+				hi -= uint64(a)
+			}
+			over = int64(hi) != int64(lo)>>63
+		}
+	}
+	if over {
+		m.die(fmt.Sprintf("integer overflow: %d %s %d", a, op, b))
+	}
 }
 
 func (m *machine) cast(x value, from, to *types.Type) value {
