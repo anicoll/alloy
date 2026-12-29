@@ -162,6 +162,41 @@ func main() {
 }`)
 }
 
+func TestFieldsRoundDispatch(t *testing.T) {
+	// A match on f.value inside the round branches on the concrete
+	// field type (SPEC 4.3), with no helper call: scalar, Option and
+	// struct-recursion arms all dispatch in the round.
+	fieldsAccepts(t, `type Inner struct { X int }
+type U struct { Name string; Age int; Nick Option[string]; In Inner }
+func main() {
+	u := U{Name: "a", Age: 3, Nick: Some("n"), In: Inner{X: 1}}
+	for f := range fields(u) {
+		match f.value {
+			s string => fmt.Println(s),
+			n int => fmt.Println(n),
+			o Option[string] => fmt.Println(o),
+			in Inner => { for g := range fields(in) { fmt.Println(g.name, g.value) } },
+			_ => fmt.Println("other"),
+		}
+	}
+}`)
+	// Exhaustiveness is judged on the live arms: without _, the one
+	// arm that matches in each round covers that round.
+	fieldsAccepts(t, `type U struct { Name string; Age int }
+func main() {
+	u := U{Name: "a", Age: 3}
+	for f := range fields(u) {
+		match f.value {
+			s string => fmt.Println(s),
+			n int => fmt.Println(n),
+		}
+	}
+}`)
+	// A type pattern on an ordinary concrete local is still an error.
+	fieldsRejects(t, `func main() { s := "x"; match s { v string => fmt.Println(v), _ => {} } }`,
+		"a type pattern needs an interface value, not a string")
+}
+
 func TestFieldsRejects(t *testing.T) {
 	fieldsRejects(t, `func main() { x := 3; for f := range fields(x) { fmt.Println(f.name) } }`,
 		"fields needs a struct value, not int")

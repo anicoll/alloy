@@ -84,6 +84,9 @@ func (f *fn) typeMatcher(x hir.Expr, t *types.Type, src matchSrc, pats []ast.Pat
 		for _, a := range f.env {
 			static = static || a == t
 		}
+		// The subject is f.value in a fields round (SPEC 4.3): its type
+		// is concrete in that round, as an enclosing type argument is.
+		static = static || src.fields
 		if !static {
 			return nil
 		}

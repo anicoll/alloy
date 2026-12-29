@@ -31,6 +31,7 @@ type fieldsVar struct {
 	vt        *types.Type // the type of f.value
 	makeValue func() *opd
 	whole     *variable // fields: the receiver variable, for move(f.value)
+	variant   bool      // a variants round, not a fields round
 }
 
 // loopVarType is the synthetic struct type of a loop variable holding a
@@ -61,6 +62,21 @@ func (f *fn) declareFieldsVar(name string, pos ast.Pos, fv *fieldsVar) {
 	}
 	v := f.declare(name, f.c.loopVarType(fv.vt), pos)
 	v.fields = fv
+}
+
+// fieldsValue reports whether e is f.value for a fields loop variable f
+// in its round. A variants round does not count.
+func (f *fn) fieldsValue(e ast.Expr) bool {
+	sel, ok := e.(*ast.Selector)
+	if !ok || sel.Name != "value" {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v := f.localVar(id.Name)
+	return v != nil && v.fields != nil && !v.fields.variant
 }
 
 // localVar finds a variable in this function's own scopes, without capturing.
@@ -432,7 +448,7 @@ func (f *fn) variantsRound(s *ast.RangeStmt, pos ast.Pos, varName string, place 
 		}
 		term := false
 		armBody := f.block(func() {
-			fv := &fieldsVar{name: v.Name, vt: vt, makeValue: makeValue}
+			fv := &fieldsVar{name: v.Name, vt: vt, makeValue: makeValue, variant: true}
 			f.declareFieldsVar(varName, pos, fv)
 			term = f.stmt(s.Body)
 		})
