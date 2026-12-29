@@ -100,14 +100,17 @@ func writeStruct[T any](out mut string, prefix string, v T) {
 		}
 		name := f.name
 		if f.tag != "" {
-			// effKey's tag parse, inlined: the name checks it repeats are
-			// the guards above, and untagged rounds never reach here
-			// because f.tag is a round constant.
-			if i := strings.Index(f.tag, "kv:\""); i >= 0 {
-				rest := f.tag[i+4:]
-				if j := strings.Index(rest, "\""); j >= 0 {
-					name = rest[:j].clone()
-				}
+			// effKey's tag parse, inlined as one expression: f.tag is a
+			// round constant, so every Index, slice and clone here is
+			// on constants and folds away. The repeated searches cost
+			// nothing once folded, where a value carried through a
+			// local (the i/rest/j lets this replaced) would block the
+			// folds. The && guard repeats the first search, so the
+			// slice bounds are in range exactly when the kv:" prefix
+			// is present and a closing quote follows, as in effKey;
+			// otherwise name keeps f.name.
+			if strings.Index(f.tag, "kv:\"") >= 0 && strings.Index(f.tag[strings.Index(f.tag, "kv:\"")+4:], "\"") >= 0 {
+				name = f.tag[strings.Index(f.tag, "kv:\"")+4 : strings.Index(f.tag, "kv:\"")+4+strings.Index(f.tag[strings.Index(f.tag, "kv:\"")+4:], "\"")].clone()
 			}
 		}
 		match f.value {
