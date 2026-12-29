@@ -37,6 +37,9 @@ type Options struct {
 	noVersion bool
 	// NoLTO links the runtime as ordinary objects, which builds faster.
 	NoLTO bool
+	// Target is "", or os[/arch] as in target.Parse. Empty means the
+	// clang target for build, run and test, and the host for check.
+	Target string
 
 	running    bool     // the program is run and thrown away
 	keep       bool     // Lends wants the program, with all of the package's functions
@@ -109,10 +112,27 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 	var target codegen.Options
 	tc, tcErr := newToolchain(*o)
 	if tcErr == nil {
+		if err := checkBuildTarget(o, tc); err != nil {
+			return err
+		}
 		if objs, target, tcErr = tc.prepare(); tcErr != nil && o.Emit != "llvm" {
 			return tcErr
 		}
 		t.phase("runtime")
+	} else if o.Target != "" {
+		// Even with no toolchain (an --emit that needs none), an
+		// explicit -target another system's clang would refuse is
+		// an error here, not a silent emit for the wrong system.
+		if probed, err := probeClangTarget(*o); err == nil {
+			if parsed, perr := ResolveTarget(o.Target); perr == nil {
+				if err := targetMismatch(*o, parsed, probed); err != nil {
+					return err
+				}
+			}
+		}
+		if o.Emit != "llvm" {
+			return tcErr
+		}
 	} else if o.Emit != "llvm" {
 		return tcErr
 	}

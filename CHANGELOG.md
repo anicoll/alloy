@@ -9,6 +9,13 @@ promises.
 
 ### Added
 
+- One system per file, by suffix: `_linux`, `_darwin`, `_amd64`, `_arm64`,
+  `_linux_arm64`, and the same before `_test`. `alloyc check`, `build`,
+  `run`, `test` and `lsp` take `-target os[/arch]` (a missing part is this
+  machine's), and `os.GOOS`/`os.GOARCH` are constants for the target. A name
+  that exists only on another system says so in the error, and `alloyc get`
+  reports a module's uses on every system. There are no conditions inside a
+  file, and a `link` line still names one set of libraries for every system.
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that
   need exact arithmetic past 64 bits. It is a value holding its limbs as a
   `[]uint64`, and the arithmetic methods overwrite the receiver

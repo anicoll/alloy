@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/anicoll/alloy/driver"
+	"github.com/anicoll/alloy/target"
 )
 
 const usage = `alloyc compiles Alloy programs.
@@ -39,10 +40,14 @@ flags of test (and -O0 .. -O3):
   -replay token  replay a failing property check from its token
   -seed n        scheduler seed for property checks (default 0)
 
-flags of run and build:
+flags of run, build and check:
   -o out        output file
   -O0 .. -O3    optimisation level (default -O3)
   -cpu name     native (default), baseline, or a CPU name
+  -target os[/arch]  build or check for one system: linux or darwin,
+                amd64 or arm64, or both as linux/arm64; a missing part
+                is this machine's. A build's must match its clang
+                (ALLOYC_CC for another system); test takes it too, and lsp.
   -g            keep debug information for gdb or lldb
   --emit=kind   ast, hir, mir, mir-opt, llvm or asm
   --sanitize    find memory errors and leaks at run time (slow);
@@ -129,6 +134,27 @@ func run(args []string) int {
 			o.CPU = value()
 		case strings.HasPrefix(a, "-cpu=") || strings.HasPrefix(a, "--cpu="):
 			o.CPU = a[strings.IndexByte(a, '=')+1:]
+		case a == "-target" || a == "--target":
+			if i+1 >= len(args) {
+				return fail("%s: -target needs a target such as darwin or linux/arm64", cmd)
+			}
+			v := value()
+			if v == "" {
+				return fail("%s: -target needs a target such as darwin or linux/arm64", cmd)
+			}
+			if _, err := target.Parse(v, target.Host()); err != nil {
+				return fail("%v", err)
+			}
+			o.Target = v
+		case strings.HasPrefix(a, "-target=") || strings.HasPrefix(a, "--target="):
+			v := a[strings.IndexByte(a, '=')+1:]
+			if v == "" {
+				return fail("%s: -target needs a target such as darwin or linux/arm64", cmd)
+			}
+			if _, err := target.Parse(v, target.Host()); err != nil {
+				return fail("%v", err)
+			}
+			o.Target = v
 		case a == "-g":
 			o.Debug = true
 		case strings.HasPrefix(a, "--emit=") || strings.HasPrefix(a, "-emit="):

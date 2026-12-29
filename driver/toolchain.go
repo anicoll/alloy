@@ -14,11 +14,13 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anicoll/alloy"
 	"github.com/anicoll/alloy/codegen"
 	"github.com/anicoll/alloy/mod"
+	"github.com/anicoll/alloy/target"
 )
 
 // toolchain is clang plus the flags every object is built with.
@@ -50,6 +52,88 @@ func clangMajor(out string) (int, bool) {
 	return major, true
 }
 
+type probeResult struct {
+	tgt target.Target
+	err error
+}
+
+var probeMu sync.Mutex
+var probes = map[string]probeResult{}
+
+// probeClangTarget is the lightweight clang probe for the frontend: it
+// names the target ALLOYC_CC builds for, memoized by the compiler's
+// resolved path, its size and when it last changed, so a rewritten
+// wrapper script is probed again.
+func probeClangTarget(o Options) (target.Target, error) {
+	name := os.Getenv("ALLOYC_CC")
+	if name == "" {
+		name = "clang"
+	}
+	cc, err := exec.LookPath(name)
+	key := name
+	if err == nil {
+		key = cc
+		if fi, e := os.Stat(cc); e == nil {
+			key = fmt.Sprintf("%s\x00%d\x00%d", cc, fi.ModTime().UnixNano(), fi.Size())
+		}
+	}
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	if r, ok := probes[key]; ok {
+		return r.tgt, r.err
+	}
+	if err != nil {
+		err = fmt.Errorf("C compiler %q not found: alloyc needs clang %d or later to build programs; install it (e.g. sudo apt-get install clang-%d lld-%d) or set ALLOYC_CC to a clang %d or later binary", name, minClangMajor, minClangMajor, minClangMajor, minClangMajor)
+		probes[key] = probeResult{err: err}
+		return target.Target{}, err
+	}
+	v, err := exec.Command(cc, "--version").Output()
+	if err != nil {
+		err = fmt.Errorf("%s --version: %w", cc, err)
+		probes[key] = probeResult{err: err}
+		return target.Target{}, err
+	}
+	goos, goarch := clangTarget(string(v))
+	tgt := target.Target{OS: goos, Arch: goarch}
+	probes[key] = probeResult{tgt: tgt}
+	return tgt, nil
+}
+
+// ResolveTarget names the system an explicit target asks for, or, for
+// "", the one ALLOYC_CC builds for, falling back to this machine's
+// when the compiler can't be probed.
+func ResolveTarget(explicit string) (target.Target, error) {
+	if explicit != "" {
+		return target.Parse(explicit, target.Host())
+	}
+	if probed, err := probeClangTarget(Options{}); err == nil {
+		return probed, nil
+	}
+	return target.Host(), nil
+}
+
+// targetMismatch refuses an explicit -target the C compiler won't
+// build for. clang is the target the compiler builds for.
+func targetMismatch(o Options, explicit, clang target.Target) error {
+	if o.Target == "" || explicit == clang {
+		return nil
+	}
+	return fmt.Errorf("-target=%s, but clang builds for %s: name the system clang builds for in -target, or name that system's clang in ALLOYC_CC", o.Target, clang.String())
+}
+
+// checkBuildTarget refuses a -target that the C compiler won't build for.
+func checkBuildTarget(o *Options, tc *toolchain) error {
+	if o.Target == "" {
+		return nil
+	}
+	parsed, err := target.Parse(o.Target, target.Host())
+	if err != nil {
+		return err
+	}
+	want := target.Target{OS: tc.os, Arch: tc.arch}
+	return targetMismatch(*o, parsed, want)
+}
+
 func newToolchain(o Options) (*toolchain, error) {
 	name := os.Getenv("ALLOYC_CC")
 	if name == "" {
@@ -71,7 +155,7 @@ func newToolchain(o Options) (*toolchain, error) {
 		return nil, fmt.Errorf("%s is %s: alloyc needs clang %d or later; install clang-%d (e.g. sudo apt-get install clang-%d lld-%d) or set ALLOYC_CC to a clang %d or later binary", cc, found, minClangMajor, minClangMajor, minClangMajor, minClangMajor, minClangMajor)
 	}
 	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug, sanitize: o.Sanitize, noLTO: o.NoLTO}
-	t.os, t.arch = target(t.version)
+	t.os, t.arch = clangTarget(t.version)
 	switch t.os {
 	case "linux":
 		_, err = exec.LookPath("ld.lld")
@@ -113,10 +197,10 @@ func newToolchain(o Options) (*toolchain, error) {
 	return t, nil
 }
 
-// target reads what clang builds for from the output of clang --version. It is
-// another system than this one if ALLOYC_CC names a script that runs clang with
-// a --target.
-func target(version string) (goos, goarch string) {
+// clangTarget reads what clang builds for from the output of clang
+// --version. It is another system than this one if ALLOYC_CC names a
+// script that runs clang with a --target.
+func clangTarget(version string) (goos, goarch string) {
 	goos, goarch = runtime.GOOS, runtime.GOARCH
 	m := reTarget.FindStringSubmatch(version)
 	if m == nil {
@@ -135,6 +219,32 @@ func target(version string) (goos, goarch string) {
 		goos = "darwin"
 	}
 	return goos, goarch
+}
+
+// tripleTarget reads the system a clang target triple builds for.
+// ok is false when the triple names neither a known architecture
+// nor a known operating system.
+func tripleTarget(triple string) (target.Target, bool) {
+	cpu, _, _ := strings.Cut(triple, "-")
+	var arch string
+	switch cpu {
+	case "aarch64", "arm64":
+		arch = "arm64"
+	case "x86_64":
+		arch = "amd64"
+	default:
+		return target.Target{}, false
+	}
+	var osName string
+	switch {
+	case strings.Contains(triple, "-linux"):
+		osName = "linux"
+	case strings.Contains(triple, "apple") || strings.Contains(triple, "darwin"):
+		osName = "darwin"
+	default:
+		return target.Target{}, false
+	}
+	return target.Target{OS: osName, Arch: arch}, true
 }
 
 // lto reports whether the runtime is linked as bitcode so that it inlines.
@@ -229,6 +339,11 @@ func (t *toolchain) prepare() (objs []string, o codegen.Options, err error) {
 		return ""
 	}
 	o = codegen.Options{DataLayout: find(reLayout), Triple: find(reTriple), CPU: find(reCPU), Features: find(reFeatures)}
+	if got, ok := tripleTarget(o.Triple); ok {
+		if want := (target.Target{OS: t.os, Arch: t.arch}); got != want {
+			return nil, o, fmt.Errorf("clang builds for %s (the compiler probe says %s), but its --version says %s: the ALLOYC_CC wrapper must pass --target consistently", got.String(), o.Triple, want.String())
+		}
+	}
 	return objs, o, nil
 }
 

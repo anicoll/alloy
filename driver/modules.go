@@ -14,6 +14,7 @@ import (
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/mod"
 	"github.com/anicoll/alloy/std"
+	"github.com/anicoll/alloy/target"
 )
 
 // loadModules loads the packages of a program that has an alloy.mod: those the
@@ -21,7 +22,7 @@ import (
 // full import path. root is the main package's directory, as file names are to
 // be written, and read parses the package in a directory. It returns the
 // directories of the packages imported by their full path.
-func loadModules(p *mod.Project, in *check.Input, root string, read func(dir string) []*ast.File) (map[importSite]string, error) {
+func loadModules(p *mod.Project, in *check.Input, root string, other map[string]string, read func(dir, key string) []*ast.File) (map[importSite]string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -72,10 +73,14 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 							name = filepath.Join(root, rel)
 						}
 					}
-					files := read(name)
+					files := read(name, t.Path)
 					switch {
 					case len(files) == 0:
-						in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" not found: there are no .alloy files in " + name}
+						if labs := labelsFor(other, t.Path); len(labs) > 0 {
+							in.Imports[site] = check.Imported{Err: fmt.Sprintf("package %q not found: its files are for %s only (this build is for %s)", im.Path, strings.Join(labs, ", "), inputTargetLabel(in))}
+						} else {
+							in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" not found: there are no .alloy files in " + name}
+						}
 						continue
 					case slices.ContainsFunc(files, func(f *ast.File) bool { return f != nil && f.Package == "main" }):
 						in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" is package main, which can't be imported"}
@@ -100,6 +105,18 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 }
 
 type importSite struct{ dir, path string }
+
+// inputTargetLabel is "os/arch" from in, with host parts filled in.
+func inputTargetLabel(in *check.Input) string {
+	t := target.Host()
+	if in.TargetOS != "" {
+		t.OS = in.TargetOS
+	}
+	if in.TargetArch != "" {
+		t.Arch = in.TargetArch
+	}
+	return t.String()
+}
 
 // prefixes names the symbols and types of each package after it, or after its
 // whole path in quotes when the name alone could be taken for another's: two
@@ -126,9 +143,20 @@ func prefixes(in *check.Input, keys []string) {
 	// What std offers, from the tree itself: only the packages a
 	// program imports are parsed by then, but a name clash with any
 	// of them still needs disambiguating.
+	var tgt *target.Target
+	if in.TargetOS != "" || in.TargetArch != "" {
+		t := target.Host()
+		if in.TargetOS != "" {
+			t.OS = in.TargetOS
+		}
+		if in.TargetArch != "" {
+			t.Arch = in.TargetArch
+		}
+		tgt = &t
+	}
 	seen := map[string]bool{}
 	_ = fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && source(p) && path.Dir(p) != "prelude" && !seen[path.Dir(p)] {
+		if err == nil && !e.IsDir() && target.Source(p, tgt, false) && path.Dir(p) != "prelude" && !seen[path.Dir(p)] {
 			seen[path.Dir(p)] = true
 			first, _, _ := strings.Cut(path.Dir(p), "/")
 			count[first]++

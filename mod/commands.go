@@ -13,6 +13,7 @@ import (
 
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/parser"
+	"github.com/anicoll/alloy/target"
 )
 
 // Init writes an alloy.mod for the module path in dir.
@@ -284,9 +285,14 @@ func ownPackage(root, sub string) bool {
 }
 
 // imports lists what the .alloy files of the main module import, tests
-// included.
-func (p *Project) imports() ([]string, error) {
+// included. A file for another system that doesn't parse is warned
+// about, and stops the list once the walk is done: tidy guesses at
+// this system's imports from every file, so it must not drop a
+// requirement only such a file uses. One for this system stops the
+// list at once.
+func (p *Project) imports(log io.Writer) ([]string, error) {
 	var out []string
+	broken := ""
 	err := filepath.WalkDir(p.Root, func(name string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -310,6 +316,13 @@ func (p *Project) imports() ([]string, error) {
 		var d diag.List
 		f := parser.ParseFile(name, src, &d)
 		if d.HasErrors() {
+			if c, _ := target.ConstraintOf(e.Name()); !c.Matches(target.Host()) {
+				fmt.Fprintf(log, "alloyc: %s has errors, so it may use more than was found\n", name)
+				if broken == "" {
+					broken = name
+				}
+				return nil
+			}
 			return fmt.Errorf("%s: fix its syntax errors first", name)
 		}
 		for _, im := range f.Imports {
@@ -317,6 +330,9 @@ func (p *Project) imports() ([]string, error) {
 		}
 		return nil
 	})
+	if err == nil && broken != "" {
+		err = fmt.Errorf("%s: fix its syntax errors first (tidy guesses at this system's imports from every file)", broken)
+	}
 	return out, err
 }
 
@@ -445,7 +461,7 @@ func Tidy(dir string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	imports, err := p.imports()
+	imports, err := p.imports(log)
 	if err != nil {
 		return err
 	}

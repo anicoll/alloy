@@ -178,6 +178,20 @@ const SIGTERM Signal = 15
 
 request to stop
 
+```
+const GOOS string
+```
+
+GOOS is the operating system the program is built for: "linux" or "darwin".
+It is a constant, so a comparison folds away.
+
+```
+const GOARCH string
+```
+
+GOARCH is the architecture the program is built for: "amd64" or "arm64".
+It is a constant, so a comparison folds away.
+
 ## Functions
 
 ```

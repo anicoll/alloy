@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/anicoll/alloy/doc"
 	"github.com/anicoll/alloy/driver"
 	"github.com/anicoll/alloy/mod"
+	"github.com/anicoll/alloy/target"
 )
 
 // docCommand is "alloyc doc [package[.Symbol] | dir [Symbol]]".
@@ -34,9 +36,9 @@ func docCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "alloyc:", err)
 		return 1
 	}
-	var unknown []string
+	var unknown, failed []string
 	if p.Dir != "" {
-		if unknown, _, err = addLends(p, io.Discard); err != nil {
+		if unknown, _, failed, err = addLends(p, io.Discard); err != nil {
 			fmt.Fprintf(os.Stderr, "alloyc: can't say what the functions borrow; alloyc doc -lends %s says why\n", args[0])
 		}
 	}
@@ -50,17 +52,27 @@ func docCommand(args []string) int {
 	// The comments may be of someone else's module.
 	fmt.Print(diag.Escape(p.Text(found)))
 	if symbol != "" {
-		unknown = slices.DeleteFunc(unknown, func(n string) bool {
-			return !slices.ContainsFunc(found, func(s doc.Symbol) bool { return s.Name == n })
-		})
+		keep := func(names []string) []string {
+			return slices.DeleteFunc(names, func(n string) bool {
+				return !slices.ContainsFunc(found, func(s doc.Symbol) bool { return s.Name == n })
+			})
+		}
+		unknown, failed = keep(unknown), keep(failed)
 	}
 	noteUnknown(unknown)
+	noteFailed(failed)
 	return 0
 }
 
 func noteUnknown(names []string) {
 	if len(names) > 0 {
 		fmt.Fprintln(os.Stderr, "alloyc: what these borrow isn't known, as the package doesn't use them itself:", strings.Join(names, ", "))
+	}
+}
+
+func noteFailed(names []string) {
+	if len(names) > 0 {
+		fmt.Fprintln(os.Stderr, "alloyc: what these borrow isn't known on another system, as the package doesn't check there:", strings.Join(names, ", "))
 	}
 }
 
@@ -123,12 +135,14 @@ func modulePackage(what, symbol string) (*doc.Package, string, error) {
 }
 
 // addLends fills in what the functions of p borrow and keep. It returns the
-// names of the generic functions that it can't tell of, and of those that it
-// can for some types. What is wrong with the package is printed to errs.
-func addLends(p *doc.Package, errs io.Writer) (unknown, some []string, err error) {
+// names of the generic functions that it can't tell of, of those that it
+// can for some types, and of those whose every declaration is on a system
+// the package doesn't check on. What is wrong with the package is printed
+// to errs.
+func addLends(p *doc.Package, errs io.Writer) (unknown, some, failed []string, err error) {
 	lends, err := driver.Lends(p.Dir, errs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	key := func(file string, line, col int) string {
 		return fmt.Sprint(filepath.Clean(file), ":", line, ":", col)
@@ -137,6 +151,44 @@ func addLends(p *doc.Package, errs io.Writer) (unknown, some []string, err error
 	for pos, l := range lends {
 		at[key(pos.File, pos.Line, pos.Col)] = l
 	}
+	host := target.Host()
+	seenC := map[target.Constraint]bool{}
+	var extra []target.Constraint
+	for _, list := range [][]doc.Symbol{p.Symbols, p.Hidden} {
+		for _, s := range list {
+			for _, pl := range s.Placements() {
+				c := pl.Constraint
+				if c.Label() == "" || c.Matches(host) || seenC[c] {
+					continue
+				}
+				seenC[c] = true
+				extra = append(extra, c)
+			}
+		}
+	}
+	failedC := map[target.Constraint]bool{}
+	for _, c := range extra {
+		rep := ""
+		switch {
+		case c.OS != "" && c.Arch != "":
+			rep = c.OS + "/" + c.Arch
+		case c.OS != "":
+			rep = c.OS + "/" + runtime.GOARCH
+		case c.Arch != "":
+			rep = runtime.GOOS + "/" + c.Arch
+		}
+		more, err := driver.LendsTarget(p.Dir, io.Discard, rep)
+		if err != nil {
+			failedC[c] = true
+			continue
+		}
+		for pos, l := range more {
+			k := key(pos.File, pos.Line, pos.Col)
+			if _, ok := at[k]; !ok {
+				at[k] = l
+			}
+		}
+	}
 	for _, list := range [][]doc.Symbol{p.Symbols, p.Hidden} {
 		for i := range list {
 			s := &list[i]
@@ -144,15 +196,39 @@ func addLends(p *doc.Package, errs io.Writer) (unknown, some []string, err error
 				continue
 			}
 			l, ok := at[key(s.File, s.Line, s.Col)]
+			if !ok {
+				for _, pl := range s.Placements() {
+					l, ok = at[key(pl.File, pl.Line, pl.Col)]
+					if ok {
+						break
+					}
+				}
+			}
 			s.Lends = l.Says
 			if !ok {
-				unknown = append(unknown, s.Name)
+				// A symbol declared only on systems the package
+				// doesn't check on is failed, not unknown: its
+				// placements all failed, where a host (or any
+				// checked) placement would have been found above.
+				allFailed := len(s.Placements()) > 0
+				for _, pl := range s.Placements() {
+					c := pl.Constraint
+					if c.Label() == "" || c.Matches(host) || !failedC[c] {
+						allFailed = false
+						break
+					}
+				}
+				if allFailed {
+					failed = append(failed, s.Name)
+				} else {
+					unknown = append(unknown, s.Name)
+				}
 			} else if l.Some {
 				some = append(some, s.Name)
 			}
 		}
 	}
-	return unknown, some, nil
+	return unknown, some, failed, nil
 }
 
 const lendsUsage = "usage: alloyc doc -lends [-against file] [dir or import path]"
@@ -183,9 +259,9 @@ func lendsCommand(args []string) int {
 	case symbol != "" || p.Dir == "":
 		err = fmt.Errorf("%s is not a directory or the import path of a package of a module", what)
 	}
-	var unknown, some []string
+	var unknown, some, failed []string
 	if err == nil {
-		if unknown, some, err = addLends(p, os.Stderr); errors.Is(err, driver.ErrDiagnostics) {
+		if unknown, some, failed, err = addLends(p, os.Stderr); errors.Is(err, driver.ErrDiagnostics) {
 			return 1
 		}
 	}
@@ -198,6 +274,7 @@ func lendsCommand(args []string) int {
 		return 1
 	}
 	noteUnknown(unknown)
+	noteFailed(failed)
 	if len(some) > 0 {
 		fmt.Fprintln(os.Stderr, "alloyc: these are listed for the types that the package uses them with:", strings.Join(some, ", "))
 	}

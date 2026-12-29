@@ -177,7 +177,7 @@ func (s *server) rename(path string, p position, name string) (any, error) {
 	for f, b := range changed {
 		overlay[f] = b
 	}
-	after := newIndex(path, overlay)
+	after := newIndexFor(path, overlay, s.tgt)
 	if msg := newErrors(x.a.Diags, after.a.Diags, sym.name, name); msg != "" {
 		return nil, failed("renaming " + sym.name + " to " + name + " would break the program: " + msg)
 	}
@@ -464,7 +464,7 @@ func (s *server) memberCompletion(path string, lines []string, n, start, col int
 		overlay[f] = b
 	}
 	overlay[path] = []byte(strings.Join(probe, "\n"))
-	x := newIndex(path, overlay)
+	x := newIndexFor(path, overlay, s.tgt)
 
 	j := start - 1
 	for j > 0 && isWord(line[j-1]) {

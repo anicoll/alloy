@@ -11,6 +11,7 @@ import (
 	"github.com/anicoll/alloy/doc"
 	"github.com/anicoll/alloy/driver"
 	"github.com/anicoll/alloy/parser"
+	"github.com/anicoll/alloy/target"
 )
 
 // spot is the place of a name token; line and col count from 1, col in bytes.
@@ -45,7 +46,11 @@ type index struct {
 }
 
 func newIndex(path string, overlay map[string][]byte) *index {
-	x := &index{a: driver.Analyze(path, overlay), tokens: map[string][]parser.Token{}, lines: map[string][]string{},
+	return newIndexFor(path, overlay, target.Host())
+}
+
+func newIndexFor(path string, overlay map[string][]byte, tgt target.Target) *index {
+	x := &index{a: driver.AnalyzeFor(path, overlay, tgt), tokens: map[string][]parser.Token{}, lines: map[string][]string{},
 		symbols: map[spot]*symbol{}, at: map[spot]int{}}
 	// Declarations of every file, so that hovering over a name of the library
 	// finds what it is.

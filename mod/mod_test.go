@@ -1,9 +1,11 @@
 package mod
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -317,5 +319,38 @@ func TestAskpassWithoutATerminal(t *testing.T) {
 		if !prompt && last["GIT_TERMINAL_PROMPT"] != "0" {
 			t.Error("git may ask on the terminal")
 		}
+	}
+}
+
+func TestImportsOtherTargetBroken(t *testing.T) {
+	dir := t.TempDir()
+	other := "darwin"
+	if runtime.GOOS == "darwin" {
+		other = "linux"
+	}
+	files := map[string]string{
+		"alloy.mod":                  "module example.com/ann/app\n",
+		"main.alloy":                 "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(1) }\n",
+		"broken_" + other + ".alloy": "package main\n\nfunc Broken( {\n",
+	}
+	for name, text := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := newProject(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	imps, err := p.imports(&log)
+	if err == nil || !strings.Contains(err.Error(), "fix its syntax errors first") || !strings.Contains(err.Error(), "broken_"+other+".alloy") {
+		t.Fatalf("imports: %v, want an error naming the other system's broken file", err)
+	}
+	if !strings.Contains(log.String(), "has errors") {
+		t.Errorf("log %q, want a has-errors warning", log.String())
+	}
+	if !slices.Contains(imps, "fmt") {
+		t.Errorf("imports %v, want fmt", imps)
 	}
 }

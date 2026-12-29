@@ -30,6 +30,9 @@ func (p *Package) Text(symbols []Symbol) string {
 	}
 	for _, s := range symbols {
 		b.WriteString("\n" + s.Sig + "\n")
+		if s.Target != "" {
+			b.WriteString("    (" + s.Target + " only)\n")
+		}
 		for _, l := range s.Lends {
 			b.WriteString("    (" + l + ")\n")
 		}
@@ -148,6 +151,9 @@ Packages are a subset of Go's, under the same names where they exist.
 
 func writeSymbol(b *strings.Builder, s Symbol) {
 	fmt.Fprintf(b, "\n```\n%s\n```\n", s.Sig)
+	if s.Target != "" {
+		b.WriteString("\nOnly on " + s.Target + ".\n")
+	}
 	if s.Doc != "" {
 		b.WriteString("\n" + renderDoc(s.Doc) + "\n")
 	}

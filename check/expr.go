@@ -239,6 +239,8 @@ func (f *fn) ident(e *ast.Ident, want *types.Type) *opd {
 	switch {
 	case defined:
 		h.Help = "a func literal can't use the variable it is assigned to; to call itself it needs a name: func " + e.Name + "(..) { .. }"
+	case f.pkg != nil && c.otherLabel(f.pkg.path, e.Name) != "":
+		h.Help = e.Name + " exists only on " + c.otherLabel(f.pkg.path, e.Name) + "; this build is for " + c.targetLabel()
 	case e.Name == "nil":
 		h.Help = "there is no nil: a value that may be absent is an Option[T] (Some(x) or None); a call that may fail returns a Result[T] (Ok(v), or errorf(..))"
 	case c.enumWith(f.pkg, e.Name) != nil:
@@ -585,7 +587,25 @@ func (f *fn) noMember(o *opd, name string, pos ast.Pos) *opd {
 		t = t.Elem
 	}
 	r := f.bad(pos, "%s has no field or method %s (it's %s)", o.text(), name, an(c.ts(t)))
+	other := ""
+	recv := ""
+	if t.Named != nil {
+		if to := origin(t); to != nil {
+			recv = to.d.Name
+			if to.pkg != nil {
+				other = c.otherMethodLabel(to.pkg.path, recv, name)
+			}
+		}
+		if other == "" && recv != "" {
+			other = c.otherMethodLabel(strings.TrimSuffix(t.Named.Pkg, "."), recv, name)
+		}
+	}
+	if other == "" && f.pkg != nil && recv != "" {
+		other = c.otherMethodLabel(f.pkg.path, recv, name)
+	}
 	switch {
+	case other != "":
+		r.help(f, name+" exists only on "+other+"; this build is for "+c.targetLabel())
 	case (c.isPrelude(t, "Option") || c.isPrelude(t, "Result")) && f.hasMember(t.Named.Args[0], name):
 		r.help(f, "the value inside has it; take it out with ?, match, if Some(x) := .. or .unwrap()")
 	case strings.EqualFold(name, "len") || strings.EqualFold(name, "length") || strings.EqualFold(name, "size"):
@@ -630,7 +650,9 @@ func (f *fn) pkgMember(im *importRef, e *ast.Selector, want *types.Type) *opd {
 			}
 		}
 		r := f.bad(e.Pos, "undefined: %s.%s", name, e.Name)
-		if s := closest(e.Name, packageMembers(im.pkg)); s != "" {
+		if label := f.c.otherLabel(im.pkg.path, e.Name); label != "" {
+			r.help(f, e.Name+" exists only on "+label+"; this build is for "+f.c.targetLabel())
+		} else if s := closest(e.Name, packageMembers(im.pkg)); s != "" {
 			r.help(f, "did you mean "+name+"."+s+"?")
 		}
 		return r

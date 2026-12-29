@@ -307,6 +307,14 @@ func main() { var s Shape = Sq{1}; fmt.Println(dup(s).Area(), dup(Sq{2}).Area())
 	`	var a float64 = 1
 	b := 2
 	fmt.Println(a*float64(b), 1<<3, uint8(255), 7/2, 7/2.0)`,
+	`import (
+	"fmt"
+	"os"
+)
+
+const isLinux = os.GOOS == "linux"
+
+func main() { fmt.Println(os.GOOS+"/"+os.GOARCH, isLinux) }`,
 }
 
 func program(src string) string {

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/anicoll/alloy/ast"
+	"github.com/anicoll/alloy/target"
 )
 
 // TestOptions says which tests to run and how much to print.
@@ -34,8 +35,9 @@ type TestOptions struct {
 	Seed   uint64 // scheduler seed recorded in tokens, unless ALLOY_SCHED_SEED is set
 }
 
-// TestDirs finds the directories at or under root that hold _test.alloy files.
-func TestDirs(root string) ([]string, error) {
+// TestDirs finds the directories at or under root that hold _test.alloy
+// files for tgt.
+func TestDirs(root string, tgt target.Target) ([]string, error) {
 	seen := map[string]bool{}
 	var dirs []string
 	err := filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
@@ -45,7 +47,7 @@ func TestDirs(root string) ([]string, error) {
 		if e.IsDir() && p != root && strings.HasPrefix(e.Name(), ".") {
 			return filepath.SkipDir
 		}
-		if !e.IsDir() && testSource(e.Name()) {
+		if !e.IsDir() && target.Source(e.Name(), &tgt, true) && testSource(e.Name()) {
 			if d := filepath.Dir(p); !seen[d] {
 				seen[d] = true
 				dirs = append(dirs, d)

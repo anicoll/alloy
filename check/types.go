@@ -275,7 +275,17 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 			h.Help = "there is no WaitGroup: put the go statements in scope { }, which waits for them"
 		}
 		if h.Help == "" {
-			if n := c.suggestType(s, te.Pkg, te.Name); n != "" {
+			pkgPath := ""
+			if te.Pkg != "" {
+				if s.file != nil && s.file.imports[te.Pkg] != nil {
+					pkgPath = s.file.imports[te.Pkg].pkg.path
+				}
+			} else if s.pkg != nil {
+				pkgPath = s.pkg.path
+			}
+			if label := c.otherLabel(pkgPath, te.Name); label != "" {
+				h.Help = te.Name + " exists only on " + label + "; this build is for " + c.targetLabel()
+			} else if n := c.suggestType(s, te.Pkg, te.Name); n != "" {
 				h.Help = "did you mean " + n + "?"
 			}
 		}
@@ -754,6 +764,15 @@ func (c *checker) hasMethod(t *types.Type, m *ast.FuncDecl, is *tscope) string {
 		return hit.fail
 	}
 	if hit.obj == nil {
+		ct := t
+		for ct.Kind == types.Ref || ct.Kind == types.Box {
+			ct = ct.Elem
+		}
+		if to := origin(ct); to != nil && to.pkg != nil {
+			if label := c.otherMethodLabel(to.pkg.path, to.d.Name, m.Name); label != "" {
+				return "it has no method " + m.Name + " here; " + m.Name + " exists only on " + label + " (this build is for " + c.targetLabel() + ")"
+			}
+		}
 		return "it has no method " + m.Name
 	}
 	env, ok := c.implicitEnv(hit, m, is)

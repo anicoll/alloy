@@ -8,7 +8,9 @@ package check
 import (
 	"fmt"
 	"path"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/anicoll/alloy/ast"
@@ -53,6 +55,13 @@ type Input struct {
 	// Keep asks for more functions than main needs. alloyc check reports the
 	// errors of moves and borrows only in what is kept.
 	Keep Keep
+	// TargetOS and TargetArch are what os.GOOS and os.GOARCH are; "" is
+	// this machine's.
+	TargetOS, TargetArch string
+	// Other names a declaration of a package that was left out for
+	// another target: pkg.path + "\x00" + name -> its label, such as
+	// "linux" or "linux/arm64".
+	Other map[string]string
 }
 
 // Keep says which functions the program has besides those that main needs.
@@ -416,7 +425,76 @@ func (c *checker) collect(key, name string, kind pkgKind, files []*ast.File) *pk
 			}
 		}
 	}
+	if kind == pkgStd && key == "os" {
+		c.addOsConsts(p, add)
+	}
 	return p
+}
+
+// addOsConsts makes os.GOOS and os.GOARCH, which no source file declares:
+// their values are the target's.
+func (c *checker) addOsConsts(p *pkg, add func(string, ast.Pos, any)) {
+	osName, archName := c.in.TargetOS, c.in.TargetArch
+	if osName == "" {
+		osName = runtime.GOOS
+	}
+	if archName == "" {
+		archName = runtime.GOARCH
+	}
+	pos := ast.Pos{File: "std/os/os.alloy", Line: 1, Col: 1}
+	f := &file{pkg: p, imports: map[string]*importRef{}}
+	if len(p.files) > 0 {
+		f = p.files[0]
+		if f.ast != nil && f.ast.Path != "" {
+			pos.File = f.ast.Path
+		}
+	}
+	for _, nc := range []struct{ name, val string }{{"GOOS", osName}, {"GOARCH", archName}} {
+		if dup, ok := p.objs[nc.name]; ok {
+			if co, ok := dup.(*constObj); ok && co.d != nil {
+				c.errf(co.d.Pos, "os.%s is provided by the compiler for the target; don't declare it", nc.name)
+			}
+			continue
+		}
+		d := &ast.ConstDecl{Name: nc.name, Pos: pos, Value: &ast.BasicLit{Pos: pos, Kind: ast.StringLit, Str: nc.val, Text: strconv.Quote(nc.val)}}
+		add(nc.name, pos, &constObj{pkg: p, file: f, d: d})
+	}
+}
+
+func (c *checker) otherLabel(pkgPath, name string) string {
+	if c.in == nil || c.in.Other == nil {
+		return ""
+	}
+	return c.in.Other[pkgPath+"\x00"+name]
+}
+
+// otherMethodLabel is the label for a method recv.name excluded
+// from pkgPath. Methods are recorded only under that qualified
+// name, so a free function of the same name in another file can't
+// be blamed for a missing method.
+func (c *checker) otherMethodLabel(pkgPath, recv, name string) string {
+	if recv == "" || name == "" {
+		return ""
+	}
+	return c.otherLabel(pkgPath, recv+"."+name)
+}
+
+func (c *checker) targetLabel() string {
+	osName, archName := c.in.TargetOS, c.in.TargetArch
+	if osName == "" {
+		osName = runtime.GOOS
+	}
+	if archName == "" {
+		archName = runtime.GOARCH
+	}
+	switch {
+	case osName != "" && archName != "":
+		return osName + "/" + archName
+	case osName != "":
+		return osName
+	default:
+		return archName
+	}
 }
 
 // link resolves the imports of a package, collecting packages on first use.

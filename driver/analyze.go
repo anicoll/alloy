@@ -18,6 +18,7 @@ import (
 	"github.com/anicoll/alloy/own"
 	"github.com/anicoll/alloy/parser"
 	"github.com/anicoll/alloy/std"
+	"github.com/anicoll/alloy/target"
 )
 
 // Analysis is the front end's view of the package around one file, for editor
@@ -86,6 +87,28 @@ type analyzer struct {
 	a       *Analysis
 	d       diag.List
 	in      check.Input
+	tgt     target.Target
+	other   map[string]string
+}
+
+// excluded records the names of a file left out for another target.
+// A test file is recorded only when tests are being read (recordTests):
+// a build leaves it out on every target, so it is never where a name
+// is missing from.
+func (z *analyzer) excluded(name, key string, recordTests bool) {
+	if !recordTests && target.IsTest(name) {
+		return
+	}
+	c, _ := target.ConstraintOf(filepath.Base(name))
+	if c.Label() == "" || c.Matches(z.tgt) {
+		return
+	}
+	src, err := z.read(name)
+	if err != nil {
+		return
+	}
+	var td diag.List
+	noteOther(z.other, key, parser.ParseFile(name, src, &td), c.Label())
 }
 
 func (z *analyzer) read(name string) ([]byte, error) {
@@ -137,20 +160,42 @@ func hasMain(f *ast.File) bool {
 	return false
 }
 
-// Analyze checks the package that file belongs to: the .alloy files of its
-// directory and what they import, or the file alone when the directory holds
-// several programs. overlay gives the text of files that aren't saved. file and
-// the overlay's keys are absolute paths.
+// Analyze checks the package that file belongs to, for the host target.
 func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
-	parsedStd()
-	a = &Analysis{Info: &check.Info{}, Sources: map[string][]byte{}, Std: map[string][]*ast.File{"prelude": stdCache.prelude}}
-	for k, v := range stdCache.std {
-		a.Std[k] = v
+	return AnalyzeFor(file, overlay, target.Host())
+}
+
+// AnalyzeFor is Analyze for one target. The zero target is this machine's.
+func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *Analysis) {
+	if tgt == (target.Target{}) {
+		tgt = target.Host()
 	}
+	parsedStd()
+	a = &Analysis{Info: &check.Info{}, Sources: map[string][]byte{}, Std: map[string][]*ast.File{}}
 	for k, v := range stdCache.sources {
 		a.Sources[k] = v
 	}
-	z := &analyzer{overlay: overlay, a: a, in: check.Input{Prelude: stdCache.prelude, Std: stdCache.std, User: map[string][]*ast.File{}, Info: a.Info}}
+	stdIn := map[string][]*ast.File{}
+	for k, files := range stdCache.std {
+		var kept []*ast.File
+		for _, f := range files {
+			if target.Source(f.Path, &tgt, false) {
+				kept = append(kept, f)
+			}
+		}
+		stdIn[k] = kept
+	}
+	var prelude []*ast.File
+	for _, f := range stdCache.prelude {
+		if target.Source(f.Path, &tgt, false) {
+			prelude = append(prelude, f)
+		}
+	}
+	a.Std["prelude"] = prelude
+	for k, v := range stdIn {
+		a.Std[k] = v
+	}
+	z := &analyzer{overlay: overlay, a: a, tgt: tgt, other: map[string]string{}, in: check.Input{Prelude: prelude, Std: stdIn, StdNames: stdNames(&tgt), User: map[string][]*ast.File{}, Info: a.Info, TargetOS: tgt.OS, TargetArch: tgt.Arch}}
 	defer func() {
 		// Half-written code must not take the editor's server down.
 		if r := recover(); r != nil {
@@ -166,9 +211,22 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 	}
 	main := []*ast.File{this}
 	alone := false
+	focusedMismatch := false
+	if fc, _ := target.ConstraintOf(filepath.Base(file)); !fc.Matches(tgt) {
+		alone = true
+		focusedMismatch = true
+	}
 	var others []*ast.File
 	for _, name := range z.names(dir) {
-		if name == file || testSource(name) && !testSource(file) {
+		if name == file {
+			continue
+		}
+		if focusedMismatch {
+			z.excluded(name, "", testSource(file))
+			continue
+		}
+		if !target.Source(filepath.Base(name), &z.tgt, testSource(file)) {
+			z.excluded(name, "", testSource(file))
 			continue
 		}
 		n := len(z.a.Files)
@@ -202,13 +260,15 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 		}
 	}
 	z.in.User[""] = main
-	read := func(dir string) []*ast.File {
+	read := func(dir, key string) []*ast.File {
 		var files []*ast.File
 		for _, name := range z.names(dir) {
-			if !testSource(name) {
-				if f := z.parse(name); f != nil {
-					files = append(files, f)
-				}
+			if !target.Source(filepath.Base(name), &z.tgt, false) {
+				z.excluded(name, key, false)
+				continue
+			}
+			if f := z.parse(name); f != nil {
+				files = append(files, f)
 			}
 		}
 		return files
@@ -217,7 +277,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 	project, err := mod.Load(dir)
 	if err == nil && project != nil {
 		a.cache, queue = project.Cache, nil
-		a.dirs, err = loadModules(project, &z.in, dir, read)
+		a.dirs, err = loadModules(project, &z.in, dir, z.other, read)
 	}
 	if err != nil {
 		// The imports that need the project say what is wrong with it. The
@@ -243,12 +303,28 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 				if key == "." {
 					key = ""
 				}
+				site := check.Import{From: from, Path: im.Path}
 				if _, ok := z.in.User[key]; ok {
+					if key != "" {
+						if z.in.Imports == nil {
+							z.in.Imports = map[check.Import]check.Imported{}
+						}
+						z.in.Imports[site] = check.Imported{Key: key}
+					}
 					continue
 				}
-				if files := read(filepath.Join(dir, filepath.FromSlash(key))); len(files) > 0 {
+				if files := read(filepath.Join(dir, filepath.FromSlash(key)), key); len(files) > 0 {
 					z.in.User[key] = files
 					queue = append(queue, key)
+					if z.in.Imports == nil {
+						z.in.Imports = map[check.Import]check.Imported{}
+					}
+					z.in.Imports[site] = check.Imported{Key: key}
+				} else if labs := labelsFor(z.other, key); len(labs) > 0 {
+					if z.in.Imports == nil {
+						z.in.Imports = map[check.Import]check.Imported{}
+					}
+					z.in.Imports[site] = check.Imported{Err: fmt.Sprintf("package %q not found: its files are for %s only (this build is for %s)", im.Path, strings.Join(labs, ", "), inputTargetLabel(&z.in))}
 				}
 			}
 		}
@@ -256,6 +332,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 
 	syntax := append([]diag.Diag(nil), z.d.Diags...)
 	z.d.Diags = nil
+	z.in.Other = z.other
 	hp := check.Check(&z.in, &z.d)
 	if hp != nil && len(syntax) == 0 && len(z.d.Diags) == 0 {
 		p := lower.LowerDiag(hp, &z.d)
@@ -266,7 +343,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 	a.Diags = syntax
 	for _, x := range z.d.Diags {
 		// A library on its own has no main, and tests replace it.
-		if this.Package != "main" && x.Msg == "function main is not declared in the main package" {
+		if (this.Package != "main" || target.IsTest(file)) && x.Msg == "function main is not declared in the main package" {
 			continue
 		}
 		if !a.inBrokenDecl(x.Pos, syntax) {
