@@ -66,8 +66,9 @@ func TestIndex(t mut testing.T) {
 }
 `
 
-// Seed 12 schedules the second task's send first (found by trial); the
-// check then fails on task order alone, with no tape draws involved.
+// Seed 12 schedules the second task's send first (found by trial). The
+// check fails only when that order meets the drawn want, so one token
+// must carry both an input draw and the scheduler seed to repeat it.
 const orderSrc = `package main
 
 import (
@@ -79,6 +80,7 @@ func main() {}
 
 func TestOrder(t mut testing.T) {
 	t.Check(func(g mut testing.Tape) {
+		want := g.Int(1, 2)
 		ch := make(chan int, 2)
 		scope {
 			go func() { ch <- 1 }()
@@ -91,9 +93,9 @@ func TestOrder(t mut testing.T) {
 			if Some(v) := <-ch {
 				second = v
 			}
-			fmt.Println("order:", first, second)
-			if first != 1 {
-				g.Fail(fmt.Sprintf("order was %d then %d, want 1 then 2", first, second))
+			fmt.Println("order:", first, second, "want:", want)
+			if first != 1 && want == 2 {
+				g.Fail(fmt.Sprintf("order was %d then %d, want first %d", first, second, want))
 			}
 		}
 	})
@@ -289,7 +291,7 @@ func TestPropertyChecks(t *testing.T) {
 		if code != 1 {
 			t.Fatalf("exit %d, want 1:\n%s", code, out)
 		}
-		want(t, out, "order: 2 1")
+		want(t, out, "order: 2 1 want: 2")
 		token := tokenIn(t, out)
 		// Replay with no seed in the environment: the token carries it,
 		// and the driver sets the child's seed from the token.
@@ -298,7 +300,7 @@ func TestPropertyChecks(t *testing.T) {
 		if code != 1 {
 			t.Fatalf("replay exit %d, want 1:\n%s", code, out)
 		}
-		want(t, out, "order: 2 1")
+		want(t, out, "order: 2 1 want: 2")
 	})
 
 	t.Run("token from another version is refused", func(t *testing.T) {
