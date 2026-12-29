@@ -838,12 +838,18 @@ func (f *fn) slice(e *ast.Slice) *opd {
 	if base.isBad(c) {
 		return base
 	}
+	// A constant string base keeps its value here, as in index: container
+	// would materialise it and lose cv. An in-range slice on constant
+	// bounds folds to a constant string below instead of a window.
+	var constStr string
+	hasConstStr := base.cv != nil && base.cv.Kind() == constant.String
+	if hasConstStr {
+		constStr = constant.StringVal(base.cv)
+	}
 	o := f.container(base)
 	if o == nil || o.t.Kind == types.Struct {
 		return f.bad(e.Pos, "%s can't be sliced (it's %s)", base.text(), an(c.ts(f.noRef(base).t)))
 	}
-	p := f.asPlace(o)
-	w := &hir.Window{Place: p.x}
 	n := int64(-1)
 	et := c.tString
 	if o.t.Kind != types.String {
@@ -852,14 +858,33 @@ func (f *fn) slice(e *ast.Slice) *opd {
 	if o.t.Kind == types.Array {
 		n = o.t.Len
 	}
-	bound := func(e ast.Expr) hir.Expr {
+	bound := func(e ast.Expr) (hir.Expr, *opd) {
 		if e == nil {
-			return nil
+			return nil, nil
 		}
-		x, _ := f.indexValue(e, n)
-		return x
+		return f.indexValue(e, n)
 	}
-	w.Lo, w.Hi = bound(e.Lo), bound(e.Hi)
+	loX, loO := bound(e.Lo)
+	hiX, hiO := bound(e.Hi)
+	if hasConstStr && o.t.Kind == types.String {
+		boundVal := func(e ast.Expr, o *opd, missing int64) (int64, bool) {
+			if e == nil {
+				return missing, true
+			}
+			if o == nil || o.cv == nil || constant.ToInt(o.cv).Kind() != constant.Int {
+				return 0, false
+			}
+			v, exact := constant.Int64Val(constant.ToInt(o.cv))
+			return v, exact
+		}
+		lo, loOK := boundVal(e.Lo, loO, 0)
+		hi, hiOK := boundVal(e.Hi, hiO, int64(len(constStr)))
+		if loOK && hiOK && lo >= 0 && lo <= hi && hi <= int64(len(constStr)) {
+			return konst(constant.MakeString(constStr[lo:hi]), utNone, c.tString, e.Pos)
+		}
+	}
+	p := f.asPlace(o)
+	w := &hir.Window{Place: p.x, Lo: loX, Hi: hiX}
 	w.T = ht(c.U.Ref(et), e.Pos)
 	r := val(w, w.Ty, e.Pos)
 	r.window, r.src = true, p

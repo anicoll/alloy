@@ -352,6 +352,72 @@ func callsTo(p *hir.Program, symPrefix string) int {
 	return n
 }
 
+// windowsAndStrConsts counts window (slice) nodes and collects the string
+// constants in the main package's functions of p.
+func windowsAndStrConsts(p *hir.Program) (int, map[string]bool) {
+	windows := 0
+	strs := map[string]bool{}
+	for _, fn := range p.Funcs {
+		if !strings.HasPrefix(fn.Sym, "main.") || fn.Body == nil {
+			continue
+		}
+		walkHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(n any) {
+			switch n := n.(type) {
+			case *hir.Window:
+				windows++
+			case *hir.Const:
+				if s, ok := n.V.(string); ok {
+					strs[s] = true
+				}
+			}
+		})
+	}
+	return windows, strs
+}
+
+// A slice on a constant string with constant in-range bounds folds to the
+// constant string: no window remains. Open bounds fold too. Out-of-range
+// constant bounds keep the runtime window (and its panic), exactly as
+// before; a negative bound still errors in indexValue.
+func TestConstStringSlice(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`func sink(s string) int { return len(s) }
+func main() {
+	a := sink("hello"[1:3])
+	b := sink("hello"[2:])
+	c := sink("hello"[:2])
+	d := sink("hello"[:])
+	fmt.Println(a, b, c, d)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if windows, _ := windowsAndStrConsts(p); windows != 0 {
+		t.Errorf("in-range const string slices left %d windows, want 0", windows)
+	}
+	_, strs := windowsAndStrConsts(p)
+	for _, want := range []string{"el", "llo", "he", "hello"} {
+		if !strs[want] {
+			t.Errorf("no constant string %q in HIR (consts %v)", want, strs)
+		}
+	}
+
+	for _, src := range []string{
+		`func main() { fmt.Println("hello"[1:9]) }`,
+		`func main() { fmt.Println("hello"[3:2]) }`,
+		`func f(s string) int { return len(s[1:3]) }
+func main() { fmt.Println(f("hello")) }`,
+	} {
+		p, errs = checkSrc(t, "t.alloy", program(src))
+		if errs != "" {
+			t.Fatalf("%s rejected at check time:\n%s", src, errs)
+		}
+		if windows, _ := windowsAndStrConsts(p); windows == 0 {
+			t.Errorf("%s folded; want the runtime window", src)
+		}
+	}
+	fieldsRejects(t, `func main() { fmt.Println("hello"[-1:2]) }`, "index -1 is out of range")
+}
+
 // strings.Index on two constant strings folds to the constant byte index
 // (found, absent, empty needle, empty haystack) and leaves no call. A
 // non-constant argument keeps the call, and a user-written Index never
