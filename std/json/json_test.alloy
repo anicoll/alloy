@@ -12,6 +12,7 @@ type Point struct {
 	Tags []string
 }
 
+// Uses: stdio, process
 func TestRoundTrip(t mut testing.T) {
 	p := Point{X: 3, Y: -4, Name: "p", Tags: []string{"a", "b"}}
 	s := json.Encode(p)
@@ -24,6 +25,7 @@ func TestRoundTrip(t mut testing.T) {
 	}
 }
 
+// Uses: stdio, process
 func TestScalars(t mut testing.T) {
 	if json.Encode([]int{1, 2, 3}) != "[1,2,3]" {
 		t.Fatal("Encode of [1 2 3] is not [1,2,3]")

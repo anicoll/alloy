@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// Uses: stdio, process
 func TestItoaAtoi(t mut testing.T) {
 	if strconv.Itoa(42) != "42" {
 		t.Fatal("Itoa(42) is not 42")
@@ -19,6 +20,7 @@ func TestItoaAtoi(t mut testing.T) {
 	}
 }
 
+// Uses: stdio, process
 func TestFormatParseIntBase16(t mut testing.T) {
 	if strconv.FormatInt(255, 16) != "ff" {
 		t.Fatal("FormatInt(255, 16) is not ff")

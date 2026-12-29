@@ -5,6 +5,7 @@ import (
 	"testing"
 )
 
+// Uses: stdio, process
 func TestInts(t mut testing.T) {
 	xs := []int{3, 1, 2}
 	sort.Ints(xs)
