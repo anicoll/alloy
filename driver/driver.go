@@ -37,6 +37,9 @@ type Options struct {
 	noVersion bool
 	// NoLTO links the runtime as ordinary objects, which builds faster.
 	NoLTO bool
+	// Target is "", or os[/arch] as in target.Parse. Empty means the
+	// clang target for build, run and test, and the host for check.
+	Target string
 
 	running    bool     // the program is run and thrown away
 	keep       bool     // Lends wants the program, with all of the package's functions

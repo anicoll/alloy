@@ -71,7 +71,7 @@ func newToolchain(o Options) (*toolchain, error) {
 		return nil, fmt.Errorf("%s is %s: alloyc needs clang %d or later; install clang-%d (e.g. sudo apt-get install clang-%d lld-%d) or set ALLOYC_CC to a clang %d or later binary", cc, found, minClangMajor, minClangMajor, minClangMajor, minClangMajor, minClangMajor)
 	}
 	t := &toolchain{cc: cc, version: string(v), opt: o.Opt, debug: o.Debug, sanitize: o.Sanitize, noLTO: o.NoLTO}
-	t.os, t.arch = target(t.version)
+	t.os, t.arch = clangTarget(t.version)
 	switch t.os {
 	case "linux":
 		_, err = exec.LookPath("ld.lld")
@@ -113,10 +113,10 @@ func newToolchain(o Options) (*toolchain, error) {
 	return t, nil
 }
 
-// target reads what clang builds for from the output of clang --version. It is
-// another system than this one if ALLOYC_CC names a script that runs clang with
-// a --target.
-func target(version string) (goos, goarch string) {
+// clangTarget reads what clang builds for from the output of clang
+// --version. It is another system than this one if ALLOYC_CC names a
+// script that runs clang with a --target.
+func clangTarget(version string) (goos, goarch string) {
 	goos, goarch = runtime.GOOS, runtime.GOARCH
 	m := reTarget.FindStringSubmatch(version)
 	if m == nil {

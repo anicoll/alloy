@@ -24,6 +24,7 @@ import (
 	"github.com/anicoll/alloy/own"
 	"github.com/anicoll/alloy/parser"
 	"github.com/anicoll/alloy/std"
+	"github.com/anicoll/alloy/target"
 )
 
 type stage int
@@ -37,6 +38,8 @@ type loader struct {
 	d     diag.List
 	in    check.Input
 	tests bool // the main package includes its _test.alloy files
+	tgt   *target.Target
+	other map[string]string // pkgKey + "\x00" + name -> constraint label, for excluded files
 	// stdImp and stdPkg record a std package loaded from disk in a
 	// test run's input directory (see partitionStdSiblings): its
 	// import path and declared package name. Empty when none loaded.
@@ -52,12 +55,41 @@ func source(name string) bool {
 
 func testSource(name string) bool { return strings.HasSuffix(name, "_test.alloy") }
 
+// noteOther records the top-level names of f under its constraint label.
+func noteOther(other map[string]string, key string, f *ast.File, label string) {
+	if other == nil || f == nil || label == "" {
+		return
+	}
+	for _, d := range f.Decls {
+		var name string
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			if d.Recv == nil {
+				name = d.Name
+			}
+		case *ast.TypeDecl:
+			name = d.Name
+		case *ast.ConstDecl:
+			name = d.Name
+		}
+		if name == "" || name == "_" {
+			continue
+		}
+		k := key + "\x00" + name
+		if _, dup := other[k]; !dup {
+			other[k] = label
+		}
+	}
+}
+
+func (l *loader) noteOther(key string, f *ast.File, label string) { noteOther(l.other, key, f, label) }
+
 // embeddedPrelude parses the prelude, which is always needed. It runs
 // before the user's packages are loaded: loadModules counts prelude
 // type names when it gives packages prefixes.
 func (l *loader) embeddedPrelude() error {
 	return fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() || !source(p) || path.Dir(p) != "prelude" {
+		if err != nil || e.IsDir() || !target.Source(p, l.tgt, false) || path.Dir(p) != "prelude" {
 			return err
 		}
 		src, err := fs.ReadFile(std.FS, p)
@@ -84,11 +116,25 @@ func (l *loader) embedded(needed map[string]bool) error {
 		}
 	}
 	return fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() || !source(p) {
+		if err != nil || e.IsDir() || !strings.HasSuffix(p, ".alloy") {
 			return err
 		}
 		dir := path.Dir(p)
-		if dir == "prelude" || (needed != nil && !needed[dir]) || disk[dir] {
+		if dir == "prelude" || disk[dir] {
+			return nil
+		}
+		if !target.Source(p, l.tgt, false) {
+			if l.tgt != nil && (needed == nil || needed[dir]) {
+				if c, _ := target.ConstraintOf(p); !c.Matches(*l.tgt) {
+					if src, err := fs.ReadFile(std.FS, p); err == nil {
+						var td diag.List
+						l.noteOther(dir, parser.ParseFile("std/"+p, src, &td), c.Label())
+					}
+				}
+			}
+			return nil
+		}
+		if needed != nil && !needed[dir] {
 			return nil
 		}
 		src, err := fs.ReadFile(std.FS, p)
@@ -104,10 +150,10 @@ func (l *loader) embedded(needed map[string]bool) error {
 // tree alone: no file is read, let alone parsed. The checker needs
 // the whole list for its missing-import hints even though only the
 // imported packages are parsed into Std.
-func stdNames() map[string]bool {
+func stdNames(t *target.Target) map[string]bool {
 	names := map[string]bool{}
 	_ = fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && source(p) {
+		if err == nil && !e.IsDir() && target.Source(p, t, false) {
 			if dir := path.Dir(p); dir != "prelude" {
 				names[dir] = true
 			}
@@ -281,7 +327,7 @@ func scanImports(src []byte) (paths []string, ok bool) {
 func (l *loader) neededStd() map[string]bool {
 	imports := map[string][]string{}
 	err := fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() || !source(p) {
+		if err != nil || e.IsDir() || !target.Source(p, l.tgt, false) {
 			return err
 		}
 		if path.Dir(p) == "prelude" {
@@ -347,18 +393,31 @@ func (l *loader) neededStd() map[string]bool {
 
 var errScanImports = errors.New("unterminated import block")
 
-// dirFiles parses the package in a directory.
-func (l *loader) dirFiles(dir string, withTests bool) ([]*ast.File, error) {
+// dirFiles parses the package in a directory that belongs to the
+// loader's target. A file left out for another target has its names
+// recorded in other, under key.
+func (l *loader) dirFiles(dir string, withTests bool, key string) ([]*ast.File, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	var files []*ast.File
 	for _, e := range entries {
-		if e.IsDir() || !source(e.Name()) && !(withTests && testSource(e.Name())) {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".alloy") {
 			continue
 		}
 		name := filepath.Join(dir, e.Name())
+		if !target.Source(e.Name(), l.tgt, withTests) {
+			if l.tgt != nil {
+				if c, _ := target.ConstraintOf(e.Name()); !c.Matches(*l.tgt) {
+					if src, err := os.ReadFile(name); err == nil {
+						var td diag.List
+						l.noteOther(key, parser.ParseFile(name, src, &td), c.Label())
+					}
+				}
+			}
+			continue
+		}
 		src, err := os.ReadFile(name)
 		if err != nil {
 			return nil, err
@@ -379,7 +438,7 @@ func (l *loader) user(input string) error {
 	root := input
 	var main []*ast.File
 	if fi.IsDir() {
-		if main, err = l.dirFiles(input, l.tests); err != nil {
+		if main, err = l.dirFiles(input, l.tests, ""); err != nil {
 			return err
 		}
 		if l.tests {
@@ -408,8 +467,8 @@ func (l *loader) user(input string) error {
 	}
 	if project != nil {
 		var failed error
-		_, err := loadModules(project, &l.in, root, func(dir string) []*ast.File {
-			files, err := l.dirFiles(dir, false)
+		_, err := loadModules(project, &l.in, root, func(dir, key string) []*ast.File {
+			files, err := l.dirFiles(dir, false, key)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				failed = err
 			}
@@ -435,7 +494,7 @@ func (l *loader) user(input string) error {
 				if _, ok := l.in.User[key]; ok {
 					continue
 				}
-				files, err := l.dirFiles(filepath.Join(root, filepath.FromSlash(key)), false)
+				files, err := l.dirFiles(filepath.Join(root, filepath.FromSlash(key)), false, key)
 				if err != nil || len(files) == 0 {
 					continue // the checker reports the import
 				}
@@ -470,7 +529,23 @@ func (l *loader) failed(o *Options) bool {
 // frontend runs everything before code generation. A nil program with a nil
 // error means there is nothing left to do.
 func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
-	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, StdNames: stdNames(), User: map[string][]*ast.File{}}, tests: o.tests}
+	var tgt target.Target
+	if o.Target != "" {
+		parsed, err := target.Parse(o.Target, target.Host())
+		if err != nil {
+			return nil, err
+		}
+		tgt = parsed
+	} else if upTo == stageAll {
+		if tc, err := newToolchain(*o); err == nil {
+			tgt = target.Target{OS: tc.os, Arch: tc.arch}
+		} else {
+			tgt = target.Host()
+		}
+	} else {
+		tgt = target.Host()
+	}
+	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, StdNames: stdNames(&tgt), User: map[string][]*ast.File{}, TargetOS: tgt.OS, TargetArch: tgt.Arch}, tests: o.tests, tgt: &tgt, other: map[string]string{}}
 	l.d.Source = stdSource
 	if err := l.embeddedPrelude(); err != nil {
 		return nil, err
@@ -522,6 +597,7 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	case upTo == stageCheck:
 		l.in.Keep = check.KeepProgram
 	}
+	l.in.Other = l.other
 	hp := check.Check(&l.in, &l.d)
 	l.d.PrintWarnings(o.Stderr)
 	if l.failed(o) || hp == nil {

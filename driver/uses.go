@@ -15,6 +15,7 @@ import (
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/mod"
 	"github.com/anicoll/alloy/service"
+	"github.com/anicoll/alloy/target"
 )
 
 // ReportUses says what a module that has just been required uses of the system
@@ -26,52 +27,86 @@ func ReportUses(dir, module string, w io.Writer) error {
 	if err != nil || p == nil || p.Modules[module] == nil {
 		return err
 	}
-	l := &loader{in: check.Input{Std: map[string][]*ast.File{}, StdNames: stdNames(), User: map[string][]*ast.File{}, Uses: new([]check.Use), C: new([]check.CUse)}}
-	if err := l.embeddedPrelude(); err != nil {
-		return err
-	}
-	if err := l.embedded(nil); err != nil {
-		return err
-	}
-	packages, broken, err := l.packages(p.Modules[module])
-	if err != nil {
-		return err
-	}
-	main := "package main\n\nimport (\n"
-	for i, imp := range packages {
-		main += fmt.Sprintf("\tp%d %q\n", i, imp)
-	}
-	l.in.User[""] = []*ast.File{l.parse("main.alloy", []byte(main+")\n\nfunc main() {}\n"))}
-	var failed error
-	_, err = loadModules(p, &l.in, p.Root, func(dir string) []*ast.File {
-		files, err := l.dirFiles(dir, false)
-		if err != nil {
-			failed = err
+	// Every system: a use on any of them is reported, whatever this
+	// machine builds for.
+	var uses []check.Use
+	var cs []check.CUse
+	allowMap := map[string][]string{}
+	allowCMap := map[string]bool{}
+	bad := false
+	seenUse := map[string]bool{}
+	seenC := map[string]bool{}
+	for _, tgt := range target.All {
+		t := tgt
+		l := &loader{in: check.Input{Std: map[string][]*ast.File{}, StdNames: stdNames(&t), User: map[string][]*ast.File{}, Uses: new([]check.Use), C: new([]check.CUse), TargetOS: t.OS, TargetArch: t.Arch}, tgt: &t, other: map[string]string{}}
+		if err := l.embeddedPrelude(); err != nil {
+			return err
 		}
-		return files
-	})
-	if err != nil || failed != nil {
-		return cmp.Or(failed, err)
-	}
-	// Errors, among them that nothing here uses the imports, are for the build.
-	func() {
-		defer func() {
-			// The checker is made for programs without syntax errors.
-			if r := recover(); r != nil {
-				l.d.Errorf(ast.Pos{File: module}, "%v", r)
+		if err := l.embedded(nil); err != nil {
+			return err
+		}
+		packages, broken, err := l.packages(p.Modules[module])
+		if err != nil {
+			return err
+		}
+		main := "package main\n\nimport (\n"
+		for i, imp := range packages {
+			main += fmt.Sprintf("\tp%d %q\n", i, imp)
+		}
+		l.in.User[""] = []*ast.File{l.parse("main.alloy", []byte(main+")\n\nfunc main() {}\n"))}
+		var failed error
+		_, err = loadModules(p, &l.in, p.Root, func(dir, key string) []*ast.File {
+			files, err := l.dirFiles(dir, false, key)
+			if err != nil {
+				failed = err
 			}
+			return files
+		})
+		if err != nil || failed != nil {
+			return cmp.Or(failed, err)
+		}
+		// Errors, among them that nothing here uses the imports, are for the build.
+		func() {
+			defer func() {
+				// The checker is made for programs without syntax errors.
+				if r := recover(); r != nil {
+					l.d.Errorf(ast.Pos{File: module}, "%v", r)
+				}
+			}()
+			l.in.Other = l.other
+			check.Check(&l.in, &l.d)
 		}()
-		check.Check(&l.in, &l.d)
-	}()
-	bad := broken || slices.ContainsFunc(l.d.Diags, func(d diag.Diag) bool { return d.Pos.File != "main.alloy" })
-
-	uses := *l.in.Uses
+		if broken || slices.ContainsFunc(l.d.Diags, func(d diag.Diag) bool { return d.Pos.File != "main.alloy" }) {
+			bad = true
+		}
+		allowMap, allowCMap = l.in.Allow, l.in.AllowC
+		for _, u := range *l.in.Uses {
+			k := u.Module + "\x00" + u.Service + "\x00" + strings.Join(u.Chain, "\x00")
+			if !seenUse[k] {
+				seenUse[k] = true
+				uses = append(uses, u)
+			}
+		}
+		for _, u := range *l.in.C {
+			k := u.Module + "\x00" + strings.Join(u.Lines(), "\x00")
+			if !seenC[k] {
+				seenC[k] = true
+				cs = append(cs, u)
+			}
+		}
+	}
+	slices.SortStableFunc(uses, func(a, b check.Use) int {
+		if d := strings.Compare(a.Module, b.Module); d != 0 {
+			return d
+		}
+		return slices.Index(service.All, a.Service) - slices.Index(service.All, b.Service)
+	})
 	var lines []string
 	for i := 0; i < len(uses); {
-		m, allow := uses[i].Module, slices.Clone(l.in.Allow[uses[i].Module])
+		m, allow := uses[i].Module, slices.Clone(allowMap[uses[i].Module])
 		n := len(allow)
 		for ; i < len(uses) && uses[i].Module == m; i++ {
-			if !slices.Contains(l.in.Allow[m], uses[i].Service) {
+			if !slices.Contains(allowMap[m], uses[i].Service) {
 				allow = append(allow, uses[i].Service)
 				fmt.Fprintf(w, "alloyc: %s uses %s\n", m, uses[i])
 			}
@@ -83,8 +118,8 @@ func ReportUses(dir, module string, w io.Writer) error {
 	if len(lines) > 0 {
 		fmt.Fprintf(w, "alloyc: a build is refused unless %s allows what the packages in it use. For all of the above, if you trust them with it:\n%s", mod.FileName, strings.Join(lines, ""))
 	}
-	for _, u := range *l.in.C {
-		if !l.in.AllowC[u.Module] {
+	for _, u := range cs {
+		if !allowCMap[u.Module] {
 			fmt.Fprintf(w, "alloyc: %s calls C. %s\n    %s\n", u.Module, check.CWarning, strings.Join(u.Lines(), "\n    "))
 			fmt.Fprintf(w, "alloyc: a build is refused without this line in %s. It is not part of the above: add it only if you trust the module with everything:\n\t%s\n", mod.FileName, u.AllowLine())
 		}
@@ -105,8 +140,8 @@ func (l *loader) packages(m *mod.Module) (out []string, broken bool, err error) 
 		if name != m.Dir && (strings.HasPrefix(e.Name(), ".") || e.Name() == "testdata" || mod.IsRoot(name)) {
 			return filepath.SkipDir
 		}
-		var try loader
-		files, err := try.dirFiles(name, false)
+		try := loader{tgt: l.tgt}
+		files, err := try.dirFiles(name, false, "")
 		if err != nil || len(files) == 0 {
 			return err
 		}

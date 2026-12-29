@@ -97,6 +97,13 @@ extern func getpid() int32          // C function, no body
   A path starting with `.` is relative.
 - All `.alloy` files in a directory form one package. Files ending in
   `_test.alloy` are left out of builds.
+- A file name suffix picks one system, as in Go: `_linux`, `_darwin`,
+  `_amd64` or `_arm64`, or both as `_linux_arm64`. The other files are
+  left out, and `-target os[/arch]` says which system a build or a check
+  is for (a missing part is this machine's). The same suffixes work
+  before `_test`, as in `_linux_test.alloy`. There are no conditions
+  inside a file. `os.GOOS` and `os.GOARCH` are constants with the
+  target's names, so a comparison folds away.
 
 ## 4. Types
 

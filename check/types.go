@@ -275,7 +275,17 @@ func (c *checker) resolveNamed(s *tscope, te *ast.NamedType) *types.Type {
 			h.Help = "there is no WaitGroup: put the go statements in scope { }, which waits for them"
 		}
 		if h.Help == "" {
-			if n := c.suggestType(s, te.Pkg, te.Name); n != "" {
+			pkgPath := ""
+			if te.Pkg != "" {
+				if s.file != nil && s.file.imports[te.Pkg] != nil {
+					pkgPath = s.file.imports[te.Pkg].pkg.path
+				}
+			} else if s.pkg != nil {
+				pkgPath = s.pkg.path
+			}
+			if label := c.otherLabel(pkgPath, te.Name); label != "" {
+				h.Help = te.Name + " exists only on " + label + "; this build is for " + c.targetLabel()
+			} else if n := c.suggestType(s, te.Pkg, te.Name); n != "" {
 				h.Help = "did you mean " + n + "?"
 			}
 		}

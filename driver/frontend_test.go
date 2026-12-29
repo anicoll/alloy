@@ -36,7 +36,7 @@ func TestScanImports(t *testing.T) {
 // checker's missing-import hint depends on it for packages the
 // program does not import.
 func TestStdNames(t *testing.T) {
-	names := stdNames()
+	names := stdNames(nil)
 	for _, want := range []string{"strings", "compress/flate", "http"} {
 		if !names[want] {
 			t.Errorf("stdNames missing %q", want)

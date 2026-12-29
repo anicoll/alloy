@@ -14,6 +14,7 @@ import (
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/mod"
 	"github.com/anicoll/alloy/std"
+	"github.com/anicoll/alloy/target"
 )
 
 // loadModules loads the packages of a program that has an alloy.mod: those the
@@ -21,7 +22,7 @@ import (
 // full import path. root is the main package's directory, as file names are to
 // be written, and read parses the package in a directory. It returns the
 // directories of the packages imported by their full path.
-func loadModules(p *mod.Project, in *check.Input, root string, read func(dir string) []*ast.File) (map[importSite]string, error) {
+func loadModules(p *mod.Project, in *check.Input, root string, read func(dir, key string) []*ast.File) (map[importSite]string, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -72,7 +73,7 @@ func loadModules(p *mod.Project, in *check.Input, root string, read func(dir str
 							name = filepath.Join(root, rel)
 						}
 					}
-					files := read(name)
+					files := read(name, t.Path)
 					switch {
 					case len(files) == 0:
 						in.Imports[site] = check.Imported{Err: "package \"" + im.Path + "\" not found: there are no .alloy files in " + name}
@@ -126,9 +127,20 @@ func prefixes(in *check.Input, keys []string) {
 	// What std offers, from the tree itself: only the packages a
 	// program imports are parsed by then, but a name clash with any
 	// of them still needs disambiguating.
+	var tgt *target.Target
+	if in.TargetOS != "" || in.TargetArch != "" {
+		t := target.Host()
+		if in.TargetOS != "" {
+			t.OS = in.TargetOS
+		}
+		if in.TargetArch != "" {
+			t.Arch = in.TargetArch
+		}
+		tgt = &t
+	}
 	seen := map[string]bool{}
 	_ = fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err == nil && !e.IsDir() && source(p) && path.Dir(p) != "prelude" && !seen[path.Dir(p)] {
+		if err == nil && !e.IsDir() && target.Source(p, tgt, false) && path.Dir(p) != "prelude" && !seen[path.Dir(p)] {
 			seen[path.Dir(p)] = true
 			first, _, _ := strings.Cut(path.Dir(p), "/")
 			count[first]++

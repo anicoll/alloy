@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/anicoll/alloy/target"
 )
 
 type server struct {
@@ -20,11 +22,18 @@ type server struct {
 	dirty    map[string]bool // open files whose diagnostics are out of date
 	stdDir   string          // where the std sources are written for go to definition
 	shutdown bool
+	tgt      target.Target
 }
 
-// Serve answers requests from in until "exit" or the end of the input.
+// Serve answers requests from in until "exit" or the end of the input,
+// for the host target.
 func Serve(in io.Reader, out io.Writer) error {
-	s := &server{out: out, docs: map[string][]byte{}, cache: map[string]*index{}, dirty: map[string]bool{}}
+	return ServeFor(in, out, target.Host())
+}
+
+// ServeFor is Serve for one target.
+func ServeFor(in io.Reader, out io.Writer, tgt target.Target) error {
+	s := &server{out: out, docs: map[string][]byte{}, cache: map[string]*index{}, dirty: map[string]bool{}, tgt: tgt}
 	type read struct {
 		body []byte
 		err  error
@@ -249,7 +258,7 @@ func (s *server) index(path string) *index {
 	if x := s.cache[path]; x != nil {
 		return x
 	}
-	x := newIndex(path, s.docs)
+	x := newIndexFor(path, s.docs, s.tgt)
 	s.cache[path] = x
 	return x
 }

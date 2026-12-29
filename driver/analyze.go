@@ -18,6 +18,7 @@ import (
 	"github.com/anicoll/alloy/own"
 	"github.com/anicoll/alloy/parser"
 	"github.com/anicoll/alloy/std"
+	"github.com/anicoll/alloy/target"
 )
 
 // Analysis is the front end's view of the package around one file, for editor
@@ -86,6 +87,22 @@ type analyzer struct {
 	a       *Analysis
 	d       diag.List
 	in      check.Input
+	tgt     target.Target
+	other   map[string]string
+}
+
+// excluded records the names of a file left out for another target.
+func (z *analyzer) excluded(name, key string) {
+	c, _ := target.ConstraintOf(filepath.Base(name))
+	if c.Label() == "" || c.Matches(z.tgt) {
+		return
+	}
+	src, err := z.read(name)
+	if err != nil {
+		return
+	}
+	var td diag.List
+	noteOther(z.other, key, parser.ParseFile(name, src, &td), c.Label())
 }
 
 func (z *analyzer) read(name string) ([]byte, error) {
@@ -137,11 +154,13 @@ func hasMain(f *ast.File) bool {
 	return false
 }
 
-// Analyze checks the package that file belongs to: the .alloy files of its
-// directory and what they import, or the file alone when the directory holds
-// several programs. overlay gives the text of files that aren't saved. file and
-// the overlay's keys are absolute paths.
+// Analyze checks the package that file belongs to, for the host target.
 func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
+	return AnalyzeFor(file, overlay, target.Host())
+}
+
+// AnalyzeFor is Analyze for one target.
+func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *Analysis) {
 	parsedStd()
 	a = &Analysis{Info: &check.Info{}, Sources: map[string][]byte{}, Std: map[string][]*ast.File{"prelude": stdCache.prelude}}
 	for k, v := range stdCache.std {
@@ -150,7 +169,23 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 	for k, v := range stdCache.sources {
 		a.Sources[k] = v
 	}
-	z := &analyzer{overlay: overlay, a: a, in: check.Input{Prelude: stdCache.prelude, Std: stdCache.std, User: map[string][]*ast.File{}, Info: a.Info}}
+	stdIn := map[string][]*ast.File{}
+	for k, files := range stdCache.std {
+		var kept []*ast.File
+		for _, f := range files {
+			if target.Source(f.Path, &tgt, false) {
+				kept = append(kept, f)
+			}
+		}
+		stdIn[k] = kept
+	}
+	var prelude []*ast.File
+	for _, f := range stdCache.prelude {
+		if target.Source(f.Path, &tgt, false) {
+			prelude = append(prelude, f)
+		}
+	}
+	z := &analyzer{overlay: overlay, a: a, tgt: tgt, other: map[string]string{}, in: check.Input{Prelude: prelude, Std: stdIn, StdNames: stdNames(&tgt), User: map[string][]*ast.File{}, Info: a.Info, TargetOS: tgt.OS, TargetArch: tgt.Arch}}
 	defer func() {
 		// Half-written code must not take the editor's server down.
 		if r := recover(); r != nil {
@@ -168,7 +203,11 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 	alone := false
 	var others []*ast.File
 	for _, name := range z.names(dir) {
-		if name == file || testSource(name) && !testSource(file) {
+		if name == file {
+			continue
+		}
+		if !target.Source(filepath.Base(name), &z.tgt, testSource(file)) {
+			z.excluded(name, "")
 			continue
 		}
 		n := len(z.a.Files)
@@ -202,13 +241,15 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 		}
 	}
 	z.in.User[""] = main
-	read := func(dir string) []*ast.File {
+	read := func(dir, key string) []*ast.File {
 		var files []*ast.File
 		for _, name := range z.names(dir) {
-			if !testSource(name) {
-				if f := z.parse(name); f != nil {
-					files = append(files, f)
-				}
+			if !target.Source(filepath.Base(name), &z.tgt, false) {
+				z.excluded(name, key)
+				continue
+			}
+			if f := z.parse(name); f != nil {
+				files = append(files, f)
 			}
 		}
 		return files
@@ -246,7 +287,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 				if _, ok := z.in.User[key]; ok {
 					continue
 				}
-				if files := read(filepath.Join(dir, filepath.FromSlash(key))); len(files) > 0 {
+				if files := read(filepath.Join(dir, filepath.FromSlash(key)), key); len(files) > 0 {
 					z.in.User[key] = files
 					queue = append(queue, key)
 				}
@@ -256,6 +297,7 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 
 	syntax := append([]diag.Diag(nil), z.d.Diags...)
 	z.d.Diags = nil
+	z.in.Other = z.other
 	hp := check.Check(&z.in, &z.d)
 	if hp != nil && len(syntax) == 0 && len(z.d.Diags) == 0 {
 		p := lower.LowerDiag(hp, &z.d)

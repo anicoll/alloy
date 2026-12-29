@@ -13,7 +13,7 @@ func TestTarget(t *testing.T) {
 		{"clang version 20.1.0\nTarget: x86_64-apple-macosx13.0.0\n", "darwin", "amd64"},
 		{"some other compiler\n", runtime.GOOS, runtime.GOARCH},
 	} {
-		if goos, arch := target(c[0]); goos != c[1] || arch != c[2] {
+		if goos, arch := clangTarget(c[0]); goos != c[1] || arch != c[2] {
 			t.Errorf("%q: %s/%s, want %s/%s", c[0], goos, arch, c[1], c[2])
 		}
 	}

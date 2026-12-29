@@ -121,6 +121,10 @@ So when a new version starts to go online, the build says so. `alloyc get` shows
 the same for the module it adds and for those that come with it, with the lines
 to add. It never adds them itself.
 
+`alloyc get` reports what a module uses on every system (linux and darwin,
+amd64 and arm64), while a build enforces only its target's uses. A name a
+package exports may exist on one system only; `alloyc doc` says where.
+
 - **All functions count,** called or not, of the packages that the program
   imports, directly or through others. A generic function counts once something
   uses it.

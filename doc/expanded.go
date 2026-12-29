@@ -9,6 +9,11 @@ func expanded(name string) []Symbol {
 		out = append(out, Symbol{Name: name, Recv: recv, Kind: kind, Sig: sig, Doc: doc})
 	}
 	switch name {
+	case "os":
+		add("GOOS", "", "const", "const GOOS string",
+			"GOOS is the operating system the program is built for: \"linux\" or \"darwin\".\nIt is a constant, so a comparison folds away.")
+		add("GOARCH", "", "const", "const GOARCH string",
+			"GOARCH is the architecture the program is built for: \"amd64\" or \"arm64\".\nIt is a constant, so a comparison folds away.")
 	case "log":
 		for _, level := range []string{"Debug", "Info", "Warn", "Error"} {
 			add(level, "", "func", "func "+level+"(msg string, keyValues ...any)",

@@ -17,6 +17,7 @@ import (
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/driver"
 	"github.com/anicoll/alloy/parser"
+	"github.com/anicoll/alloy/target"
 )
 
 // version is the fallback for a plain "go build" from a clone, where no
@@ -225,10 +226,16 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	inputs := f.Int("inputs", 100, "inputs to try for each property check")
 	replay := f.String("replay", "", "replay token from a failing property check")
 	seed := f.Uint64("seed", 0, "scheduler seed for property checks (ALLOY_SCHED_SEED in the environment wins)")
+	targetFlag := f.String("target", "", "build the tests for one system: linux or darwin, amd64 or arm64, or os/arch")
 	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 1, or 3 with -bench)")
 	paths, code := parseArgs(f, joinedLevels(args))
 	if code >= 0 {
 		return code
+	}
+	parsedTarget, err := target.Parse(*targetFlag, target.Host())
+	if err != nil {
+		fmt.Fprintln(stderr, "alloyc:", err)
+		return 2
 	}
 	if *inputs < 1 {
 		fmt.Fprintln(stderr, "alloyc: -inputs must be at least 1")
@@ -264,7 +271,15 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "alloyc: test takes a directory, and %s isn't one\n", p)
 			return 1
 		}
-		if found, _ := filepath.Glob(filepath.Join(p, "*_test.alloy")); len(found) == 0 {
+		found, _ := filepath.Glob(filepath.Join(p, "*_test.alloy"))
+		hasTest := false
+		for _, name := range found {
+			if target.Source(filepath.Base(name), &parsedTarget, true) {
+				hasTest = true
+				break
+			}
+		}
+		if !hasTest {
 			fmt.Fprintf(stdout, "?   \t%s\t[no test files]\n", p)
 			continue
 		}
@@ -276,7 +291,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			abs = d
 		}
-		o := driver.Options{Input: abs, Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr}
+		o := driver.Options{Input: abs, Opt: *opt, CPU: "native", Stdout: stdout, Stderr: stderr, Target: *targetFlag}
 		ok, err := driver.Test(o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout,
 			Parallel: *parallel, Bench: *bench, BenchTime: *benchtime,
 			Inputs: *inputs, Replay: *replay, Seed: *seed})

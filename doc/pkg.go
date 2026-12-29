@@ -13,6 +13,7 @@ import (
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/parser"
 	"github.com/anicoll/alloy/std"
+	"github.com/anicoll/alloy/target"
 )
 
 // Symbol is one exported declaration of a package.
@@ -28,6 +29,8 @@ type Symbol struct {
 	// Lends says what the result borrows and what is kept of the arguments.
 	// Whoever makes the package fills it in: it takes a compiler.
 	Lends []string
+	// Target is "" for every target, else where this symbol exists.
+	Target string
 }
 
 // Package is what there is to say about a package.
@@ -62,6 +65,7 @@ func StdPackages() []string {
 type source struct {
 	name string
 	src  []byte
+	c    target.Constraint
 }
 
 // Std describes a standard package.
@@ -81,7 +85,8 @@ func Std(name string) (*Package, error) {
 			if err != nil {
 				return nil, err
 			}
-			files = append(files, source{"std/" + p, b})
+			c, _ := target.ConstraintOf(e.Name())
+			files = append(files, source{"std/" + p, b, c})
 		}
 	}
 	if len(files) == 0 {
@@ -117,7 +122,8 @@ func Dir(dir string) (*Package, error) {
 			if err != nil {
 				return nil, err
 			}
-			files = append(files, source{name, b})
+			c, _ := target.ConstraintOf(e.Name())
+			files = append(files, source{name, b, c})
 		}
 	}
 	if len(files) == 0 {
@@ -159,6 +165,18 @@ func load(files []source, prelude bool) (*Package, error) {
 		public = func(n string) bool { return n != "" && !strings.HasPrefix(n, "__") }
 	}
 	p := &Package{}
+	type ent struct {
+		sym Symbol
+		set map[target.Target]bool
+	}
+	var syms, hids []*ent
+	copySet := func(from map[target.Target]bool) map[target.Target]bool {
+		set := map[target.Target]bool{}
+		for t := range from {
+			set[t] = true
+		}
+		return set
+	}
 	for _, f := range files {
 		var d diag.List
 		tree := parser.ParseFile(f.name, f.src, &d)
@@ -177,9 +195,15 @@ func load(files []source, prelude bool) (*Package, error) {
 				break
 			}
 		}
+		fileSet := map[target.Target]bool{}
+		for _, t := range target.All {
+			if f.c.Matches(t) {
+				fileSet[t] = true
+			}
+		}
 		add := func(s Symbol, pos ast.Pos) {
 			s.File, s.Line, s.Col, s.Doc = pos.File, pos.Line, pos.Col, CommentLines(lines, pos.Line)
-			p.Symbols = append(p.Symbols, s)
+			syms = append(syms, &ent{s, copySet(fileSet)})
 		}
 		for _, decl := range tree.Decls {
 			switch x := decl.(type) {
@@ -197,7 +221,7 @@ func load(files []source, prelude bool) (*Package, error) {
 					add(s, x.Pos)
 				} else {
 					s.File, s.Line, s.Col = x.Pos.File, x.Pos.Line, x.Pos.Col
-					p.Hidden = append(p.Hidden, s)
+					hids = append(hids, &ent{s, copySet(fileSet)})
 				}
 			case *ast.ConstDecl:
 				if public(x.Name) {
@@ -210,8 +234,85 @@ func load(files []source, prelude bool) (*Package, error) {
 			}
 		}
 	}
+	merge := func(ents []*ent) []Symbol {
+		var out []*ent
+		byKey := map[string]*ent{}
+		for _, e := range ents {
+			k := e.sym.Name + "\x00" + e.sym.Kind + "\x00" + e.sym.Recv + "\x00" + e.sym.Sig
+			if old, ok := byKey[k]; ok {
+				for t := range e.set {
+					old.set[t] = true
+				}
+				if old.sym.Doc == "" {
+					old.sym.Doc = e.sym.Doc
+				}
+				continue
+			}
+			byKey[k] = e
+			out = append(out, e)
+		}
+		var merged []Symbol
+		for _, e := range out {
+			e.sym.Target = targetLabel(e.set)
+			merged = append(merged, e.sym)
+		}
+		return merged
+	}
+	p.Symbols = merge(syms)
+	p.Hidden = merge(hids)
 	p.sort()
 	return p, nil
+}
+
+// targetLabel is "" for every target, the one OS or arch when the set is
+// all of it, else the targets joined in target.All order.
+func targetLabel(set map[target.Target]bool) string {
+	if len(set) == 0 || len(set) == len(target.All) {
+		return ""
+	}
+	osName, archName := "", ""
+	sameOS, sameArch := true, true
+	for t := range set {
+		if osName == "" {
+			osName = t.OS
+		} else if osName != t.OS {
+			sameOS = false
+		}
+		if archName == "" {
+			archName = t.Arch
+		} else if archName != t.Arch {
+			sameArch = false
+		}
+	}
+	if sameOS {
+		n := 0
+		for _, t := range target.All {
+			if t.OS == osName {
+				n++
+			}
+		}
+		if len(set) == n {
+			return osName
+		}
+	}
+	if sameArch {
+		n := 0
+		for _, t := range target.All {
+			if t.Arch == archName {
+				n++
+			}
+		}
+		if len(set) == n {
+			return archName
+		}
+	}
+	var parts []string
+	for _, t := range target.All {
+		if set[t] {
+			parts = append(parts, t.String())
+		}
+	}
+	return strings.Join(parts, ", ")
 }
 
 // typeSignature is a type declaration with only what others can reach.
