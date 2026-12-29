@@ -334,3 +334,77 @@ func main() {
 	}
 	fieldsRejects(t, `func main() { fmt.Println("abc"[-1]) }`, "index -1 is out of range")
 }
+
+// callsTo counts calls to functions whose symbol has the given prefix in
+// the main package's functions of p.
+func callsTo(p *hir.Program, symPrefix string) int {
+	n := 0
+	for _, fn := range p.Funcs {
+		if !strings.HasPrefix(fn.Sym, "main.") || fn.Body == nil {
+			continue
+		}
+		walkHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(node any) {
+			if call, ok := node.(*hir.Call); ok && call.Fn != nil && strings.HasPrefix(call.Fn.Sym, symPrefix) {
+				n++
+			}
+		})
+	}
+	return n
+}
+
+// strings.Index on two constant strings folds to the constant byte index
+// (found, absent, empty needle, empty haystack) and leaves no call. A
+// non-constant argument keeps the call, and a user-written Index never
+// folds: the fold keys on the resolved function's origin package.
+func TestConstStringsIndex(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`import (
+	"fmt"
+	"strings"
+)
+func sink(n int) int { return n }
+func main() {
+	a := sink(strings.Index("hello", "ll"))
+	b := sink(strings.Index("hello", "z"))
+	c := sink(strings.Index("hello", ""))
+	d := sink(strings.Index("", "x"))
+	e := sink(strings.Index("", ""))
+	fmt.Println(a, b, c, d, e)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "strings.Index"); n != 0 {
+		t.Errorf("constant strings.Index left %d calls, want 0", n)
+	}
+	_, consts := mainHIR(p)
+	for _, want := range []int64{2, -1} {
+		if !consts[want] {
+			t.Errorf("no constant %d in HIR (consts %v)", want, consts)
+		}
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`import (
+	"fmt"
+	"strings"
+)
+func find(s string) int { return strings.Index(s, "ll") }
+func main() { fmt.Println(find("hello")) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "strings.Index"); n == 0 {
+		t.Error("strings.Index on a non-constant argument folded; want the runtime call")
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func Index(s string, sub string) int { return 99 }
+func main() { fmt.Println(Index("0123456789abcdefghij", "hij")) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "main.Index"); n == 0 {
+		t.Error("user-defined Index was not called")
+	}
+	if _, consts := mainHIR(p); consts[17] {
+		t.Error("user-defined Index folded to the std result 17")
+	}
+}
