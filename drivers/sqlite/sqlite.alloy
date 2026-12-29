@@ -45,7 +45,7 @@ const (
 
 extern func sqlite3_open(name ffi.Ptr, d mut db) int32
 extern func sqlite3_close(d db) int32
-extern func sqlite3_prepare_v2(d db, sql string, s mut stmt, tail int) int32
+extern func sqlite3_prepare_v2(d db, sql ffi.Ptr, n int32, s mut stmt, tail mut ffi.Ptr) int32
 extern func sqlite3_bind_null(s stmt, i int32) int32
 extern func sqlite3_bind_int64(s stmt, i int32, v int) int32
 extern func sqlite3_bind_double(s stmt, i int32, v float64) int32
@@ -104,9 +104,11 @@ func Open(name string) Result[DB] {
 	return Ok(DB{d: d})
 }
 
-// Ping reports whether the database answers. It runs "select 1".
+// Ping reports whether the database answers. It runs
+// "select count(*) from sqlite_master", whose prepare reads the
+// schema, so a damaged file is an error here.
 func (d DB) Ping() Result[void] {
-	_ = d.Exec("select 1")?
+	_ = d.Exec("select count(*) from sqlite_master")?
 	return Ok()
 }
 
@@ -134,8 +136,10 @@ func (d DB) __error(op string) error {
 // __prepare prepares sql on d and binds params to its ? placeholders in
 // order. The statement is the caller's to finalize.
 func __prepare(d db, sql string, params []Value) Result[stmt] {
+	c := ffi.NewCString(sql)?
 	s := stmt(0)
-	if rc := sqlite3_prepare_v2(d, sql, s, 0); rc != __ok {
+	tail := ffi.Ptr(0)
+	if rc := sqlite3_prepare_v2(d, c.Ptr(), -1, s, tail); rc != __ok {
 		if s != stmt(0) {
 			_ = sqlite3_finalize(s)
 		}
@@ -144,6 +148,10 @@ func __prepare(d db, sql string, params []Value) Result[stmt] {
 	if s == stmt(0) {
 		return Err(errors.New("sqlite: prepare: empty statement"))
 	}
+	if __rest(ffi.Text(tail)) {
+		_ = sqlite3_finalize(s)
+		return Err(errors.New("sqlite: multiple statements in one call are not supported"))
+	}
 	for i := 0; i < len(params); i++ {
 		if rc := __bind(s, int32(i+1), params[i]); rc != __ok {
 			_ = sqlite3_finalize(s)
@@ -151,6 +159,20 @@ func __prepare(d db, sql string, params []Value) Result[stmt] {
 		}
 	}
 	return Ok(s)
+}
+
+// __rest reports whether rest, the text sqlite3_prepare_v2 left after
+// the first statement of a call, holds anything but white space and
+// semicolons. One call runs one statement, so a second one is refused
+// rather than silently dropped.
+func __rest(rest string) bool {
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != ';' {
+			return true
+		}
+	}
+	return false
 }
 
 // __bind binds one parameter to the 1-based placeholder i. -1 is

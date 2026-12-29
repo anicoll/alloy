@@ -98,6 +98,13 @@ func TestErrors(t mut testing.T) {
 	if Ok(_) := row.Index("missing") {
 		t.Error("a missing column gave no error")
 	}
+	if Ok(_) := db.Exec("insert into t values (2, 'x'); insert into t values (3, 'y')") {
+		t.Error("two statements in one Exec gave no error")
+	}
+	count := db.QueryRow("select count(*) from t").unwrap()
+	if count.Int(0).unwrap() != 1 {
+		t.Error("a refused Exec changed the table")
+	}
 	if Err(e) := db.BusyTimeout(100) {
 		t.Errorf("BusyTimeout: %s", e)
 	}
