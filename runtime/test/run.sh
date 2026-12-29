@@ -68,6 +68,8 @@ expect starved 2 "panic: out of memory: cannot allocate a task stack" ALLOY_MAX_
 expect index 2 "panic: index out of range [5] with length 3${at}12"
 expect slice 2 "panic: slice bounds out of range [5] with length 3${at}12"
 expect div 2 "panic: integer divide by zero${at}12"
+expect int-overflow 2 "panic: integer overflow: 9223372036854775807 + 1${at}12"
+expect int-overflow-neg 2 "panic: integer overflow: -(-9223372036854775808)${at}12"
 expect panic-task 2 "panic: in task${at}3"
 expect send-closed 2 "panic: send on closed channel"
 expect wait-twice 2 "panic: wait called twice on a task"

@@ -177,6 +177,7 @@ void rt_panic(const char *m, int64_t n, const char *f, int64_t fn, int32_t line)
 void rt_panic_index(int64_t i, int64_t n, const char *f, int64_t fn, int32_t line) { printf("index %lld/%lld line %d\n", (long long)i, (long long)n, line); exit(2); }
 void rt_panic_slice(int64_t i, int64_t n, const char *f, int64_t fn, int32_t line) { printf("slice\n"); exit(2); }
 void rt_panic_div(const char *f, int64_t fn, int32_t line) { printf("div\n"); exit(2); }
+void rt_panic_overflow(int64_t x, int64_t y, int64_t op, const char *f, int64_t fn, int32_t line) { printf("overflow %lld %lld %lld line %d\n", (long long)x, (long long)y, (long long)op, line); exit(2); }
 void callentry(void (*f)(void *, void *), void (*drop)(void *), void *env, void *res) { f(env, res); if (drop) drop(env); }
 int main(void) { int r = alloy_main(); printf("live %ld\n", live); return r; }
 `
