@@ -69,16 +69,26 @@ func joinKey(prefix string, name string) string {
 	return prefix + "." + name
 }
 
+// appendKey appends prefix and name, with a dot between them when a
+// prefix is present, without building a joined key string.
+func appendKey(out mut string, prefix string, name string) {
+	if prefix != "" {
+		out += prefix
+		out += "."
+	}
+	out += name
+}
+
 // writeStruct writes the fields of a struct value under prefix. The
 // per-round key selection is inlined: f.name and f.tag are the round's
 // constants, so the exported check and the empty-tag branch are on
 // constants, untagged fields use f.name itself, and a tagged field's
-// effKey parse runs inline (no call, no clone of the extracted name).
-// The joined key is built only under a
-// non-empty prefix, so top-level fields pass f.name as the key with
-// no allocation, and no joinKey call or clone is paid per field. The
-// type dispatch is in the round too: a match on f.value picks the arm
-// for the field's concrete type, so no per-field helper call remains.
+// effKey parse runs inline (no call). Leaf arms append the prefix and
+// name in pieces (appendKey), so no joined key string is built for a
+// leaf line; only a recursive arm joins prefix and name under a
+// non-empty prefix. The type dispatch is in the round too: a match
+// on f.value picks the arm for the field's concrete type, so no
+// per-field helper call remains.
 func writeStruct[T any](out mut string, prefix string, v T) {
 	for f := range fields(v) {
 		if f.name == "" {
@@ -100,19 +110,15 @@ func writeStruct[T any](out mut string, prefix string, v T) {
 				}
 			}
 		}
-		key := name
-		if prefix != "" {
-			key = prefix + "." + key
-		}
 		match f.value {
 			s string => {
-				out += key
+				appendKey(out, prefix, name)
 				out += "="
 				out += s
 				out += "\n"
 			},
 			n int => {
-				out += key
+				appendKey(out, prefix, name)
 				out += "="
 				out += strconv.Itoa(n)
 				out += "\n"
@@ -120,7 +126,7 @@ func writeStruct[T any](out mut string, prefix string, v T) {
 			xs []string => {
 				i := 0
 				for _, x := range xs {
-					out += key
+					appendKey(out, prefix, name)
 					out += "."
 					out += strconv.Itoa(i)
 					out += "="
@@ -132,7 +138,7 @@ func writeStruct[T any](out mut string, prefix string, v T) {
 			o Option[string] => {
 				match o {
 					Some(x) => {
-						out += key
+						appendKey(out, prefix, name)
 						out += "="
 						out += x
 						out += "\n"
@@ -140,25 +146,49 @@ func writeStruct[T any](out mut string, prefix string, v T) {
 					None => {}
 				}
 			},
-			a Address => writeStruct(out, key, a),
-			in Inner => writeStruct(out, key, in),
+			a Address => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, a)
+			},
+			in Inner => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, in)
+			},
 			st Status => {
 				match st {
 					Active => {
-						out += key
+						appendKey(out, prefix, name)
 						out += "=Active"
 						out += "\n"
 					},
 					Suspended(r) => {
-						out += key
+						appendKey(out, prefix, name)
 						out += "=Suspended:"
 						out += r
 						out += "\n"
 					}
 				}
 			},
-			p Person => writeStruct(out, key, p),
-			b Bag => writeStruct(out, key, b),
+			p Person => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, p)
+			},
+			b Bag => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, b)
+			},
 			_ => {}
 		}
 	}
