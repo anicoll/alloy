@@ -22,9 +22,9 @@ func TestStdPackageTests(t *testing.T) {
 		t.Fatalf("building alloyc: %v\n%s", err, out)
 	}
 	want := map[string][]string{
-		"strconv": {"TestItoaAtoi", "TestFormatParseIntBase16", "TestWhiteBoxDigit"},
-		"json":    {"TestRoundTrip", "TestScalars"},
-		"sort":    {"TestInts"},
+		"strconv": {"TestItoaAtoi", "TestFormatParseIntBase16", "TestWhiteBoxDigit", "TestRoundTripProperty"},
+		"json":    {"TestRoundTrip", "TestScalars", "TestRoundTripProperty"},
+		"sort":    {"TestInts", "TestIntsProperty"},
 	}
 	for _, pkg := range []string{"strconv", "json", "sort"} {
 		dir, err := filepath.Abs(filepath.Join("..", "std", pkg))

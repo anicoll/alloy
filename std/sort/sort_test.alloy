@@ -19,3 +19,22 @@ func TestInts(t mut testing.T) {
 		t.Fatal("IsSorted is true on a reversed list")
 	}
 }
+
+// Uses: stdio, process
+func TestIntsProperty(t mut testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		xs := g.List(12, func(g mut testing.Tape) int { return g.Int(-100, 100) })
+		want := xs.clone()
+		sort.Ints(want)
+		got := xs.clone()
+		sort.Ints(got)
+		if !sort.IsSorted(got) {
+			g.Fail("sorted clone is not sorted")
+		}
+		for i := 0; i < len(got); i++ {
+			if got[i] != want[i] {
+				g.Fail("sorted clone differs from the sorted list")
+			}
+		}
+	})
+}
