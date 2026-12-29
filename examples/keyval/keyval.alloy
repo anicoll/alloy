@@ -1,0 +1,215 @@
+// Package keyval writes and reads a small key=value text format, built on
+// compile-time fields loops (SPEC 4.3).
+//
+// One field per line: name=value. A nested struct field writes its fields
+// under dotted names (Home.Street=...), a list field writes indexed lines
+// (Tags.0=...), and a None Option field writes no line at all. A field's
+// written name is its kv tag when it has one (`kv:"years"`), else its
+// declared name. Unexported fields are not written and read back as their
+// zero value. Values must not contain "=" or a newline; the format has no
+// escaping. It is a demo of fields loops, not a storage format.
+package keyval
+
+import (
+	"strconv"
+	"strings"
+)
+
+type Address struct {
+	Street string
+	Zip    int
+}
+
+// Inner is embedded in Person: it is one field, written under its type
+// name, with no promoted rounds.
+type Inner struct {
+	Note string
+}
+
+type Status enum {
+	Active
+	Suspended(string)
+}
+
+type Person struct {
+	Inner
+	Name   string
+	Age    int `kv:"years"`
+	Nick   Option[string]
+	Home   Address
+	Status Status
+	secret string
+}
+
+type Bag struct {
+	Name string
+	Tags []string
+}
+
+// effKey gives the written name of a field: the name in its kv tag, or its
+// declared name. An unexported field (a lowercase first letter) is skipped,
+// reported as "".
+func effKey(name string, tag string) string {
+	if name == "" || name[0] < 'A' || name[0] > 'Z' {
+		return ""
+	}
+	if i := strings.Index(tag, "kv:\""); i >= 0 {
+		rest := tag[i+4:]
+		if j := strings.Index(rest, "\""); j >= 0 {
+			return rest[:j].clone()
+		}
+	}
+	return name.clone()
+}
+
+func joinKey(prefix string, name string) string {
+	if prefix == "" {
+		return name.clone()
+	}
+	return prefix + "." + name
+}
+
+// writeStruct writes the fields of a struct value under prefix.
+func writeStruct[T any](out mut string, prefix string, v T) {
+	for f := range fields(v) {
+		name := effKey(f.name, f.tag)
+		if name == "" {
+			continue
+		}
+		writeValue(out, joinKey(prefix, name), f.value)
+	}
+}
+
+// writeValue writes one value under key, dispatching on its type. A None
+// writes nothing.
+func writeValue[T any](out mut string, key string, v T) {
+	match v {
+		s string => { out += key + "=" + s + "\n" },
+		n int => { out += key + "=" + strconv.Itoa(n) + "\n" },
+		xs []string => {
+			i := 0
+			for _, x := range xs {
+				out += key + "." + strconv.Itoa(i) + "=" + x + "\n"
+				i++
+			}
+		},
+		o Option[string] => {
+			match o {
+				Some(x) => { out += key + "=" + x + "\n" },
+				None => {}
+			}
+		},
+		a Address => writeStruct(out, key, a),
+		in Inner => writeStruct(out, key, in),
+		st Status => {
+			match st {
+				Active => { out += key + "=Active\n" },
+				Suspended(r) => { out += key + "=Suspended:" + r + "\n" }
+			}
+		},
+		p Person => writeStruct(out, key, p),
+		b Bag => writeStruct(out, key, b),
+		_ => {}
+	}
+}
+
+// Encode writes v in the key=value format.
+func Encode[T any](v T) string {
+	out := ""
+	writeValue(out, "", v)
+	return out
+}
+
+// EncodeHand writes a Person field by field, with no fields loop: the same
+// bytes as Encode, written out by hand.
+func EncodeHand(p Person) string {
+	out := ""
+	out += "Inner.Note=" + p.Inner.Note + "\n"
+	out += "Name=" + p.Name + "\n"
+	out += "years=" + strconv.Itoa(p.Age) + "\n"
+	match p.Nick {
+		Some(x) => { out += "Nick=" + x + "\n" },
+		None => {}
+	}
+	out += "Home.Street=" + p.Home.Street + "\n"
+	out += "Home.Zip=" + strconv.Itoa(p.Home.Zip) + "\n"
+	match p.Status {
+		Active => { out += "Status=Active\n" },
+		Suspended(r) => { out += "Status=Suspended:" + r + "\n" }
+	}
+	return out
+}
+
+func parse(s string) map[string]string {
+	m := map[string]string{}
+	for _, line := range strings.Split(s, "\n") {
+		if i := strings.Index(line, "="); i >= 0 {
+			m[line[:i].clone()] = line[i+1:].clone()
+		}
+	}
+	return m
+}
+
+// decodeInto reads the fields of a struct value from m under prefix. A
+// missing key leaves the field's zero value, by each type's own rule in
+// decodeValue.
+func decodeInto[T any](v mut T, m map[string]string, prefix string) {
+	for f := range fields(v) {
+		name := effKey(f.name, f.tag)
+		if name == "" {
+			continue
+		}
+		decodeValue(m, joinKey(prefix, name), f.value)
+	}
+}
+
+// decodeValue reads one value from m at key, dispatching on its type.
+func decodeValue[T any](m map[string]string, key string, v mut T) {
+	match v {
+		s string => { s = m.get_or(key, "") },
+		n int => { n = strconv.Atoi(m.get_or(key, "0")).or(0) },
+		xs []string => {
+			out := []string{}
+			i := 0
+			for m.has(key + "." + strconv.Itoa(i)) {
+				out.append(m.get_or(key+"."+strconv.Itoa(i), ""))
+				i++
+			}
+			xs = out
+		},
+		o Option[string] => {
+			if m.has(key) {
+				o = Some(m.get_or(key, ""))
+			} else {
+				o = None
+			}
+		},
+		a Address => decodeInto(a, m, key),
+		in Inner => decodeInto(in, m, key),
+		st Status => {
+			raw := m.get_or(key, "Active")
+			if raw == "Active" {
+				st = Status.Active
+			} else if strings.HasPrefix(raw, "Suspended:") {
+				st = Status.Suspended(raw[len("Suspended:"):].clone())
+			}
+		},
+		_ => {}
+	}
+}
+
+// DecodePerson reads a Person. The starting value carries the Status
+// variant a missing key should leave behind; every field is then assigned
+// from the text by the fields loop in decodeInto.
+func DecodePerson(s string) Result[Person] {
+	p := Person{Status: Status.Active}
+	decodeInto(p, parse(s), "")
+	return Ok(p)
+}
+
+// DecodeBag reads a Bag.
+func DecodeBag(s string) Result[Bag] {
+	b := Bag{}
+	decodeInto(b, parse(s), "")
+	return Ok(b)
+}
