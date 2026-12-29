@@ -1,11 +1,13 @@
 package check
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/diag"
+	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/parser"
 )
 
@@ -233,5 +235,375 @@ func TestFieldsSkippedFieldNoZero(t *testing.T) {
 	errs := text(&d)
 	if !strings.Contains(errs, "the field mode is not in the loop and has no zero value") {
 		t.Errorf("want skipped-field error, got:\n%s", errs)
+	}
+}
+
+// walkHIR visits every hir node reachable from v, descending only through
+// hir values so type graphs are not traversed.
+func walkHIR(v reflect.Value, seen map[uintptr]bool, visit func(any)) {
+	if !v.IsValid() {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		if v.Kind() == reflect.Ptr {
+			p := v.Pointer()
+			if seen[p] {
+				return
+			}
+			seen[p] = true
+		}
+		visit(v.Interface())
+		walkHIR(v.Elem(), seen, visit)
+	case reflect.Struct:
+		if v.Type().PkgPath() != reflect.TypeOf(hir.Block{}).PkgPath() {
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath != "" {
+				continue
+			}
+			walkHIR(v.Field(i), seen, visit)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			walkHIR(v.Index(i), seen, visit)
+		}
+	}
+}
+
+// mainHIR returns the index loads and byte constants in the main package's
+// functions of p.
+func mainHIR(p *hir.Program) (indexes int, consts map[int64]bool) {
+	consts = map[int64]bool{}
+	for _, fn := range p.Funcs {
+		if !strings.HasPrefix(fn.Sym, "main.") || fn.Body == nil {
+			continue
+		}
+		walkHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(n any) {
+			switch n := n.(type) {
+			case *hir.Index:
+				indexes++
+			case *hir.Const:
+				switch v := n.V.(type) {
+				case int64:
+					consts[v] = true
+				case uint64:
+					consts[int64(v)] = true
+				}
+			}
+		})
+	}
+	return indexes, consts
+}
+
+// An in-range constant string index folds to the constant byte: no index
+// load remains. An out-of-range one keeps the runtime load (and its bounds
+// panic), exactly as before.
+func TestConstStringIndex(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`type U struct { Abc string; Xy int }
+func sink(b byte) int { return int(b) }
+func main() {
+	u := U{Abc: "a", Xy: 1}
+	s := sink("abc"[1])
+	for f := range fields(u) { s += sink(f.name[0]) }
+	fmt.Println(s)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	indexes, consts := mainHIR(p)
+	if indexes != 0 {
+		t.Errorf("in-range const string indexes left %d index loads, want 0", indexes)
+	}
+	for _, want := range []int64{'A', 'X', 'b'} {
+		if !consts[want] {
+			t.Errorf("no constant byte %d in HIR (consts %v)", want, consts)
+		}
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func main() { fmt.Println("abc"[9]) }`))
+	if errs != "" {
+		t.Fatalf("out-of-range index rejected at check time:\n%s", errs)
+	}
+	if indexes, _ := mainHIR(p); indexes == 0 {
+		t.Error("out-of-range const string index folded; want the runtime index load")
+	}
+	fieldsRejects(t, `func main() { fmt.Println("abc"[-1]) }`, "index -1 is out of range")
+}
+
+// callsTo counts calls to functions whose symbol has the given prefix in
+// the main package's functions of p.
+func callsTo(p *hir.Program, symPrefix string) int {
+	n := 0
+	for _, fn := range p.Funcs {
+		if !strings.HasPrefix(fn.Sym, "main.") || fn.Body == nil {
+			continue
+		}
+		walkHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(node any) {
+			if call, ok := node.(*hir.Call); ok && call.Fn != nil && strings.HasPrefix(call.Fn.Sym, symPrefix) {
+				n++
+			}
+		})
+	}
+	return n
+}
+
+// windowsAndStrConsts counts window (slice) nodes and collects the string
+// constants in the main package's functions of p.
+func windowsAndStrConsts(p *hir.Program) (int, map[string]bool) {
+	windows := 0
+	strs := map[string]bool{}
+	for _, fn := range p.Funcs {
+		if !strings.HasPrefix(fn.Sym, "main.") || fn.Body == nil {
+			continue
+		}
+		walkHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(n any) {
+			switch n := n.(type) {
+			case *hir.Window:
+				windows++
+			case *hir.Const:
+				if s, ok := n.V.(string); ok {
+					strs[s] = true
+				}
+			}
+		})
+	}
+	return windows, strs
+}
+
+// A slice on a constant string with constant in-range bounds stays a
+// borrowed window, exactly as a slice on a variable: ""[:] windows, so
+// ownership and lifetime diagnostics see the borrow. The constant value
+// is recovered downstream instead: strings.Index and clone still fold on
+// a constant slice (TestConstStringClone covers clone). Out-of-range
+// constant bounds keep the runtime window (and its panic), exactly as
+// before; a negative bound still errors in indexValue.
+func TestConstStringSlice(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`func sink(s string) int { return len(s) }
+func main() {
+	a := sink("hello"[1:3])
+	b := sink("hello"[2:])
+	c := sink("hello"[:2])
+	d := sink("hello"[:])
+	fmt.Println(a, b, c, d)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if windows, _ := windowsAndStrConsts(p); windows < 4 {
+		t.Errorf("in-range const string slices left %d windows, want at least 4 (each slice stays a window)", windows)
+	}
+	if _, strs := windowsAndStrConsts(p); !strs["hello"] {
+		t.Errorf("no constant string %q in HIR (consts %v)", "hello", strs)
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func main() { k := ""[:]; fmt.Println(k) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if windows, _ := windowsAndStrConsts(p); windows == 0 {
+		t.Error(`""[:] folded away; want the borrowed window`)
+	}
+
+	// strings.Index on a constant slice (nested included) still folds to
+	// the constant index and leaves no call.
+	p, errs = checkSrc(t, "t.alloy", program(`import (
+	"fmt"
+	"strings"
+)
+func sink(n int) int { return n }
+func main() {
+	a := sink(strings.Index("hello"[1:3], "l"))
+	b := sink(strings.Index("hello"[:], "ell"))
+	c := sink(strings.Index("hello"[1:3][1:], ""))
+	fmt.Println(a, b, c)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "strings.Index"); n != 0 {
+		t.Errorf("constant strings.Index on a slice left %d calls, want 0", n)
+	}
+	_, consts := mainHIR(p)
+	for _, want := range []int64{1, 2} {
+		if !consts[want] {
+			t.Errorf("no constant %d in HIR (consts %v)", want, consts)
+		}
+	}
+
+	for _, src := range []string{
+		`func main() { fmt.Println("hello"[1:9]) }`,
+		`func main() { fmt.Println("hello"[3:2]) }`,
+		`func f(s string) int { return len(s[1:3]) }
+func main() { fmt.Println(f("hello")) }`,
+	} {
+		p, errs = checkSrc(t, "t.alloy", program(src))
+		if errs != "" {
+			t.Fatalf("%s rejected at check time:\n%s", src, errs)
+		}
+		if windows, _ := windowsAndStrConsts(p); windows == 0 {
+			t.Errorf("%s folded; want the runtime window", src)
+		}
+	}
+	fieldsRejects(t, `func main() { fmt.Println("hello"[-1:2]) }`, "index -1 is out of range")
+}
+
+// walkOwnHIR is walkHIR without descending into called functions: only
+// the root body's own nodes are visited.
+func walkOwnHIR(v reflect.Value, seen map[uintptr]bool, visit func(any)) {
+	if !v.IsValid() {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Interface, reflect.Ptr:
+		if v.IsNil() {
+			return
+		}
+		if v.Kind() == reflect.Ptr {
+			p := v.Pointer()
+			if seen[p] {
+				return
+			}
+			seen[p] = true
+		}
+		if _, isFunc := v.Interface().(*hir.Func); isFunc {
+			return
+		}
+		visit(v.Interface())
+		walkOwnHIR(v.Elem(), seen, visit)
+	case reflect.Struct:
+		if v.Type().PkgPath() != reflect.TypeOf(hir.Block{}).PkgPath() {
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if v.Type().Field(i).PkgPath != "" {
+				continue
+			}
+			walkOwnHIR(v.Field(i), seen, visit)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			walkOwnHIR(v.Index(i), seen, visit)
+		}
+	}
+}
+
+// callsInMainBody counts calls whose callee symbol contains sub in
+// main.main's own body, and collects its string constants there.
+func callsInMainBody(p *hir.Program, sub string) (int, map[string]bool) {
+	calls := 0
+	strs := map[string]bool{}
+	for _, fn := range p.Funcs {
+		if fn.Sym != "main.main" || fn.Body == nil {
+			continue
+		}
+		walkOwnHIR(reflect.ValueOf(fn.Body), map[uintptr]bool{}, func(n any) {
+			switch n := n.(type) {
+			case *hir.Call:
+				if n.Fn != nil && strings.Contains(n.Fn.Sym, sub) {
+					calls++
+				}
+			case *hir.Const:
+				if s, ok := n.V.(string); ok {
+					strs[s] = true
+				}
+			}
+		})
+	}
+	return calls, strs
+}
+
+// clone of a constant string is the constant itself: no clone call remains
+// in main's body, and the result still typechecks as an owned string in a
+// declaration and an assignment. Clone of a non-constant still calls the
+// generated clone, which allocates.
+func TestConstStringClone(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`func main() {
+	s := "hello"[1:3].clone()
+	name := "x"
+	name = "years".clone()
+	fmt.Println(s, name)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n, _ := callsInMainBody(p, "clone"); n != 0 {
+		t.Errorf("constant string clone left %d clone calls in main, want 0", n)
+	}
+	_, strs := callsInMainBody(p, "clone")
+	for _, want := range []string{"el", "years"} {
+		if !strs[want] {
+			t.Errorf("no constant string %q in main body (consts %v)", want, strs)
+		}
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func f(s string) string { return s.clone() }
+func main() { fmt.Println(f("hello")) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "clone"); n == 0 {
+		t.Error("clone of a non-constant string folded; want the runtime clone call")
+	}
+}
+
+// strings.Index on two constant strings folds to the constant byte index
+// (found, absent, empty needle, empty haystack) and leaves no call. A
+// non-constant argument keeps the call, and a user-written Index never
+// folds: the fold keys on the resolved function's origin package.
+func TestConstStringsIndex(t *testing.T) {
+	p, errs := checkSrc(t, "t.alloy", program(`import (
+	"fmt"
+	"strings"
+)
+func sink(n int) int { return n }
+func main() {
+	a := sink(strings.Index("hello", "ll"))
+	b := sink(strings.Index("hello", "z"))
+	c := sink(strings.Index("hello", ""))
+	d := sink(strings.Index("", "x"))
+	e := sink(strings.Index("", ""))
+	fmt.Println(a, b, c, d, e)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "strings.Index"); n != 0 {
+		t.Errorf("constant strings.Index left %d calls, want 0", n)
+	}
+	_, consts := mainHIR(p)
+	for _, want := range []int64{2, -1} {
+		if !consts[want] {
+			t.Errorf("no constant %d in HIR (consts %v)", want, consts)
+		}
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`import (
+	"fmt"
+	"strings"
+)
+func find(s string) int { return strings.Index(s, "ll") }
+func main() { fmt.Println(find("hello")) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "strings.Index"); n == 0 {
+		t.Error("strings.Index on a non-constant argument folded; want the runtime call")
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func Index(s string, sub string) int { return 99 }
+func main() { fmt.Println(Index("0123456789abcdefghij", "hij")) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "main.Index"); n == 0 {
+		t.Error("user-defined Index was not called")
+	}
+	if _, consts := mainHIR(p); consts[17] {
+		t.Error("user-defined Index folded to the std result 17")
 	}
 }

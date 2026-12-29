@@ -890,7 +890,18 @@ func (f *fn) branch(s *ast.BranchStmt) bool {
 			continue
 		}
 		if s.Tok == "continue" {
-			f.emit(&hir.Continue{Label: j.hl})
+			// An unrolled round continues to its own block end, even for
+			// a labelled continue naming the unrolled loop itself: the
+			// nearest round jump sharing the matched jump's label is the
+			// current round.
+			lab := j.hl
+			for k := len(f.jumps) - 1; k >= i; k-- {
+				if cj := f.jumps[k]; cj.cont != nil && cj.hl == j.hl {
+					lab = cj.cont
+					break
+				}
+			}
+			f.emit(&hir.Continue{Label: lab})
 		} else {
 			j.broken = true
 			f.emit(&hir.Break{Label: j.hl})

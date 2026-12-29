@@ -12,11 +12,11 @@ import (
 // `for f := range variants(v)`.
 //
 // The checker unrolls one round per visible field or variant at
-// instantiation time, checking the body once per round. The rounds run as
-// the arms of a counted loop (the rangeStmt dispatch in check/stmt.go is
-// the seam that decided this shape): the counter advances in the loop's
-// Post, so break, continue and return inside a round body behave exactly
-// as in an ordinary loop, labelled or not.
+// instantiation time, checking the body once per round. The rounds run
+// straight-line, each in its own labelled block inside the loop's outer
+// labelled block (unrollLoop), so break, continue and return inside a
+// round body behave exactly as in an ordinary loop, labelled or not,
+// with no counter or dispatch between rounds.
 //
 // The loop variable is not a real local. It is a synthetic variable whose
 // selectors are intercepted in expr.go: f.name and f.tag are the round's
@@ -492,44 +492,33 @@ func (f *fn) fieldsBodyOnce(s *ast.RangeStmt, varName string, pos ast.Pos, vt *t
 	})
 }
 
-// unrollLoop emits the counted loop whose body switches on the counter to
-// the round blocks. Rounds are checked inside the jump scope, so break and
-// continue in a round find this loop's label. The switch is a hir.Match —
-// the shape switchBody lowers an int switch to, lowering to a mir.Switch —
-// built around the already-checked rounds, so it adds no jump scope of its
-// own: a break or continue in a round still targets this loop, labelled or
-// not, as it does inside the match of a variants round.
+// unrollLoop emits the rounds straight-line, each in a labelled block
+// inside one outer labelled block. Rounds are checked inside the jump
+// scope, with a per-round jump whose break target is the outer label and
+// whose continue target (jump.cont) is its own round block's label, so:
+// break and labelled break/continue leave the whole sequence, an
+// unlabelled continue leaves only its round, and return exits the
+// function — exactly as the counted loop's Post and switch did, with no
+// counter or dispatch. Lowering gives a labelled block's frame both its
+// break and continue target at the block's join, which is what makes
+// both exits work.
 func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) *hir.Block, burn func()) {
-	c := f.c
-	i := f.hidden("i", f.intOpd(0, pos))
 	if n > 0 {
 		f.makeRoom(f.rooms(s.Body, s.X), f.intOpd(int64(n), pos), math.MaxInt64)
 	}
-	loop := &hir.Loop{}
 	f.jump(s.Label, true, func() {
-		loop.Label = f.jumps[len(f.jumps)-1].hl
-		var rounds []*hir.Block
+		outer := f.jumps[len(f.jumps)-1]
+		seq := &hir.Block{}
 		if n == 0 {
 			burn()
 		}
 		for k := 0; k < n; k++ {
-			rounds = append(rounds, round(k))
+			rl := &hir.Label{Name: "round"}
+			f.jumps = append(f.jumps, &jump{loop: true, hl: outer.hl, cont: rl})
+			rb := round(k)
+			f.jumps = f.jumps[:len(f.jumps)-1]
+			seq.Stmts = append(seq.Stmts, &hir.BlockStmt{Block: rb, Label: rl})
 		}
-		loop.Body = f.block(func() {
-			if n == 0 {
-				f.emit(&hir.BlockStmt{Block: &hir.Block{}})
-				return
-			}
-			m := &hir.Match{T: ht(c.tVoid, pos), X: i.x, Exhaustive: true}
-			for k := 0; k < n; k++ {
-				pat := &hir.ConstPat{Value: &hir.Const{T: ht(c.tInt, pos), V: int64(k)}}
-				m.Arms = append(m.Arms, &hir.Arm{Pat: pat, Body: f.stmtsExpr(rounds[k], false, pos)})
-			}
-			m.Arms = append(m.Arms, &hir.Arm{Pat: &hir.WildPat{}, Body: f.stmtsExpr(&hir.Block{}, false, pos)})
-			f.emit(&hir.ExprStmt{X: m, Pos: pos})
-		})
-		loop.Post = f.block(func() { f.emit(f.incr(i, 1)) })
+		f.emit(&hir.BlockStmt{Block: seq, Label: outer.hl})
 	})
-	loop.Cond = f.less(i, f.intOpd(int64(n), pos), pos)
-	f.emit(loop)
 }

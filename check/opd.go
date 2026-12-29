@@ -106,6 +106,7 @@ const (
 type jump struct {
 	label  string
 	hl     *hir.Label
+	cont   *hir.Label // continue target, when it differs from hl (unrolled rounds)
 	loop   bool
 	broken bool
 	plain  bool // a labelled block: only break with its label leaves it

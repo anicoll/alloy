@@ -150,6 +150,9 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 		}
 	}
 	if fo, _ := f.funcRef(fun); fo != nil {
+		if r, ok := f.foldStringsIndex(fo, args, fun.Position()); ok {
+			return r
+		}
 		return f.callFunc(fo, nil, nil, args, nil, want, fun.Position())
 	}
 	switch fun := fun.(type) {
@@ -217,6 +220,36 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 		return o
 	}
 	return f.callValue(o, args, e.Pos)
+}
+
+// foldStringsIndex folds a call to the std strings.Index on two constant
+// string arguments to the constant byte index, matching the std
+// implementation (__find with from 0): the first index of sub in s, 0 for
+// an empty sub, -1 when absent. It keys on the resolved function's origin
+// package, never on the written import name, so a user package's own Index
+// never folds. ok is false when the call isn't that Index or an argument
+// isn't a constant string; the arguments are still checked and cached for
+// the ordinary call path.
+func (f *fn) foldStringsIndex(fo *funcObj, args []arg, pos ast.Pos) (*opd, bool) {
+	if fo.pkg == nil || fo.pkg.kind != pkgStd || fo.pkg.path != "strings" || fo.d == nil || fo.d.Name != "Index" || len(args) != 2 {
+		return nil, false
+	}
+	for i := range args {
+		if args[i].spread || args[i].pack != nil {
+			return nil, false
+		}
+	}
+	var ss [2]string
+	for i := range args {
+		o := f.argOpd(&args[i], f.c.tString)
+		s, ok := constStringValue(o)
+		if o.isBad(f.c) || !ok {
+			return nil, false
+		}
+		ss[i] = s
+	}
+	f.c.noteFunc(fo, pos)
+	return konst(constant.MakeInt64(int64(strings.Index(ss[0], ss[1]))), utNone, f.c.tInt, pos), true
 }
 
 // callValue calls a func value.
@@ -310,6 +343,15 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 		c.noteFunc(h.obj, pos)
 	}
 	if h == nil {
+		// A constant string receiver clones to itself: cloning a constant
+		// is the constant, including a window over a constant base with
+		// constant in-range bounds. Checked before an untyped receiver is
+		// materialised below, which would drop its cv and allocate.
+		if name == "clone" && len(args) == 0 {
+			if s, ok := constStringValue(o); ok {
+				return konst(constant.MakeString(s), utNone, c.tString, pos)
+			}
+		}
 		if o.t == nil {
 			x := f.toValue(o)
 			n := o.name

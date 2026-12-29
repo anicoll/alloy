@@ -69,7 +69,7 @@ func (c *fn) stmt(s hir.Stmt) {
 	case *hir.BlockStmt:
 		join := c.f.NewBlock()
 		fr := c.push(false)
-		fr.label, fr.brk = s.Label, join
+		fr.label, fr.brk, fr.cont = s.Label, join, join
 		if s.Label != nil {
 			c.conds++ // a break may skip the rest
 		}
