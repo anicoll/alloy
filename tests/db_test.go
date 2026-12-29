@@ -54,6 +54,12 @@ func work(name string) Result[void] {
 	return Ok()
 }
 
+func abandoned(db sqlite.DB) Result[void] {
+	tx := db.Begin()?
+	_ = tx.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(9), sqlite.Value.Text("Ghost"))?
+	return Ok()
+}
+
 func main() Result[void] {
 	fmt.Println(work("main"))
 	scope {
@@ -65,6 +71,16 @@ func main() Result[void] {
 	bad := sqlite.Open("bad.db")?
 	fmt.Println("bad ping:", bad.Ping())
 	fmt.Println("bad query:", bad.Query("select 1 from t"))
+	tx := db.Begin()?
+	_ = tx.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(3), sqlite.Value.Text("Cid"))?
+	tx.Commit()?
+	fmt.Println("tx committed:", db.QueryRow("select count(*) from t")?.Int(0)?)
+	rx := db.Begin()?
+	_ = rx.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(4), sqlite.Value.Text("Dee"))?
+	rx.Rollback()?
+	fmt.Println("tx rolled back:", db.QueryRow("select count(*) from t")?.Int(0)?)
+	abandoned(db)?
+	fmt.Println("tx abandoned:", db.QueryRow("select count(*) from t")?.Int(0)?)
 	return Ok()
 }
 `
@@ -91,6 +107,9 @@ func TestSQLiteDriver(t *testing.T) {
 		"reopened: Ann",
 		"bad ping: Err(sqlite: prepare: file is not a database)",
 		"bad query: Err(sqlite: prepare: file is not a database)",
+		"tx committed: 3",
+		"tx rolled back: 3",
+		"tx abandoned: 3",
 		"\nOk\n",
 	}
 	r.run(app, 0, args("run ."), want...)
@@ -101,7 +120,7 @@ func TestSQLiteDriver(t *testing.T) {
 func TestSQLiteDriverAlloyTests(t *testing.T) {
 	r := newRunner(t)
 	sqliteProbe(t)
-	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "ok")
+	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "TestTx", "ok")
 }
 
 // TestSQLiteDriverNeedsAllowC: the shipped driver calls C, so a program
