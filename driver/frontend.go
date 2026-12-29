@@ -104,6 +104,59 @@ func stdNames() map[string]bool {
 	return names
 }
 
+// stdImportPathOfDir reports the std import path of a directory inside a
+// std tree: some "std" path segment followed by a suffix that is a std
+// package (std/strconv gives strconv, std/encoding/json gives
+// encoding/json). It scans segments of the cleaned path, then of the
+// absolute path, so relative, ./-prefixed, trailing-slash and "." forms
+// all classify the same way. The last matching segment wins.
+func stdImportPathOfDir(dir string, names map[string]bool) (string, bool) {
+	clean := filepath.Clean(dir)
+	candidates := []string{clean}
+	if abs, err := filepath.Abs(clean); err == nil && abs != clean {
+		candidates = append(candidates, abs)
+	}
+	for _, c := range candidates {
+		segs := strings.Split(c, string(filepath.Separator))
+		for i := len(segs) - 1; i >= 0; i-- {
+			if segs[i] != "std" || i+1 >= len(segs) {
+				continue
+			}
+			imp := strings.Join(segs[i+1:], "/")
+			if names[imp] {
+				return imp, true
+			}
+		}
+	}
+	return "", false
+}
+
+// skipStdSiblings drops, from a test run's input directory, the files
+// that declare the std package the directory sits in. Those files are
+// the package's own sources: loading them as user code would check them
+// without std privilege. They load at std privilege from the embedded
+// FS instead, when the test files import the package. Test files and
+// program files (package main) always stay, as does every file in a
+// directory outside a std tree.
+func (l *loader) skipStdSiblings(dir string, files []*ast.File) []*ast.File {
+	imp, ok := stdImportPathOfDir(dir, l.in.StdNames)
+	if !ok {
+		return files
+	}
+	pkg := imp
+	if i := strings.LastIndex(imp, "/"); i >= 0 {
+		pkg = imp[i+1:]
+	}
+	kept := make([]*ast.File, 0, len(files))
+	for _, f := range files {
+		if f != nil && f.Package != "main" && f.Package == pkg {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	return kept
+}
+
 // stdImport reports whether an import path names a std package: a plain
 // path whose first part has no dot (module paths have one) and is not
 // relative. "fmt" is not in std, but the checker treats it as one, so it
@@ -266,6 +319,11 @@ func (l *loader) user(input string) error {
 	if fi.IsDir() {
 		if main, err = l.dirFiles(input, l.tests); err != nil {
 			return err
+		}
+		if l.tests {
+			// A std package's own sources in its test directory load
+			// at std privilege through neededStd, not as user code.
+			main = l.skipStdSiblings(input, main)
 		}
 		if len(main) == 0 {
 			return fmt.Errorf("%s: no .alloy files", input)
