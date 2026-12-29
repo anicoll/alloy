@@ -92,7 +92,13 @@ type analyzer struct {
 }
 
 // excluded records the names of a file left out for another target.
-func (z *analyzer) excluded(name, key string) {
+// A test file is recorded only when tests are being read (recordTests):
+// a build leaves it out on every target, so it is never where a name
+// is missing from.
+func (z *analyzer) excluded(name, key string, recordTests bool) {
+	if !recordTests && target.IsTest(name) {
+		return
+	}
 	c, _ := target.ConstraintOf(filepath.Base(name))
 	if c.Label() == "" || c.Matches(z.tgt) {
 		return
@@ -159,8 +165,11 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 	return AnalyzeFor(file, overlay, target.Host())
 }
 
-// AnalyzeFor is Analyze for one target.
+// AnalyzeFor is Analyze for one target. The zero target is this machine's.
 func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *Analysis) {
+	if tgt == (target.Target{}) {
+		tgt = target.Host()
+	}
 	parsedStd()
 	a = &Analysis{Info: &check.Info{}, Sources: map[string][]byte{}, Std: map[string][]*ast.File{}}
 	for k, v := range stdCache.sources {
@@ -213,11 +222,11 @@ func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *A
 			continue
 		}
 		if focusedMismatch {
-			z.excluded(name, "")
+			z.excluded(name, "", testSource(file))
 			continue
 		}
 		if !target.Source(filepath.Base(name), &z.tgt, testSource(file)) {
-			z.excluded(name, "")
+			z.excluded(name, "", testSource(file))
 			continue
 		}
 		n := len(z.a.Files)
@@ -255,7 +264,7 @@ func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *A
 		var files []*ast.File
 		for _, name := range z.names(dir) {
 			if !target.Source(filepath.Base(name), &z.tgt, false) {
-				z.excluded(name, key)
+				z.excluded(name, key, false)
 				continue
 			}
 			if f := z.parse(name); f != nil {
@@ -294,12 +303,28 @@ func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *A
 				if key == "." {
 					key = ""
 				}
+				site := check.Import{From: from, Path: im.Path}
 				if _, ok := z.in.User[key]; ok {
+					if key != "" {
+						if z.in.Imports == nil {
+							z.in.Imports = map[check.Import]check.Imported{}
+						}
+						z.in.Imports[site] = check.Imported{Key: key}
+					}
 					continue
 				}
 				if files := read(filepath.Join(dir, filepath.FromSlash(key)), key); len(files) > 0 {
 					z.in.User[key] = files
 					queue = append(queue, key)
+					if z.in.Imports == nil {
+						z.in.Imports = map[check.Import]check.Imported{}
+					}
+					z.in.Imports[site] = check.Imported{Key: key}
+				} else if labs := labelsFor(z.other, key); len(labs) > 0 {
+					if z.in.Imports == nil {
+						z.in.Imports = map[check.Import]check.Imported{}
+					}
+					z.in.Imports[site] = check.Imported{Err: fmt.Sprintf("package %q not found: its files are for %s only (this build is for %s)", im.Path, strings.Join(labs, ", "), inputTargetLabel(&z.in))}
 				}
 			}
 		}
@@ -318,7 +343,7 @@ func AnalyzeFor(file string, overlay map[string][]byte, tgt target.Target) (a *A
 	a.Diags = syntax
 	for _, x := range z.d.Diags {
 		// A library on its own has no main, and tests replace it.
-		if this.Package != "main" && x.Msg == "function main is not declared in the main package" {
+		if (this.Package != "main" || target.IsTest(file)) && x.Msg == "function main is not declared in the main package" {
 			continue
 		}
 		if !a.inBrokenDecl(x.Pos, syntax) {

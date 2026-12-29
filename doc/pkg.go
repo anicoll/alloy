@@ -149,7 +149,7 @@ func Dir(dir string) (*Package, error) {
 }
 
 func isSource(name string) bool {
-	return strings.HasSuffix(name, ".alloy") && !strings.HasSuffix(name, "_test.alloy")
+	return strings.HasSuffix(name, ".alloy") && !target.IsTest(name)
 }
 
 func exportedName(n string) bool { return n != "" && n[0] >= 'A' && n[0] <= 'Z' }

@@ -286,9 +286,13 @@ func ownPackage(root, sub string) bool {
 
 // imports lists what the .alloy files of the main module import, tests
 // included. A file for another system that doesn't parse is warned
-// about and left out; one for this system stops the list.
+// about, and stops the list once the walk is done: tidy guesses at
+// this system's imports from every file, so it must not drop a
+// requirement only such a file uses. One for this system stops the
+// list at once.
 func (p *Project) imports(log io.Writer) ([]string, error) {
 	var out []string
+	broken := ""
 	err := filepath.WalkDir(p.Root, func(name string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -314,6 +318,9 @@ func (p *Project) imports(log io.Writer) ([]string, error) {
 		if d.HasErrors() {
 			if c, _ := target.ConstraintOf(e.Name()); !c.Matches(target.Host()) {
 				fmt.Fprintf(log, "alloyc: %s has errors, so it may use more than was found\n", name)
+				if broken == "" {
+					broken = name
+				}
 				return nil
 			}
 			return fmt.Errorf("%s: fix its syntax errors first", name)
@@ -323,6 +330,9 @@ func (p *Project) imports(log io.Writer) ([]string, error) {
 		}
 		return nil
 	})
+	if err == nil && broken != "" {
+		err = fmt.Errorf("%s: fix its syntax errors first (tidy guesses at this system's imports from every file)", broken)
+	}
 	return out, err
 }
 

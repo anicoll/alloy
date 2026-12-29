@@ -119,6 +119,20 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 			return tcErr
 		}
 		t.phase("runtime")
+	} else if o.Target != "" {
+		// Even with no toolchain (an --emit that needs none), an
+		// explicit -target another system's clang would refuse is
+		// an error here, not a silent emit for the wrong system.
+		if probed, err := probeClangTarget(*o); err == nil {
+			if parsed, perr := ResolveTarget(o.Target); perr == nil {
+				if err := targetMismatch(*o, parsed, probed); err != nil {
+					return err
+				}
+			}
+		}
+		if o.Emit != "llvm" {
+			return tcErr
+		}
 	} else if o.Emit != "llvm" {
 		return tcErr
 	}

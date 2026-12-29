@@ -344,8 +344,8 @@ func TestImportsOtherTargetBroken(t *testing.T) {
 	}
 	var log bytes.Buffer
 	imps, err := p.imports(&log)
-	if err != nil {
-		t.Fatalf("imports: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "fix its syntax errors first") || !strings.Contains(err.Error(), "broken_"+other+".alloy") {
+		t.Fatalf("imports: %v, want an error naming the other system's broken file", err)
 	}
 	if !strings.Contains(log.String(), "has errors") {
 		t.Errorf("log %q, want a has-errors warning", log.String())

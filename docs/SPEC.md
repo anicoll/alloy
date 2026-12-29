@@ -97,11 +97,13 @@ extern func getpid() int32          // C function, no body
   A path starting with `.` is relative.
 - All `.alloy` files in a directory form one package. Files ending in
   `_test.alloy` are left out of builds. Naming one file builds that
-  file, whatever its suffix.
+  file, whatever its suffix, unless it is a `_test.alloy` file, which
+  builds leave out.
 - A file name suffix picks one system, as in Go: `_linux`, `_darwin`,
-  `_amd64` or `_arm64`, or both as `_linux_arm64`. The other files are
-  left out, and `-target os[/arch]` says which system a build or a check
-  is for (a missing part is this machine's). `-target` selects the
+  `_amd64` or `_arm64`, or both as `_linux_arm64`, or arch first as
+  `_arm64_linux`. The other files are left out, and `-target os[/arch]`
+  says which system a build or a check is for (a missing part is this
+  machine's for check and clang's for a build). `-target` selects the
   system for `check`; a build's `-target` must match its clang
   (`ALLOYC_CC` for another system). `check` uses this machine's system
   unless `-target` says otherwise, even when `ALLOYC_CC` builds for

@@ -233,6 +233,9 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		return code
 	}
 	parsedTarget, err := target.Parse(*targetFlag, target.Host())
+	if *targetFlag == "" {
+		parsedTarget, err = driver.ResolveTarget("")
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "alloyc:", err)
 		return 2

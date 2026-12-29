@@ -56,6 +56,10 @@ func source(name string) bool {
 func testSource(name string) bool { return target.IsTest(name) }
 
 // noteOther records the top-level names of f under its constraint label.
+// A method is recorded only under its receiver-qualified name, so a
+// free function of the same name elsewhere can't be blamed for a
+// missing method; a method on a receiver that isn't a plain named
+// type is not recorded at all.
 func noteOther(other map[string]string, key string, f *ast.File, label string) {
 	if other == nil || f == nil || label == "" {
 		return
@@ -64,7 +68,15 @@ func noteOther(other map[string]string, key string, f *ast.File, label string) {
 		var name string
 		switch d := d.(type) {
 		case *ast.FuncDecl:
-			name = d.Name
+			if d.Recv != nil {
+				nt, ok := d.Recv.Type.(*ast.NamedType)
+				if !ok {
+					continue
+				}
+				name = nt.Name + "." + d.Name
+			} else {
+				name = d.Name
+			}
 		case *ast.TypeDecl:
 			name = d.Name
 		case *ast.ConstDecl:
@@ -154,7 +166,7 @@ func (l *loader) embedded(needed map[string]bool) error {
 			return nil
 		}
 		if !target.Source(p, l.tgt, false) {
-			if l.tgt != nil && (needed == nil || needed[dir]) {
+			if l.tgt != nil && !target.IsTest(p) && (needed == nil || needed[dir]) {
 				if c, _ := target.ConstraintOf(p); !c.Matches(*l.tgt) {
 					if src, err := fs.ReadFile(std.FS, p); err == nil {
 						var td diag.List
@@ -438,7 +450,7 @@ func (l *loader) dirFiles(dir string, withTests bool, key string) ([]*ast.File, 
 		}
 		name := filepath.Join(dir, e.Name())
 		if !target.Source(e.Name(), l.tgt, withTests) {
-			if l.tgt != nil {
+			if l.tgt != nil && (withTests || !target.IsTest(e.Name())) {
 				if c, _ := target.ConstraintOf(e.Name()); !c.Matches(*l.tgt) {
 					if src, err := os.ReadFile(name); err == nil {
 						var td diag.List
@@ -497,6 +509,26 @@ func (l *loader) user(input string) error {
 		}
 		root = filepath.Dir(input)
 		main = []*ast.File{l.parse(input, src)}
+		// A sibling left out for another target may be where a name
+		// this file uses is declared; record it so the error can say so.
+		if l.tgt != nil {
+			if entries, err := os.ReadDir(root); err == nil {
+				for _, e := range entries {
+					name := e.Name()
+					if e.IsDir() || name == filepath.Base(input) || !strings.HasSuffix(name, ".alloy") {
+						continue
+					}
+					if !target.Source(name, l.tgt, false) && !target.IsTest(name) {
+						if c, _ := target.ConstraintOf(name); !c.Matches(*l.tgt) {
+							if b, err := os.ReadFile(filepath.Join(root, name)); err == nil {
+								var td diag.List
+								l.noteOther("", parser.ParseFile(filepath.Join(root, name), b, &td), c.Label())
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 	l.in.User[""] = main
 	project, err := mod.Load(root)
@@ -514,6 +546,11 @@ func (l *loader) user(input string) error {
 		})
 		return cmp.Or(failed, err)
 	}
+	// Every relative import is recorded in Imports, by its site, so
+	// the checker resolves it through Key (or the Err of a package
+	// whose files are all for another target) instead of falling
+	// back to a path that only matches at the top level.
+	l.in.Imports = map[check.Import]check.Imported{}
 	queue := []string{""}
 	for i := 0; i < len(queue); i++ {
 		from := queue[i]
@@ -529,23 +566,25 @@ func (l *loader) user(input string) error {
 				if key == "." {
 					key = ""
 				}
+				site := check.Import{From: from, Path: im.Path}
 				if _, ok := l.in.User[key]; ok {
+					if key != "" {
+						l.in.Imports[site] = check.Imported{Key: key}
+					}
 					continue
 				}
 				files, err := l.dirFiles(filepath.Join(root, filepath.FromSlash(key)), false, key)
 				if err != nil || len(files) == 0 {
 					if err == nil && len(files) == 0 {
 						if labs := labelsFor(l.other, key); len(labs) > 0 {
-							if l.in.Imports == nil {
-								l.in.Imports = map[check.Import]check.Imported{}
-							}
-							l.in.Imports[check.Import{From: from, Path: im.Path}] = check.Imported{Err: fmt.Sprintf("package %q not found: its files are for %s only (this build is for %s)", im.Path, strings.Join(labs, ", "), inputTargetLabel(&l.in))}
+							l.in.Imports[site] = check.Imported{Err: fmt.Sprintf("package %q not found: its files are for %s only (this build is for %s)", im.Path, strings.Join(labs, ", "), inputTargetLabel(&l.in))}
 						}
 					}
 					continue // the checker reports the import
 				}
 				l.in.User[key] = files
 				queue = append(queue, key)
+				l.in.Imports[site] = check.Imported{Key: key}
 			}
 		}
 	}
@@ -582,12 +621,15 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 			return nil, err
 		}
 		tgt = parsed
-	} else if upTo == stageAll {
-		if probed, err := probeClangTarget(*o); err == nil {
-			tgt = probed
-		} else {
-			tgt = target.Host()
+		if upTo == stageAll {
+			if probed, err := probeClangTarget(*o); err == nil {
+				if err := targetMismatch(*o, parsed, probed); err != nil {
+					return nil, err
+				}
+			}
 		}
+	} else if upTo == stageAll {
+		tgt, _ = ResolveTarget("")
 	} else {
 		tgt = target.Host()
 	}

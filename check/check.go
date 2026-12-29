@@ -468,25 +468,15 @@ func (c *checker) otherLabel(pkgPath, name string) string {
 	return c.in.Other[pkgPath+"\x00"+name]
 }
 
-// otherAny is the label for name in any package, only when every
-// package that has it elsewhere agrees on the label.
-func (c *checker) otherAny(name string) string {
-	if c.in == nil || c.in.Other == nil {
+// otherMethodLabel is the label for a method recv.name excluded
+// from pkgPath. Methods are recorded only under that qualified
+// name, so a free function of the same name in another file can't
+// be blamed for a missing method.
+func (c *checker) otherMethodLabel(pkgPath, recv, name string) string {
+	if recv == "" || name == "" {
 		return ""
 	}
-	suffix := "\x00" + name
-	label := ""
-	for k, v := range c.in.Other {
-		if !strings.HasSuffix(k, suffix) {
-			continue
-		}
-		if label == "" {
-			label = v
-		} else if label != v {
-			return ""
-		}
-	}
-	return label
+	return c.otherLabel(pkgPath, recv+"."+name)
 }
 
 func (c *checker) targetLabel() string {

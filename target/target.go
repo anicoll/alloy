@@ -105,7 +105,7 @@ func ConstraintOf(name string) (Constraint, bool) {
 		return Constraint{}, false
 	}
 	rawStem := strings.TrimSuffix(base, ".alloy")
-	test := strings.HasSuffix(rawStem, "_test") && len(rawStem) > len("_test")
+	test := strings.HasSuffix(rawStem, "_test")
 	stem := rawStem
 	if test {
 		stem = strings.TrimSuffix(stem, "_test")
@@ -141,7 +141,7 @@ func IsTest(name string) bool {
 	if i := strings.LastIndexByte(base, '/'); i >= 0 {
 		base = base[i+1:]
 	}
-	return strings.HasSuffix(base, "_test.alloy") && len(base) > len("_test.alloy")
+	return strings.HasSuffix(base, "_test.alloy")
 }
 
 // IsSource reports whether name is a .alloy file, tests included iff tests.

@@ -588,19 +588,20 @@ func (f *fn) noMember(o *opd, name string, pos ast.Pos) *opd {
 	}
 	r := f.bad(pos, "%s has no field or method %s (it's %s)", o.text(), name, an(c.ts(t)))
 	other := ""
+	recv := ""
 	if t.Named != nil {
-		if to, ok := t.Named.Origin.(*typeObj); ok && to.pkg != nil {
-			other = c.otherLabel(to.pkg.path, name)
+		if to := origin(t); to != nil {
+			recv = to.d.Name
+			if to.pkg != nil {
+				other = c.otherMethodLabel(to.pkg.path, recv, name)
+			}
 		}
-		if other == "" {
-			other = c.otherLabel(strings.TrimSuffix(t.Named.Pkg, "."), name)
+		if other == "" && recv != "" {
+			other = c.otherMethodLabel(strings.TrimSuffix(t.Named.Pkg, "."), recv, name)
 		}
 	}
-	if other == "" && f.pkg != nil {
-		other = c.otherLabel(f.pkg.path, name)
-	}
-	if other == "" {
-		other = c.otherAny(name)
+	if other == "" && f.pkg != nil && recv != "" {
+		other = c.otherMethodLabel(f.pkg.path, recv, name)
 	}
 	switch {
 	case other != "":

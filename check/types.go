@@ -764,6 +764,15 @@ func (c *checker) hasMethod(t *types.Type, m *ast.FuncDecl, is *tscope) string {
 		return hit.fail
 	}
 	if hit.obj == nil {
+		ct := t
+		for ct.Kind == types.Ref || ct.Kind == types.Box {
+			ct = ct.Elem
+		}
+		if to := origin(ct); to != nil && to.pkg != nil {
+			if label := c.otherMethodLabel(to.pkg.path, to.d.Name, m.Name); label != "" {
+				return "it has no method " + m.Name + " here; " + m.Name + " exists only on " + label + " (this build is for " + c.targetLabel() + ")"
+			}
+		}
 		return "it has no method " + m.Name
 	}
 	env, ok := c.implicitEnv(hit, m, is)

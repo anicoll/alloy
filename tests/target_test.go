@@ -180,4 +180,97 @@ func TestTargetFiles(t *testing.T) {
 		t.Errorf("doc says Area isn't known:\n%s", got)
 	}
 
+	// A good relative import isn't poisoned by another relative
+	// import whose files are all for the other system.
+	d = dir("relpoison", map[string]string{
+		"main.alloy":                          "package main\n\nimport (\n\t\"fmt\"\n\t\"./good\"\n\t\"./badlib\"\n)\n\nfunc main() { fmt.Println(good.Good(), badlib.Bad()) }\n",
+		"good/good.alloy":                     "package good\n\nfunc Good() string { return \"good\" }\n",
+		"badlib/badlib_" + otherOS + ".alloy": "package badlib\n\nfunc Bad() string { return \"bad\" }\n",
+	})
+	out = r.run(d, 1, args("check ."), "files are for "+otherOS)
+	if strings.Contains(out, `package "./good" not found`) {
+		t.Errorf("good relative import reported missing:\n%s", out)
+	}
+
+	// The same nested: an import of an imported package, resolving
+	// from that package's directory, not the main one.
+	d = dir("relnested", map[string]string{
+		"main.alloy":                  "package main\n\nimport (\n\t\"fmt\"\n\t\"./a\"\n)\n\nfunc main() { fmt.Println(a.A()) }\n",
+		"a/a.alloy":                   "package a\n\nimport \"./b\"\n\nfunc A() string { return b.B() }\n",
+		"a/b/b_" + otherOS + ".alloy": "package b\n\nfunc B() string { return \"b\" }\n",
+	})
+	out = r.run(d, 1, args("check ."), `"./b"`, "files are for "+otherOS)
+	if strings.Contains(out, `package "./a" not found`) {
+		t.Errorf("a reported missing:\n%s", out)
+	}
+
+	// A bare _test.alloy is a test file: builds leave it out.
+	d = dir("baretest", map[string]string{
+		"main.alloy":  "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(Skeleton()) }\n",
+		"_test.alloy": "package main\n\nfunc Skeleton() string { return \"x\" }\n",
+	})
+	r.run(d, 1, args("run ."), "undefined: Skeleton")
+
+	// A name only in another system's test file isn't blamed on
+	// that system: tests are left out everywhere.
+	d = dir("testhelper", map[string]string{
+		"main.alloy":                        mainPrint("Helper()"),
+		"helper_" + otherOS + "_test.alloy": "package main\n\nfunc Helper() string { return \"x\" }\n",
+	})
+	out = r.run(d, 1, args("check ."), "undefined: Helper")
+	if strings.Contains(out, "exists only on") {
+		t.Errorf("test-file name blamed on another system:\n%s", out)
+	}
+
+	// --emit goes through no toolchain, but an explicit -target the
+	// clang here won't build for still refuses.
+	d = dir("emittarget", map[string]string{
+		"main.alloy": "package main\n\nfunc main() {}\n",
+	})
+	r.run(d, 1, args("build --emit=mir -target="+otherOS+"/"+otherArch+" ."), "ALLOYC_CC")
+
+	// A free function of the same name on the other system doesn't
+	// blame a missing method: methods are recorded by receiver.
+	d = dir("methodblame", map[string]string{
+		"main.alloy":                    "package main\n\nimport (\n\t\"fmt\"\n\t\"./lib\"\n)\n\nfunc main() { w := lib.W{N: 1}; fmt.Println(w.OnlyDarwin()) }\n",
+		"lib/lib.alloy":                 "package lib\n\ntype W struct { N int }\n",
+		"lib/lib_" + otherOS + ".alloy": "package lib\n\nfunc OnlyDarwin() string { return \"y\" }\n",
+	})
+	out = r.run(d, 1, args("check ."), "has no field or method OnlyDarwin")
+	if strings.Contains(out, "exists only on") {
+		t.Errorf("missing method blamed on another system:\n%s", out)
+	}
+	d = dir("methodhelp", map[string]string{
+		"main.alloy":                    "package main\n\nimport (\n\t\"fmt\"\n\t\"./lib\"\n)\n\nfunc main() { w := lib.W{N: 1}; fmt.Println(w.OnlyDarwin()) }\n",
+		"lib/lib.alloy":                 "package lib\n\ntype W struct { N int }\n",
+		"lib/lib_" + otherOS + ".alloy": "package lib\n\nfunc (w W) OnlyDarwin() string { return \"x\" }\n",
+	})
+	r.run(d, 1, args("check ."), "OnlyDarwin exists only on "+otherOS)
+
+	// doc: a symbol only on a system the package doesn't check on
+	// (its file doesn't check there) is reported as such, not as
+	// unknown for the host's reason.
+	d = dir("docfailed", map[string]string{
+		"w.alloy":                 "package foo\n\ntype W struct { Name string }\n",
+		"a_" + hostOS + ".alloy":  "package foo\n\nfunc (w W) Area() string { return w.Name.clone() }\n",
+		"b_" + otherOS + ".alloy": "package foo\n\nfunc (w W) OnlyOther() string { return undefinedOther() }\n",
+	})
+	got = r.run(d, 0, args("doc ."))
+	for _, want := range []string{"Area", "OnlyOther", "another system"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("doc has no %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "doesn't use them itself") {
+		t.Errorf("doc reports the other-system symbol as host-unknown:\n%s", got)
+	}
+
+	// Naming one file: a sibling for another checked system is
+	// where a used name may be declared, and the error says so.
+	d = dir("explicitfile", map[string]string{
+		"app_" + otherOS + ".alloy":   "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(helper()) }\n",
+		"helper_" + hostOS + ".alloy": "package main\n\nfunc helper() string { return \"x\" }\n",
+	})
+	r.run(d, 1, args("check -target="+otherOS+" app_"+otherOS+".alloy"), "exists only on "+hostOS)
+
 }
