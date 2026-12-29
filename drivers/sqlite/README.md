@@ -57,13 +57,40 @@ fmt.Println(row.Text(0)?)
 - `Ping`, `LastInsertRowID` and `BusyTimeout` cover the usual small
   needs. `Close` closes now; dropping a `DB` closes it too.
 
+## Transactions
+
+`Begin` on a `DB` starts a transaction. Everything done through the
+returned `Tx` — `Exec`, `Query` and `QueryRow`, as on a `DB` — is held
+until `Commit` keeps it or `Rollback` undoes it. A `Tx` that goes out
+of scope without either is rolled back when it is dropped:
+
+```alloy
+tx := db.Begin()?
+_ = tx.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"))?
+tx.Commit()?
+```
+
+`Begin` on a `Tx` starts a nested transaction, a savepoint inside the
+outer one. Committing the nested `Tx` releases the savepoint into the
+outer transaction; rolling it back undoes only what the nested `Tx`
+did, and leaves the outer transaction live:
+
+```alloy
+inner := tx.Begin()?
+_ = inner.Exec("delete from t where n = ?", sqlite.Value.Int(1))?
+inner.Rollback()?
+tx.Commit()?
+```
+
+Any operation on a `Tx` that has already ended — `Exec`, `Query`,
+`QueryRow`, `Begin`, `Commit`, `Rollback` — is an error.
+
 ## Limits
 
 - **One statement per call**, and parameters are `?` placeholders only.
   Multi-statement strings are refused by the first statement.
 - **One task at a time.** A `DB` is not safe for concurrent use, as with
   pgx's `Conn`. Do not copy a `DB`: copies share the handle.
-- **No transactions API yet** — use `BEGIN`/`COMMIT` through `Exec`.
 - **No type affinity surprises are hidden**: SQLite decides what type a
   column holds, so a value bound as `Text` reads back as `Text` only if
   the column kept it so.

@@ -15,7 +15,9 @@
 //
 // Parameters are Value, bound in order to ? placeholders, so they never
 // reach the SQL text. A DB is not safe for use by two tasks at once, as
-// with pgx's Conn: use one at a time, and do not copy it.
+// with pgx's Conn: use one at a time, and do not copy it. Begin starts
+// a transaction on a DB, and Begin on a transaction starts a savepoint
+// inside it.
 package sqlite
 
 import (
@@ -130,7 +132,13 @@ func (d DB) BusyTimeout(ms int) Result[void] {
 
 // __error makes an error from the library's message and code for d.
 func (d DB) __error(op string) error {
-	return errors.New("sqlite: " + op + ": " + ffi.Text(sqlite3_errmsg(d.d)) + " (code " + strconv.Itoa(int(sqlite3_errcode(d.d))) + ")")
+	return __err(d.d, op)
+}
+
+// __err makes an error from the library's message and code for h, for
+// callers that hold the handle itself rather than a DB.
+func __err(h db, op string) error {
+	return errors.New("sqlite: " + op + ": " + ffi.Text(sqlite3_errmsg(h)) + " (code " + strconv.Itoa(int(sqlite3_errcode(h))) + ")")
 }
 
 // __prepare prepares sql on d and binds params to its ? placeholders in
@@ -226,25 +234,25 @@ func __column(s stmt, i int) Value {
 // many rows it changed; a SELECT changes none.
 func (d DB) Exec(sql string, params ...Value) Result[CommandTag] {
 	s := __prepare(d.d, sql, params)?
-	r := __exec_step(d, s)
+	r := __exec_step(d.d, s)
 	_ = sqlite3_finalize(s)
 	return r
 }
 
 // __exec_step steps s to the end, discarding any rows. The statement is
 // the caller's to finalize.
-func __exec_step(d DB, s stmt) Result[CommandTag] {
+func __exec_step(h db, s stmt) Result[CommandTag] {
 	// sqlite3_total_changes only grows, so the difference is what this
 	// statement changed: a SELECT changes nothing, however many rows the
 	// last update did.
-	before := sqlite3_total_changes(d.d)
+	before := sqlite3_total_changes(h)
 	for {
 		rc := sqlite3_step(s)
 		if rc == __done {
-			return Ok(CommandTag{RowsAffected: int(sqlite3_total_changes(d.d)) - int(before)})
+			return Ok(CommandTag{RowsAffected: int(sqlite3_total_changes(h)) - int(before)})
 		}
 		if rc != __row {
-			return Err(d.__error("step"))
+			return Err(__err(h, "step"))
 		}
 	}
 }
@@ -254,14 +262,14 @@ func __exec_step(d DB, s stmt) Result[CommandTag] {
 // the next query as soon as Query returns.
 func (d DB) Query(sql string, params ...Value) Result[Rows] {
 	s := __prepare(d.d, sql, params)?
-	r := __query_step(d, s)
+	r := __query_step(d.d, s)
 	_ = sqlite3_finalize(s)
 	return r
 }
 
 // __query_step reads every row of s. The statement is the caller's to
 // finalize.
-func __query_step(d DB, s stmt) Result[Rows] {
+func __query_step(h db, s stmt) Result[Rows] {
 	n := int(sqlite3_column_count(s))
 	columns := make([]string, 0, n)
 	for i := 0; i < n; i++ {
@@ -274,7 +282,7 @@ func __query_step(d DB, s stmt) Result[Rows] {
 			return Ok(Rows{columns: columns, rows: rows, at: -1})
 		}
 		if rc != __row {
-			return Err(d.__error("step"))
+			return Err(__err(h, "step"))
 		}
 		values := make([]Value, 0, n)
 		for i := 0; i < n; i++ {
