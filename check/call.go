@@ -242,10 +242,11 @@ func (f *fn) foldStringsIndex(fo *funcObj, args []arg, pos ast.Pos) (*opd, bool)
 	var ss [2]string
 	for i := range args {
 		o := f.argOpd(&args[i], f.c.tString)
-		if o.isBad(f.c) || o.cv == nil || o.cv.Kind() != constant.String {
+		s, ok := constStringValue(o)
+		if o.isBad(f.c) || !ok {
 			return nil, false
 		}
-		ss[i] = constant.StringVal(o.cv)
+		ss[i] = s
 	}
 	f.c.noteFunc(fo, pos)
 	return konst(constant.MakeInt64(int64(strings.Index(ss[0], ss[1]))), utNone, f.c.tInt, pos), true
@@ -343,10 +344,13 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 	}
 	if h == nil {
 		// A constant string receiver clones to itself: cloning a constant
-		// is the constant. Checked before an untyped receiver is
+		// is the constant, including a window over a constant base with
+		// constant in-range bounds. Checked before an untyped receiver is
 		// materialised below, which would drop its cv and allocate.
-		if name == "clone" && len(args) == 0 && o.cv != nil && o.cv.Kind() == constant.String {
-			return konst(constant.MakeString(constant.StringVal(o.cv)), utNone, c.tString, pos)
+		if name == "clone" && len(args) == 0 {
+			if s, ok := constStringValue(o); ok {
+				return konst(constant.MakeString(s), utNone, c.tString, pos)
+			}
 		}
 		if o.t == nil {
 			x := f.toValue(o)

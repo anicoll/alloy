@@ -838,14 +838,11 @@ func (f *fn) slice(e *ast.Slice) *opd {
 	if base.isBad(c) {
 		return base
 	}
-	// A constant string base keeps its value here, as in index: container
-	// would materialise it and lose cv. An in-range slice on constant
-	// bounds folds to a constant string below instead of a window.
-	var constStr string
-	hasConstStr := base.cv != nil && base.cv.Kind() == constant.String
-	if hasConstStr {
-		constStr = constant.StringVal(base.cv)
-	}
+	// A slice is a borrowed window, even on a constant base with constant
+	// bounds: its type stays Ref[string] (or Ref[[]T]) exactly as for a
+	// variable base, so ownership and lifetime see the borrow. The folds
+	// that want the constant value (strings.Index, clone) recover it from
+	// the window with constStringValue instead.
 	o := f.container(base)
 	if o == nil || o.t.Kind == types.Struct {
 		return f.bad(e.Pos, "%s can't be sliced (it's %s)", base.text(), an(c.ts(f.noRef(base).t)))
@@ -864,31 +861,91 @@ func (f *fn) slice(e *ast.Slice) *opd {
 		}
 		return f.indexValue(e, n)
 	}
-	loX, loO := bound(e.Lo)
-	hiX, hiO := bound(e.Hi)
-	if hasConstStr && o.t.Kind == types.String {
-		boundVal := func(e ast.Expr, o *opd, missing int64) (int64, bool) {
-			if e == nil {
-				return missing, true
-			}
-			if o == nil || o.cv == nil || constant.ToInt(o.cv).Kind() != constant.Int {
-				return 0, false
-			}
-			v, exact := constant.Int64Val(constant.ToInt(o.cv))
-			return v, exact
-		}
-		lo, loOK := boundVal(e.Lo, loO, 0)
-		hi, hiOK := boundVal(e.Hi, hiO, int64(len(constStr)))
-		if loOK && hiOK && lo >= 0 && lo <= hi && hi <= int64(len(constStr)) {
-			return konst(constant.MakeString(constStr[lo:hi]), utNone, c.tString, e.Pos)
-		}
-	}
+	loX, _ := bound(e.Lo)
+	hiX, _ := bound(e.Hi)
 	p := f.asPlace(o)
 	w := &hir.Window{Place: p.x, Lo: loX, Hi: hiX}
 	w.T = ht(c.U.Ref(et), e.Pos)
 	r := val(w, w.Ty, e.Pos)
 	r.window, r.src = true, p
 	return r
+}
+
+// constStringValue reports the constant string an operand denotes: a plain
+// constant operand, or a window over a constant base with constant in-range
+// bounds (a slice of a slice of a constant included). Out-of-range bounds
+// report false, so the runtime window and its panic stand. The operand is
+// unchanged: a window keeps its borrowed Ref[string] type and only the
+// folds that key on a constant string (strings.Index, clone) consult this.
+func constStringValue(o *opd) (string, bool) {
+	if o == nil {
+		return "", false
+	}
+	if o.cv != nil && o.cv.Kind() == constant.String {
+		return constant.StringVal(o.cv), true
+	}
+	if w, ok := o.x.(*hir.Window); ok && o.window {
+		return constWindowString(w)
+	}
+	return "", false
+}
+
+func constWindowString(w *hir.Window) (string, bool) {
+	base, ok := constStringExpr(w.Place)
+	if !ok {
+		return "", false
+	}
+	lo, ok := constBound(w.Lo, 0)
+	if !ok {
+		return "", false
+	}
+	hi, ok := constBound(w.Hi, int64(len(base)))
+	if !ok {
+		return "", false
+	}
+	if lo < 0 || hi < lo || hi > int64(len(base)) {
+		return "", false
+	}
+	return base[lo:hi], true
+}
+
+func constStringExpr(x hir.Expr) (string, bool) {
+	switch x := x.(type) {
+	case *hir.Const:
+		s, ok := x.V.(string)
+		return s, ok
+	case *hir.Temp:
+		return constStringExpr(x.X)
+	case *hir.Window:
+		return constWindowString(x)
+	case *hir.Deref:
+		return constStringExpr(x.X)
+	case *hir.Borrow:
+		return constStringExpr(x.Place)
+	}
+	return "", false
+}
+
+func constBound(x hir.Expr, missing int64) (int64, bool) {
+	if x == nil {
+		return missing, true
+	}
+	switch x := x.(type) {
+	case *hir.Const:
+		switch v := x.V.(type) {
+		case int64:
+			return v, true
+		case uint64:
+			if v <= 9223372036854775807 {
+				return int64(v), true
+			}
+		}
+	case *hir.Conv:
+		return constBound(x.X, missing)
+	case *hir.Temp:
+		return constBound(x.X, missing)
+	}
+	return 0, false
 }
 
 // ---- operators ----

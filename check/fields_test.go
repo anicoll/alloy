@@ -375,8 +375,11 @@ func windowsAndStrConsts(p *hir.Program) (int, map[string]bool) {
 	return windows, strs
 }
 
-// A slice on a constant string with constant in-range bounds folds to the
-// constant string: no window remains. Open bounds fold too. Out-of-range
+// A slice on a constant string with constant in-range bounds stays a
+// borrowed window, exactly as a slice on a variable: ""[:] windows, so
+// ownership and lifetime diagnostics see the borrow. The constant value
+// is recovered downstream instead: strings.Index and clone still fold on
+// a constant slice (TestConstStringClone covers clone). Out-of-range
 // constant bounds keep the runtime window (and its panic), exactly as
 // before; a negative bound still errors in indexValue.
 func TestConstStringSlice(t *testing.T) {
@@ -391,13 +394,44 @@ func main() {
 	if errs != "" {
 		t.Fatalf("rejected:\n%s", errs)
 	}
-	if windows, _ := windowsAndStrConsts(p); windows != 0 {
-		t.Errorf("in-range const string slices left %d windows, want 0", windows)
+	if windows, _ := windowsAndStrConsts(p); windows < 4 {
+		t.Errorf("in-range const string slices left %d windows, want at least 4 (each slice stays a window)", windows)
 	}
-	_, strs := windowsAndStrConsts(p)
-	for _, want := range []string{"el", "llo", "he", "hello"} {
-		if !strs[want] {
-			t.Errorf("no constant string %q in HIR (consts %v)", want, strs)
+	if _, strs := windowsAndStrConsts(p); !strs["hello"] {
+		t.Errorf("no constant string %q in HIR (consts %v)", "hello", strs)
+	}
+
+	p, errs = checkSrc(t, "t.alloy", program(`func main() { k := ""[:]; fmt.Println(k) }`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if windows, _ := windowsAndStrConsts(p); windows == 0 {
+		t.Error(`""[:] folded away; want the borrowed window`)
+	}
+
+	// strings.Index on a constant slice (nested included) still folds to
+	// the constant index and leaves no call.
+	p, errs = checkSrc(t, "t.alloy", program(`import (
+	"fmt"
+	"strings"
+)
+func sink(n int) int { return n }
+func main() {
+	a := sink(strings.Index("hello"[1:3], "l"))
+	b := sink(strings.Index("hello"[:], "ell"))
+	c := sink(strings.Index("hello"[1:3][1:], ""))
+	fmt.Println(a, b, c)
+}`))
+	if errs != "" {
+		t.Fatalf("rejected:\n%s", errs)
+	}
+	if n := callsTo(p, "strings.Index"); n != 0 {
+		t.Errorf("constant strings.Index on a slice left %d calls, want 0", n)
+	}
+	_, consts := mainHIR(p)
+	for _, want := range []int64{1, 2} {
+		if !consts[want] {
+			t.Errorf("no constant %d in HIR (consts %v)", want, consts)
 		}
 	}
 
