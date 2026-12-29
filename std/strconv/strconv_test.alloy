@@ -32,3 +32,26 @@ func TestFormatParseIntBase16(t mut testing.T) {
 		t.Fatal("base 16 round trip of -255 failed")
 	}
 }
+
+// Uses: stdio, process
+func TestRoundTripProperty(t mut testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		v := g.Int(-1000000000000, 1000000000000)
+		match strconv.Atoi(strconv.Itoa(v)) {
+			Ok(got) => {
+				if got != v {
+					g.Fail("round trip changed the value")
+				}
+			}
+			Err(_) => g.Fail("round trip did not parse")
+		}
+		match strconv.ParseInt(strconv.FormatInt(v, 16), 16, 64) {
+			Ok(got) => {
+				if got != v {
+					g.Fail("base 16 round trip changed the value")
+				}
+			}
+			Err(_) => g.Fail("base 16 round trip did not parse")
+		}
+	})
+}
