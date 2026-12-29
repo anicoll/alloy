@@ -69,33 +69,71 @@ func joinKey(prefix string, name string) string {
 	return prefix + "." + name
 }
 
-// writeStruct writes the fields of a struct value under prefix.
+// writeStruct writes the fields of a struct value under prefix. The
+// per-round key selection is inlined: f.name and f.tag are the round's
+// constants, so the exported check and the empty-tag branch are on
+// constants, and untagged fields use f.name itself rather than a
+// cloned effKey result. The joined key is built only under a
+// non-empty prefix, so top-level fields pass f.name as the key with
+// no allocation, and no joinKey call or clone is paid per field.
 func writeStruct[T any](out mut string, prefix string, v T) {
 	for f := range fields(v) {
-		name := effKey(f.name, f.tag)
-		if name == "" {
+		if f.name == "" {
 			continue
 		}
-		writeValue(out, joinKey(prefix, name), f.value)
+		c := f.name[0]
+		if c < 'A' || c > 'Z' {
+			continue
+		}
+		name := f.name
+		if f.tag != "" {
+			name = effKey(f.name, f.tag)
+		}
+		key := name
+		if prefix != "" {
+			key = prefix + "." + key
+		}
+		writeValue(out, key, f.value)
 	}
 }
 
-// writeValue writes one value under key, dispatching on its type. A None
-// writes nothing.
+// writeValue writes one value under key, dispatching on its type. A
+// None writes nothing. Leaf lines append key, "=", value and "\n"
+// separately, with no joined temp beyond the key itself.
 func writeValue[T any](out mut string, key string, v T) {
 	match v {
-		s string => { out += key + "=" + s + "\n" },
-		n int => { out += key + "=" + strconv.Itoa(n) + "\n" },
+		s string => {
+			out += key
+			out += "="
+			out += s
+			out += "\n"
+		},
+		n int => {
+			out += key
+			out += "="
+			out += strconv.Itoa(n)
+			out += "\n"
+		},
 		xs []string => {
 			i := 0
 			for _, x := range xs {
-				out += key + "." + strconv.Itoa(i) + "=" + x + "\n"
+				out += key
+				out += "."
+				out += strconv.Itoa(i)
+				out += "="
+				out += x
+				out += "\n"
 				i++
 			}
 		},
 		o Option[string] => {
 			match o {
-				Some(x) => { out += key + "=" + x + "\n" },
+				Some(x) => {
+					out += key
+					out += "="
+					out += x
+					out += "\n"
+				},
 				None => {}
 			}
 		},
@@ -103,8 +141,17 @@ func writeValue[T any](out mut string, key string, v T) {
 		in Inner => writeStruct(out, key, in),
 		st Status => {
 			match st {
-				Active => { out += key + "=Active\n" },
-				Suspended(r) => { out += key + "=Suspended:" + r + "\n" }
+				Active => {
+					out += key
+					out += "=Active"
+					out += "\n"
+				},
+				Suspended(r) => {
+					out += key
+					out += "=Suspended:"
+					out += r
+					out += "\n"
+				}
 			}
 		},
 		p Person => writeStruct(out, key, p),
