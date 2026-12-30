@@ -24,7 +24,7 @@ func fits(a int16) int16 {
 
 func fitsNot(a int16) int16 {
 	if a < 0 || a > 100 { return 0 }
-	c := a + 32668
+	c := a + 32669
 	return c / 4
 }
 
