@@ -131,3 +131,26 @@ func TestDocUsesProgram(t *testing.T) {
 		t.Errorf("status %d, list %q, stderr %q", status, list, note)
 	}
 }
+
+// A generic function that nothing instantiates may use anything, so a new one
+// is a difference.
+func TestDocUsesAgainstNewGeneric(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "lib.alloy")
+	write := func(src string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte("package lib\n\nfunc Pure() {}\n"+src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("")
+	old := filepath.Join(t.TempDir(), "uses.txt")
+	if err := os.WriteFile(old, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write("\nfunc Count[T any](xs []T) int { return len(xs) }\n")
+	diff, _, status := output(t, "-uses", "-against", old, dir)
+	if status != 1 || diff != "+ Count: not known, as the package doesn't use it\n" {
+		t.Errorf("status %d:\n%s", status, diff)
+	}
+}

@@ -195,13 +195,14 @@ func (x *index) describe(s *symbol) (string, string) {
 		note = doc.CommentLines(x.srcLines(s.def.file), s.def.line)
 	}
 	if fd, ok := s.decl.(*ast.FuncDecl); ok && x.a.Info != nil {
-		if fu, ok := x.a.Info.FuncUses[fd.Pos]; ok && (len(fu.Services) > 0 || fu.Unknown) {
+		found := x.a.Info.FuncUses()
+		if fu, ok := found[fd.Pos]; ok && (len(fu.Services) > 0 || fu.Unknown) {
 			via := map[string]string{}
 			for svc, chain := range fu.Via {
 				via[svc] = strings.Join(chain, " -> ")
 			}
 			note = appendNote(note, "Uses (found): "+doc.UsesText(fu.Services, via, fu.Unknown))
-		} else if _, has := x.a.Info.FuncUses[fd.Pos]; !has {
+		} else if !ok {
 			// A generic function nothing instantiates was never checked,
 			// so nothing is known of what it uses.
 			for _, u := range x.a.Info.Unchecked {

@@ -10,6 +10,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/diag"
@@ -376,14 +377,21 @@ func Check(in *Input, d *diag.List) *hir.Program {
 			c.unusedImports(p)
 		}
 	}
-	if in.FuncUses != nil || in.Info != nil {
-		found := c.funcUses(len(d.Diags) > before)
-		if in.FuncUses != nil {
-			*in.FuncUses = found
+	broken := len(d.Diags) > before
+	if in.FuncUses != nil {
+		*in.FuncUses = c.funcUses(broken)
+	}
+	if in.Info != nil {
+		// The unused methods are cut out of the vtables below.
+		var tables []*hir.VTable
+		for _, v := range c.vtables {
+			t := *v
+			tables = append(tables, &t)
 		}
-		if in.Info != nil {
-			in.Info.FuncUses = found
-		}
+		in.Info.FuncUses = sync.OnceValue(func() map[ast.Pos]FuncUse {
+			c.vtables = tables
+			return c.funcUses(broken)
+		})
 	}
 	if in.Uses != nil {
 		*in.Uses = c.uses()

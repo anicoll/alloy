@@ -18,7 +18,8 @@ import (
 
 // needKey is something a function does with a value whose implementation the
 // value decides: a call of method k of iface, or with k -1 a drop of it. A nil
-// iface is the drop of a func value, which runs the drops of its captures.
+// iface is, with k -1, the drop of a func value, which runs the drops of its
+// captures, and with k 0 a run of a generator's body.
 type needKey struct {
 	iface *types.Type
 	k     int
@@ -141,6 +142,16 @@ func (c *checker) dropsOf(t *types.Type, bySym map[string]*hir.Func) (fns []*hir
 			keys = append(keys, needKey{t, -1})
 			return
 		}
+		// What a channel, a task or another handle holds is behind a raw
+		// pointer, and is dropped with it.
+		if c.stdName(t) != "" {
+			for _, a := range t.Named.Args {
+				walk(a)
+			}
+		}
+		if c.stdName(t) == "Gen" {
+			keys = append(keys, needKey{nil, 0}) // its drop resumes the body
+		}
 		if t.Named != nil && t.Named.DropFn != "" {
 			if df := bySym[t.Named.DropFn]; df != nil {
 				fns = append(fns, df)
@@ -172,10 +183,22 @@ func (c *checker) dropsOf(t *types.Type, bySym map[string]*hir.Func) (fns []*hir
 
 // given is what a function can get from its caller: the interfaces of the values
 // in its parameters and captures, and whether it can get a func value that it
-// may have to drop.
+// may have to drop, or a generator that it may run.
 type given struct {
 	ifaces []*types.Type
 	funcs  bool
+	gens   bool
+}
+
+// stdName is the name of the struct of std or the prelude that t is, or "".
+func (c *checker) stdName(t *types.Type) string {
+	if t.Named == nil || t.Kind != types.Struct {
+		return ""
+	}
+	if o := origin(t); o != nil && o.d != nil && o.pkg.std() {
+		return o.d.Name
+	}
+	return ""
 }
 
 func (c *checker) givenTo(h *hir.Func) given {
@@ -212,6 +235,15 @@ func (c *checker) givenTo(h *hir.Func) given {
 			}
 			walk(t.Result, false)
 		case types.Struct, types.Enum:
+			switch c.stdName(t) {
+			case "Gen":
+				g.gens = true
+				borrowed = false
+			case "Chan", "Task", "Mutex", "RWMutex", "Shared":
+				// Its values can be taken out and replaced through a
+				// shared borrow of it.
+				borrowed = false
+			}
 			for _, a := range t.Named.Args {
 				walk(a, borrowed)
 			}
@@ -303,6 +335,11 @@ func (c *checker) closeNeeds(nodes []*hir.Func, terminal map[*hir.Func]bool, edg
 		for _, t := range drops[h] {
 			drop(h, t)
 		}
+		if o := c.owners[h]; o.decl != nil && o.decl.Name == "next" && o.pkg == c.prelude && len(h.Params) > 0 {
+			if t := h.Params[0].Type; t.Kind == types.Ref && c.stdName(t.Elem) == "Gen" {
+				add(mine, h, needKey{nil, 0})
+			}
+		}
 		if t, ok := c.ifaceStubs[h]; ok {
 			add(mine, h, needKey{t, c.ifaceStubIdx[h]})
 		}
@@ -315,6 +352,9 @@ func (c *checker) closeNeeds(nodes []*hir.Func, terminal map[*hir.Func]bool, edg
 			gv[h] = g
 		}
 		if k.iface == nil {
+			if k.k == 0 {
+				return g.gens
+			}
 			return g.funcs
 		}
 		return slices.ContainsFunc(g.ifaces, func(t *types.Type) bool {
@@ -361,7 +401,7 @@ func (c *checker) closeNeeds(nodes []*hir.Func, terminal map[*hir.Func]bool, edg
 				}
 				// What h boxes itself it may run, given others or not.
 				if !add(closed, h, k) || k.iface == nil {
-					return // the drop of a func made here counts where it is made
+					return // a func or generator made here counts where it is made
 				}
 				changed = true
 				for _, b := range reach(h) {
