@@ -194,14 +194,15 @@ func (x *index) describe(s *symbol) (string, string) {
 	if s.kind != check.RefLocal && s.kind != check.RefParam {
 		note = doc.CommentLines(x.srcLines(s.def.file), s.def.line)
 	}
-	if fd, ok := s.decl.(*ast.FuncDecl); ok && x.a.Info != nil && !hasUsesLine(note) {
-		if fu, ok := x.a.Info.FuncUses[fd.Pos]; ok && (len(fu.Services) > 0 || fu.Unknown) {
+	if fd, ok := s.decl.(*ast.FuncDecl); ok && x.a.Info != nil {
+		found := x.a.Info.FuncUses()
+		if fu, ok := found[fd.Pos]; ok && (len(fu.Services) > 0 || fu.Unknown) {
 			via := map[string]string{}
 			for svc, chain := range fu.Via {
 				via[svc] = strings.Join(chain, " -> ")
 			}
 			note = appendNote(note, "Uses (found): "+doc.UsesText(fu.Services, via, fu.Unknown))
-		} else if _, has := x.a.Info.FuncUses[fd.Pos]; !has {
+		} else if !ok {
 			// A generic function nothing instantiates was never checked,
 			// so nothing is known of what it uses.
 			for _, u := range x.a.Info.Unchecked {
@@ -213,17 +214,6 @@ func (x *index) describe(s *symbol) (string, string) {
 		}
 	}
 	return sig, note
-}
-
-// hasUsesLine reports whether a comment already says what a function uses,
-// in a "Uses:" line of its own.
-func hasUsesLine(note string) bool {
-	for _, l := range strings.Split(note, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "Uses:") {
-			return true
-		}
-	}
-	return false
 }
 
 func appendNote(note, line string) string {

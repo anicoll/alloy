@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -210,6 +211,9 @@ func hasMain(f *ast.File) bool {
 	return false
 }
 
+// checkProgram is replaced by the test of what a crash of the checker leaves.
+var checkProgram = check.Check
+
 // Analyze checks the package that file belongs to: the .alloy files of its
 // directory and what they import, or the file alone when the directory holds
 // several programs. overlay gives the text of files that aren't saved. file and
@@ -224,10 +228,12 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 		a.Sources[k] = v
 	}
 	z := &analyzer{overlay: overlay, a: a, in: check.Input{Prelude: stdCache.prelude, Std: stdCache.std, User: map[string][]*ast.File{}, Info: a.Info}}
+	var syntax []diag.Diag
 	defer func() {
 		// Half-written code must not take the editor's server down.
 		if r := recover(); r != nil {
-			a.Diags = append(a.Diags, z.d.Diags...)
+			// The parse errors are what most likely explains it.
+			a.Diags = append(slices.Clone(syntax), z.d.Diags...)
 			a.Diags = append(a.Diags, diag.Diag{Pos: ast.Pos{File: file, Line: 1, Col: 1}, Msg: fmt.Sprintf("the compiler crashed on this file: %v", r)})
 		}
 	}()
@@ -327,9 +333,9 @@ func Analyze(file string, overlay map[string][]byte) (a *Analysis) {
 		}
 	}
 
-	syntax := append([]diag.Diag(nil), z.d.Diags...)
+	syntax = append(syntax, z.d.Diags...)
 	z.d.Diags = nil
-	hp := check.Check(&z.in, &z.d)
+	hp := checkProgram(&z.in, &z.d)
 	if hp != nil && len(syntax) == 0 && len(z.d.Diags) == 0 {
 		p := lower.LowerDiag(hp, &z.d)
 		if len(z.d.Diags) == 0 {

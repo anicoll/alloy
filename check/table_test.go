@@ -255,9 +255,31 @@ func main() { xs := []error{A{"a"}, B{"b"}, C{"c"}}; fmt.Println(xs, dup(C{"c"})
 B can't be used as an error: its method clone must be declared as func (x B) clone() B
 C can't be used as an error: its method clone must be declared as func (x C) clone() C
 C can't be used here, dup needs a type that is Shape: its method clone must be declared as func (x C) clone() C`},
+	// What a constant can't hold is refused, not a crash of the compiler.
+	{`const a = func() {}`, `a is not constant`},
+	{`type T [func() int { return 1 }()]int`, `array length must be a constant`},
+	{`const a = go f()
+func f() {}
+func main() {}`, `a is not constant`},
+	{`func f(x [f]int) {}
+func main() {}`, `array length must be a constant`},
+	{`type T [len(mk())]int
+func mk() T { return T{} }
+func main() {}`, `array length must be a constant`},
+	// A go or defer of a builtin is rewritten to a func literal; these once
+	// never settled, and every error of the function was lost.
+	{`	m := map[string]int{"a": 1}
+	go delete(m, "a")
+	var x int = "no"
+	fmt.Println(x)`,
+		`cannot use "no" (a constant string) as int`},
+	{`	m := map[string]int{"a": 1}
+	defer delete(m, "a")
+	var x int = "no"
+	fmt.Println(x)`,
+		`cannot use "no" (a constant string) as int`},
 }
 
-// accepts holds the counterparts: code that looks similar and is fine.
 var accepts = []string{
 	`	x := 5
 	_ = x`,
@@ -307,6 +329,9 @@ func main() { var s Shape = Sq{1}; fmt.Println(dup(s).Area(), dup(Sq{2}).Area())
 	`	var a float64 = 1
 	b := 2
 	fmt.Println(a*float64(b), 1<<3, uint8(255), 7/2, 7/2.0)`,
+	`type N struct { kids []N }
+const tree = N{kids: []N{N{}}}
+func main() { fmt.Println(len(tree.kids)) }`,
 }
 
 func program(src string) string {

@@ -144,6 +144,22 @@ func (m *moves) stmt(s *mstate, st mir.Stmt) {
 	flow.Stmt(st, func(p mir.Place, a flow.Acc, _ *mir.Operand) { m.access(s, p, a) })
 }
 
+// emptyDrops finds the Drops of locals that hold nothing on any path to them,
+// such as one that was moved. They do nothing, so they use no borrow.
+func (m *moves) emptyDrops() map[*mir.Drop]bool {
+	out := map[*mir.Drop]bool{}
+	for _, b := range m.g.Order {
+		s := m.in[b].clone()
+		for _, st := range b.Stmts {
+			if d, ok := st.(*mir.Drop); ok && len(d.Place.Proj) == 0 && !s.init.Has(int(d.Place.Local)) {
+				out[d] = true
+			}
+			m.stmt(s, st)
+		}
+	}
+	return out
+}
+
 func (m *moves) solve() {
 	if len(m.g.Order) == 0 {
 		return

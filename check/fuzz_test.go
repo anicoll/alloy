@@ -16,6 +16,62 @@ import (
 
 var lexeme = regexp.MustCompile(`"[^"\n]*"|\w+|\s+|[^\w\s]`)
 
+// checkBroken parses and checks damaged source as the language server does:
+// syntax errors don't stop it, and it records what the editor asks about.
+func checkBroken(t *testing.T, lib *Input, path, src string) {
+	var d diag.List
+	f := parser.ParseFile(path, []byte(src), &d)
+	defer func() {
+		if p := recover(); p != nil {
+			os.WriteFile(filepath.Join(os.TempDir(), "broken.alloy"), []byte(src), 0o644)
+			t.Errorf("%s: panic: %v", path, p)
+			if os.Getenv("ALLOY_FUZZ") != "" {
+				panic(p)
+			}
+		}
+	}()
+	in := *lib
+	in.User = map[string][]*ast.File{"": {f}}
+	in.Info = &Info{}
+	Check(&in, &d)
+}
+
+// TestCut cuts, deletes, doubles and misspells at every token boundary of a
+// few programs, as typing and pasting do.
+func TestCut(t *testing.T) {
+	lib := library(t)
+	const path = "../tests/run/arm_if_value.alloy"
+	file, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := string(file) + `
+const limit = 1
+
+func pick(ok bool) int {
+	if ok {
+		return limit
+	} else if !ok {
+		return func() int { return 2 }()
+	}
+	return 3
+}
+`
+	toks := lexeme.FindAllString(b, -1)
+	at := 0
+	for i, tok := range toks {
+		head, tail := b[:at], b[at+len(tok):]
+		at += len(tok)
+		if strings.TrimSpace(tok) == "" || testing.Short() && i%20 != 0 {
+			continue
+		}
+		checkBroken(t, lib, path, head)
+		checkBroken(t, lib, path, head+tail)
+		checkBroken(t, lib, path, head+tok+" "+tok+tail)
+		checkBroken(t, lib, path, head+"Nope"+tail)
+	}
+}
+
 // TestBroken damages good programs token by token. The checker may accept or
 // reject the result, but not panic or hang. ALLOY_FUZZ=seed runs longer.
 func TestBroken(t *testing.T) {
@@ -53,24 +109,10 @@ func TestBroken(t *testing.T) {
 			}
 			src := strings.Join(toks, "")
 			var d diag.List
-			f := parser.ParseFile(path, []byte(src), &d)
-			if d.HasErrors() {
-				continue // the driver stops here
+			if parser.ParseFile(path, []byte(src), &d); d.HasErrors() {
+				continue // TestCut has the half-written ones
 			}
-			func() {
-				defer func() {
-					if p := recover(); p != nil {
-						os.WriteFile(filepath.Join(os.TempDir(), "broken.alloy"), []byte(src), 0o644)
-						t.Errorf("%s: panic: %v", path, p)
-						if os.Getenv("ALLOY_FUZZ") != "" {
-							panic(p)
-						}
-					}
-				}()
-				in := *lib
-				in.User = map[string][]*ast.File{"": {f}}
-				Check(&in, &d)
-			}()
+			checkBroken(t, lib, path, src)
 		}
 	}
 }

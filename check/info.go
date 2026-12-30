@@ -20,10 +20,11 @@ type Info struct {
 	// Unchecked lists generic functions that nothing instantiates, so nothing
 	// inside them was looked at.
 	Unchecked []*ast.FuncDecl
-	// FuncUses is what each declared function was found to reach of the
-	// system, by where it is declared. Generic functions that nothing
-	// instantiates have no entry.
-	FuncUses map[ast.Pos]FuncUse
+	// FuncUses works out what each declared function reaches of the system,
+	// by where it is declared, the first time it is asked: it lowers the
+	// program, which is too slow for every analysis. Generic functions that
+	// nothing instantiates have no entry.
+	FuncUses func() map[ast.Pos]FuncUse
 
 	c *checker
 }
@@ -136,7 +137,7 @@ func (c *checker) noteField(t *types.Type, i int, pos ast.Pos) {
 }
 
 func (c *checker) noteVariant(t *types.Type, i int, pos ast.Pos) {
-	if c.ix == nil || t == nil || t.Named == nil || i >= len(t.Named.Variants) {
+	if c.ix == nil || t == nil || t.Named == nil || i < 0 || i >= len(t.Named.Variants) {
 		return
 	}
 	o := origin(t)

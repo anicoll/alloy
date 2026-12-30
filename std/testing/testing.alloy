@@ -29,7 +29,8 @@
 //
 // t.MaxAllocs(limit, f) runs f twice (once uncounted) and fails the test if
 // the counted run allocates more than limit times; benchmarks print
-// allocs/op and B/op. Only allocations Alloy code makes count.
+// allocs/op and B/op. Only allocations Alloy code makes count. A package that
+// calls MaxAllocs is tested at -O1 instead of -O0, unless -O is given.
 //
 // A property test calls t.Check once with a function that draws its inputs
 // from a testing.Tape, and calls g.Fail(msg) when a rule breaks. "alloyc
@@ -51,8 +52,17 @@
 //
 //	alloyc test -run TestNoRepeat -replay at1_...
 //
-// The token is one argument: prefix at1_, then the version, the seed and
-// the draws. A token from another version is refused by name. In a check
+// Shrinking keeps to failures at the same line whose message differs only in
+// its values: numbers, quoted text and what is in brackets or braces. Put text in
+// a message with %q, or shrinking keeps to inputs that give the same text, and
+// likewise hexadecimal without a digit, such as ff. A check that hangs
+// is reported with a token too, without being shrunk, and shrinking takes no
+// longer than one test may.
+//
+// The token is one argument: prefix at1_, then the version, the test's name,
+// the seed, the draws and a checksum. A token that is mistyped, of another test
+// or from another version is refused. With -orders n, the search spreads its
+// inputs over n orders of the tasks. In a check
 // the process ends as soon as the check ends, so code after Check does not
 // run in a search attempt or a replay.
 package testing
@@ -86,6 +96,7 @@ func (t T) Log(msg string) {
 // Uses: stdio
 func (t T) Error(msg string) {
 	t.__say(msg)
+	rt_check_fail(str_ptr(msg), len(msg))
 	t.Fail()
 }
 
@@ -99,6 +110,7 @@ func (t T) Fail() {
 // Uses: stdio, process
 func (t T) Fatal(msg string) {
 	t.__say(msg)
+	rt_check_fail(str_ptr(msg), len(msg))
 	rt_test_leave(1)
 }
 
@@ -185,6 +197,11 @@ func (t T) __wait(names string) {
 // tasks f spawns count too (they run in this process); runtime-internal
 // ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
 // is not supported.
+//
+// The failure names the line of the first allocation over the limit, or for
+// one inside std the line that called into std (on Linux, without -sanitize).
+// Unoptimised code allocates more, so "alloyc test" builds a package that calls
+// MaxAllocs with -O1 unless -O says otherwise.
 // Uses: stdio
 func (t T) MaxAllocs(limit int, f func()) {
 	if limit < 0 {
@@ -205,7 +222,10 @@ func (t T) MaxAllocs(limit int, f func()) {
 		col := 0
 		rt_count_over(file, fileLen, line, col)
 		if fileLen > 0 {
-			msg = msg + "\n    " + __str_copy(file, fileLen) + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(col)
+			msg = msg + "\n    " + __str_copy(file, fileLen)
+			if line > 0 {
+				msg = msg + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(col)
+			}
 		}
 		t.Error(msg)
 	}
@@ -217,6 +237,9 @@ extern func rt_test_fail()
 extern func rt_test_leave(outcome int)
 extern func rt_test_wait(names rawptr[byte], n int) bool
 extern func rt_test_tape(n mut int) rawptr[byte]
+extern func rt_check_draw(v uint64)
+extern func rt_check_fail(msg rawptr[byte], n int)
+extern func rt_check_done(msg rawptr[byte], n int)
 
 // RunNext is what "alloyc test" calls to get the number of the next test, or -1.
 // Uses: process
@@ -237,26 +260,61 @@ func RunEnd(t T) {
 }
 
 // Tape is the input source of one check run: a list of draws handed out in
-// order. A draw past the end of the tape reads as 0, so removing draws from
-// a tape is always a valid smaller check, and draw 0 gives the simplest
-// value of every mapping below.
+// order. In a search the draws are random, and now and then an edge: the least
+// or most that was asked for, a number next to those, 0, 1 or -1. In a replay a
+// draw past the end of the tape reads as 0, so removing draws from a tape is
+// always a valid smaller check, and draw 0 gives the simplest value of every
+// mapping below. A run has at most 8192 draws; all after them are 0.
 type Tape struct {
 	tape   []uint64
 	pos    int
-	draws  []uint64
+	random bool // draws past the tape are chosen from state
+	state  uint64
 	failed bool
 	msg    string
 }
 
-// next hands out the next draw and records it.
-func (g mut Tape) next() uint64 {
+const __maxDraws = 8192
+
+func (g mut Tape) rand() uint64 {
+	g.state += 0x9E3779B97F4A7C15
+	z := g.state
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E9B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return z ^ (z >> 31)
+}
+
+// next hands out the next draw and records it. One that is chosen here is one
+// of the first k edges one time in five.
+func (g mut Tape) next(edges [7]uint64, k int) uint64 {
+	if g.pos >= __maxDraws {
+		return 0
+	}
 	v := uint64(0)
 	if g.pos < len(g.tape) {
 		v = g.tape[g.pos]
+	} else if g.random {
+		v = g.rand()
+		if k > 0 && g.rand() % 5 == 0 {
+			v = edges[int(g.rand() % uint64(k))]
+		}
 	}
-	g.draws.append(v)
+	rt_check_draw(v)
 	g.pos++
 	return v
+}
+
+// below draws a number from 0 to n-1, n being at least 1.
+func (g mut Tape) below(n uint64) uint64 {
+	edges := [7]uint64{}
+	edges[1] = n - 1
+	k := 2
+	if n > 3 {
+		edges[2] = 1
+		edges[3] = n - 2
+		k = 4
+	}
+	return g.next(edges, k) % n
 }
 
 // Fail records msg as the reason this run failed. Only the first counts.
@@ -264,6 +322,7 @@ func (g mut Tape) Fail(msg string) {
 	if !g.failed {
 		g.failed = true
 		g.msg = msg.clone()
+		rt_check_fail(str_ptr(msg), len(msg))
 	}
 }
 
@@ -274,16 +333,30 @@ func (g mut Tape) Int(lo int, hi int) int {
 		panic("testing: Tape.Int needs hi >= lo")
 	}
 	span := uint64(hi) - uint64(lo) + 1
-	d := g.next()
+	// The draw d stands for lo+d%span, or for d itself when that is every int.
+	base := uint64(lo)
+	if span == 0 {
+		base = 0
+	}
+	near := [7]int{lo, hi, lo + 1, hi - 1, 0, 1, -1}
+	edges := [7]uint64{}
+	k := 0
+	for _, v := range near {
+		if v >= lo && v <= hi {
+			edges[k] = uint64(v) - base
+			k++
+		}
+	}
+	d := g.next(edges, k)
 	if span == 0 {
 		return int(d)
 	}
-	return lo + int(d%span)
+	return lo + int(d % span)
 }
 
 // Bool draws true or false, true when the draw is odd.
 func (g mut Tape) Bool() bool {
-	return g.next()%2 == 1
+	return g.below(2) == 1
 }
 
 // Bytes draws a slice of at most max bytes.
@@ -291,20 +364,65 @@ func (g mut Tape) Bytes(max int) []byte {
 	if max < 0 {
 		panic("testing: Tape.Bytes needs max >= 0")
 	}
-	n := int(g.next() % uint64(max+1))
+	n := int(g.below(uint64(max) + 1))
 	out := make([]byte, 0, n)
 	for i := 0; i < n; i++ {
-		out.append(byte(g.next() % 256))
+		out.append(byte(g.below(256)))
 	}
 	return out
 }
 
-// Text draws a string of at most max bytes, any byte values included.
+// Text draws a string of valid UTF-8, at most max bytes long (bytes, as len
+// counts them, not runes). Most runes are printable ASCII. The others are of two
+// to four bytes, or ones that code often gets wrong: NUL, a newline, quotes, a
+// backslash, a combining mark, a byte order mark, U+FFFD and U+10FFFF. A failing
+// text shrinks toward "" and "a"s. For any bytes at all, use Bytes.
 func (g mut Tape) Text(max int) string {
-	b := g.Bytes(max)
+	if max < 0 {
+		panic("testing: Tape.Text needs max >= 0")
+	}
+	n := int(g.below(uint64(max) + 1))
+	b := make([]byte, 0, n)
+	for i := 0; i < n; i++ {
+		r := string(g.__rune())
+		// One that doesn't fit in what is left of max is left out.
+		if len(r) <= max - len(b) {
+			for j := 0; j < len(r); j++ {
+				b.append(r[j])
+			}
+		}
+	}
 	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
 	forget(b)
 	return s
+}
+
+// __rune draws one rune of a Text. The smaller the draw, the simpler the rune:
+// 0 is 'a'.
+func (g mut Tape) __rune() rune {
+	d := g.next([7]uint64{}, 0)
+	k := int(d % 1000)
+	x := d / 1000
+	if k < 800 {
+		// Printable ASCII, counted from 'a' round to '`'.
+		return rune(32 + (uint64(k) + 65) % 95)
+	}
+	if k < 880 {
+		odd := [10]rune{0, '\n', '"', '\'', '\\', 0x301, 0xfeff, 0xfffd, 0x10ffff, ' '}
+		return odd[(k - 800) / 8]
+	}
+	if k < 920 {
+		return rune(0x80 + (x + 0x69) % 0x780) // two bytes, from é
+	}
+	if k < 960 {
+		// Three bytes, from 中, leaving out the surrogates.
+		r := 0x800 + (x + 0x462d) % 0xf000
+		if r >= 0xd800 {
+			r += 0x800
+		}
+		return rune(r)
+	}
+	return rune(0x10000 + (x + 0xf600) % 0x100000) // four bytes, from U+1F600
 }
 
 // Pick draws one element of xs. It panics on an empty list.
@@ -312,7 +430,7 @@ func (g mut Tape) Pick[T any](xs []T) T {
 	if len(xs) == 0 {
 		panic("testing: Tape.Pick of an empty list")
 	}
-	return xs[int(g.next()%uint64(len(xs)))].clone()
+	return xs[int(g.below(uint64(len(xs))))].clone()
 }
 
 // List draws a slice of at most max elements, each drawn by f.
@@ -320,29 +438,12 @@ func (g mut Tape) List[T any](max int, f func(mut Tape) T) []T {
 	if max < 0 {
 		panic("testing: Tape.List needs max >= 0")
 	}
-	n := int(g.next() % uint64(max+1))
+	n := int(g.below(uint64(max) + 1))
 	out := make([]T, 0, n)
 	for i := 0; i < n; i++ {
 		out.append(f(g))
 	}
 	return out
-}
-
-const __hexdigits = "0123456789abcdef"
-
-// __hexDraws writes each draw as 8 little-endian bytes in hex.
-func __hexDraws(draws []uint64) string {
-	buf := make([]byte, 0, len(draws)*16)
-	for _, d := range draws {
-		for b := 0; b < 8; b++ {
-			v := byte((d >> uint64(8*b)) & 0xff)
-			buf.append(__hexdigits[int(v>>4)])
-			buf.append(__hexdigits[int(v & 15)])
-		}
-	}
-	s := str_from_raw(list_ptr(buf), len(buf), list_cap(buf))
-	forget(buf)
-	return s
 }
 
 func __hexVal(c byte) uint64 {
@@ -387,20 +488,26 @@ func __unhex(s string) []uint64 {
 func (t T) Check(f func(mut Tape)) {
 	n := 0
 	given := rt_test_tape(n)
-	_ = os.Stdout().WriteString("ALLOYCHECK1 begin\n")
 	tape := []uint64{}
+	random := false
+	state := uint64(0)
 	if n >= 0 {
-		tape = __unhex(__str_copy(given, n))
+		// "+" and the draws, or "*" and where random draws start.
+		s := __str_copy(given, n)
+		if s[0] == '*' {
+			random = true
+			state = __unhex(s[1:len(s)])[0]
+		} else {
+			tape = __unhex(s[1:len(s)])
+		}
 	}
-	g := Tape{tape: tape, pos: 0, draws: make([]uint64, 0), failed: false, msg: ""}
+	g := Tape{tape: tape, pos: 0, random: random, state: state, failed: false, msg: ""}
 	f(g)
-	verdict := "pass"
-	msg := ""
 	if g.failed {
-		verdict = "fail"
-		msg = g.msg.clone()
+		rt_check_done(str_ptr(g.msg), len(g.msg))
+	} else {
+		rt_check_done(str_ptr(""), -1)
 	}
-	_ = os.Stdout().WriteString("ALLOYCHECK1 done " + __hexDraws(g.draws) + " " + verdict + " " + strconv.Quote(msg) + "\n")
 	if n >= 0 {
 		if g.failed {
 			rt_test_leave(1)

@@ -317,6 +317,21 @@ func main() {
 	}
 }
 
+// Half-written code that the checker once panicked on gets its own errors.
+func TestHalfWritten(t *testing.T) {
+	c := start(t)
+	for _, h := range []struct{ name, src, want, not string }{
+		{"variant.alloy", "type E enum { A; B(int) }\n\nfunc main() {\n\tmatch E.A {\n\t\tC(x) => {}\n\t\t_ => {}\n\t}\n}\n", "E has no variant C", "crashed"},
+		{"if.alloy", "func main() {\n\tif { }\n}\n", "expected condition", "crashed"},
+		{"elseif.alloy", "func main() {\n\tif true { } else if x := 1; { }\n}\n", "expected expression", "crashed"},
+	} {
+		d := c.diagnostics(open(t, c, h.name, "package main\n\n"+h.src))
+		if !strings.Contains(d, h.want) || strings.Contains(d, h.not) {
+			t.Errorf("%s:\n%s", h.name, d)
+		}
+	}
+}
+
 func TestFormattingRequest(t *testing.T) {
 	c := start(t)
 	uri := open(t, c, "main.alloy", "package main\nfunc main( ) {\n      x:=1\n  _=x\n}\n")

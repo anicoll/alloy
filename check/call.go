@@ -277,7 +277,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		argOps[i] = a
 		call.Args = append(call.Args, f.use(a, t.Elems[i], "argument "+itoa(i+1)+" of "+name))
 	}
-	if pi, ok := f.paramIndex(o); ok {
+	if pi, ok := f.sourceIndex(o); ok {
 		// Calling a func value that is exactly a parameter: the unknown
 		// is explained by that parameter, so a caller that supplied a
 		// literal for it does not inherit it (see funcUses).
@@ -295,7 +295,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		p := pendCall{from: f.hf, local: loc, lit: make([]bool, len(args)), litFn: make([]*hir.Func, len(args)), param: make([]int, len(args))}
 		for i, a := range argOps {
 			p.param[i] = -1
-			if pj, ok := f.paramIndex(a); ok {
+			if pj, ok := f.sourceIndex(a); ok {
 				p.param[i] = pj
 				if typeMayCall(a.t) {
 					p.anyParamCall = true
@@ -316,7 +316,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		// A literal-ish func value we cannot resolve (a capture): a
 		// forwarded caller parameter escapes recording here.
 		for _, a := range argOps {
-			if _, ok := f.paramIndex(a); ok && typeMayCall(a.t) {
+			if _, ok := f.sourceIndex(a); ok && typeMayCall(a.t) {
 				f.c.seedIndirectRest(f.hf)
 				break
 			}
@@ -475,6 +475,9 @@ func (f *fn) preludeCall(pos ast.Pos, name string, args ...*opd) *opd {
 func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args []arg, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	c := f.c
 	name := fo.d.Name
+	if r := f.inConst(); r != nil {
+		return r
+	}
 	f.warnDeprecated(fo, pos)
 	c.noteFunc(fo, pos)
 	spread := len(args) > 0 && args[len(args)-1].spread
@@ -562,7 +565,7 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 			// edge. A non-terminal callee that calls a func value it
 			// was given is opaque itself, which reaches this
 			// function through the call edge without a seed here.
-			if pi, ok := f.paramIndex(o); ok {
+			if pi, ok := f.sourceIndex(o); ok {
 				c.seedIndirectParam(f.hf, pi)
 			} else if !f.isLiteralFunc(o) {
 				c.seedIndirectRest(f.hf)
@@ -635,11 +638,14 @@ func calleeTerminal(fo *funcObj) bool {
 	return ok
 }
 
-// isParamArg reports whether o is exactly one of f's parameters, borrowed
-// or not.
-func (f *fn) isParamArg(o *opd) bool {
-	_, ok := f.paramIndex(o)
-	return ok
+// sourceIndex is paramIndex, and for a capture its index numbered after the
+// parameters: what a closure does with it is explained by where the closure was
+// made.
+func (f *fn) sourceIndex(o *opd) (int, bool) {
+	if o == nil || f.hf == nil {
+		return 0, false
+	}
+	return sourceOf(f.hf, o.x)
 }
 
 // paramIndex returns the index in f.hf.Params of the parameter o is exactly,
@@ -829,7 +835,7 @@ func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
 	if lit {
 		litFn = f.directTarget(o)
 	}
-	pi, isParam := f.paramIndex(o)
+	pi, isParam := f.sourceIndex(o)
 	if !isParam {
 		pi = -1
 	}
@@ -891,6 +897,13 @@ func mayCall(t *types.Type, seen map[*types.Type]bool) bool {
 		for _, fd := range t.Named.Fields {
 			if mayCall(fd.Type, seen) {
 				return true
+			}
+		}
+		for _, v := range t.Named.Variants {
+			for _, e := range v.Types {
+				if mayCall(e, seen) {
+					return true
+				}
 			}
 		}
 	}
@@ -1048,6 +1061,9 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 func (f *fn) funcValue(fo *funcObj, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	f.c.noteFunc(fo, pos)
 	c := f.c
+	if r := f.inConst(); r != nil {
+		return r
+	}
 	if fo.d.Extern {
 		return f.bad(pos, "%s is a C function; wrap it in a func to use it as a value", fo.d.Name)
 	}
@@ -1370,6 +1386,9 @@ func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block,
 	c.funcs = append(c.funcs, f.hf)
 }
 
+// maxPasses bounds checkBody. A test lowers it.
+var maxPasses = 200
+
 // checkBody checks a function until nothing new is learnt about what has to be
 // borrowed mutably (see info).
 func (c *checker) checkBody(in *inst) {
@@ -1385,13 +1404,19 @@ func (c *checker) checkBody(in *inst) {
 	start := in.hf
 	c.from = in.from
 	defer func() { c.from = nil }()
-	for range 200 {
+	for pass := 1; ; pass++ {
 		inf.again = false
 		n, nf := len(c.d.Diags), len(c.funcs)
 		*start = hir.Func{Sym: start.Sym, Pos: d.Pos, Result: in.result, Detached: start.Detached, Lends: start.Lends, Clones: start.Clones}
 		f := &fn{c: c, tscope: tscope{pkg: in.obj.pkg, file: in.obj.file, env: in.env}, info: inf, hf: start, result: in.result, note: in.note}
 		f.runBody(params, in.params, d.Body, d)
 		if !inf.again {
+			break
+		}
+		if pass >= maxPasses {
+			// The last pass's result isn't settled, so it must not be built.
+			c.errf(d.Pos, "internal limit: checking %s didn't settle after %d passes", d.Name, pass).Help =
+				"this is a bug in the compiler; please report it, with this function"
 			break
 		}
 		c.dropFnDiags(n)
@@ -1492,7 +1517,7 @@ func (f *fn) goExpr(e *ast.Go) *opd {
 		if call, ok := o.x.(*hir.Call); ok {
 			h, args = f.once(call, e.Pos)
 		} else { // fmt.Println and the like
-			lit := &ast.FuncLit{Pos: e.Pos, Type: &ast.FuncType{Pos: e.Pos}, Body: &ast.Block{Pos: e.Pos, End: e.Pos, Stmts: []ast.Stmt{&ast.ExprStmt{X: e.Call}}}}
+			lit := f.synthLit(e, e.Pos, &ast.ExprStmt{X: e.Call})
 			h, args = f.lifted(lit, nil, true, false)
 		}
 	}
@@ -1612,7 +1637,7 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		if !isLit {
 			call = f.deferArgs(call)
 		}
-		lit = &ast.FuncLit{Pos: s.Pos, Type: &ast.FuncType{Pos: s.Pos}, Body: &ast.Block{Pos: s.Pos, End: s.Pos, Stmts: []ast.Stmt{&discard{call}}}}
+		lit = f.synthLit(s, s.Pos, &discard{call})
 	}
 	if home.defers != nil {
 		o := f.closure(lit, nil)
@@ -1635,6 +1660,19 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		return
 	}
 	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos})
+}
+
+// synthLit is the func literal that runs body for the go or defer statement at
+// key. Every pass gets the same one: what a pass learns about its captures is
+// recorded under it.
+func (f *fn) synthLit(key any, pos ast.Pos, body ast.Stmt) *ast.FuncLit {
+	lit := f.info.synth[key]
+	if lit == nil {
+		lit = &ast.FuncLit{Pos: pos, Type: &ast.FuncType{Pos: pos}}
+		f.info.synth[key] = lit
+	}
+	lit.Body = &ast.Block{Pos: pos, End: pos, Stmts: []ast.Stmt{body}}
+	return lit
 }
 
 // deferArgs evaluates a deferred call's arguments now, as Go does, for calls

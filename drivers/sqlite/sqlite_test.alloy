@@ -2,7 +2,10 @@ package sqlite
 
 import (
 	"errors"
+	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -10,7 +13,7 @@ func __open(t mut testing.T) DB {
 	return Open(":memory:").unwrap()
 }
 
-func __exec(t mut testing.T, db DB, sql string, params ...Value) CommandTag {
+func __exec(t mut testing.T, db mut DB, sql string, params ...Value) CommandTag {
 	return db.Exec(sql, params...).unwrap()
 }
 
@@ -127,13 +130,13 @@ func TestChanged(t mut testing.T) {
 }
 
 // __count is how many rows t holds.
-func __count(db DB) int {
+func __count(db mut DB) int {
 	return db.QueryRow("select count(*) from t").unwrap().Int(0).unwrap()
 }
 
 // __abandon begins a transaction on db, inserts a row, and lets the Tx
 // go out of scope without committing or rolling back.
-func __abandon(db DB) {
+func __abandon(db mut DB) {
 	tx := db.Begin().unwrap()
 	_ = tx.Exec("insert into t values (?)", Value.Int(99)).unwrap()
 }
@@ -186,21 +189,509 @@ func TestTx(t mut testing.T) {
 	if __count(db) != 2 {
 		t.Error("outer rollback kept a row from a committed savepoint")
 	}
+}
 
-	txe := db.Begin().unwrap()
-	txe.Commit().unwrap()
-	if Ok(_) := txe.Exec("insert into t values (?)", Value.Int(7)) {
-		t.Error("Exec after Commit gave no error")
+// __values is the column n of t, in order, as text.
+func __values(db mut DB) string {
+	rows := db.Query("select n from t order by n").unwrap()
+	out := []string{}
+	for rows.Next() {
+		out.append(strconv.Itoa(rows.Row().unwrap().Int(0).unwrap()))
 	}
-	if Ok(_) := txe.Commit() {
-		t.Error("second Commit gave no error")
+	return out.join(" ")
+}
+
+func __insert(tx mut Tx, n int) {
+	_ = tx.Exec("insert into t values (?)", Value.Int(n)).unwrap()
+}
+
+// __end ends tx the way how says: by Commit, by Rollback, or by leaving
+// it to be dropped.
+func __end(tx own Tx, how int) {
+	if how == 0 {
+		tx.Commit().unwrap()
+	} else if how == 1 {
+		tx.Rollback().unwrap()
 	}
-	txe2 := db.Begin().unwrap()
-	txe2.Rollback().unwrap()
-	if Ok(_) := txe2.Begin() {
-		t.Error("nested Begin after Rollback gave no error")
+}
+
+// TestNested ends three nested levels in every way. Each inserts a row
+// before and after the level inside it, and a row stays exactly when its
+// own level and all those around it committed.
+func TestNested(t mut testing.T) {
+	for a := range 3 {
+		for b := range 3 {
+			for c := range 3 {
+				db := __open(t)
+				__exec(t, db, "create table t (n integer)")
+				{
+					outer := db.Begin().unwrap()
+					__insert(outer, 10)
+					{
+						mid := outer.Begin().unwrap()
+						__insert(mid, 20)
+						{
+							inner := mid.Begin().unwrap()
+							__insert(inner, 30)
+							__end(move(inner), c)
+						}
+						__insert(mid, 21)
+						// A second savepoint at the depth of the first.
+						{
+							again := mid.Begin().unwrap()
+							__insert(again, 31)
+						}
+						__end(move(mid), b)
+					}
+					__insert(outer, 11)
+					__end(move(outer), a)
+				}
+				want := []string{}
+				if a == 0 {
+					want.append("10 11")
+					if b == 0 {
+						want.append("20 21")
+						if c == 0 {
+							want.append("30")
+						}
+					}
+				}
+				got := __values(db)
+				if got != want.join(" ") {
+					t.Errorf("ends %d %d %d: rows %s, want %s", a, b, c, got, want.join(" "))
+				}
+			}
+		}
 	}
-	if __count(db) != 2 {
-		t.Error("ended-transaction checks changed the table")
+}
+
+// __ends_it runs sql in a new transaction, or in a savepoint of one, which
+// ends the transaction. Everything on either Tx is then an error, and
+// nothing more is written.
+func __ends_it(t mut testing.T, db mut DB, nested bool, sql string) {
+	tx := db.Begin().unwrap()
+	__insert(tx, 2)
+	if nested {
+		inner := tx.Begin().unwrap()
+		_ = inner.Exec(sql)
+		__dead(t, sql, inner)
+	} else {
+		_ = tx.Exec(sql)
+	}
+	__dead(t, sql, move(tx))
+}
+
+func __dead(t mut testing.T, sql string, tx own Tx) {
+	if Ok(_) := tx.Exec("insert into t values (3)") {
+		t.Errorf("%s: Exec gave no error", sql)
+	}
+	if Ok(_) := tx.Query("select 1") {
+		t.Errorf("%s: Query gave no error", sql)
+	}
+	if Ok(_) := tx.QueryRow("select 1") {
+		t.Errorf("%s: QueryRow gave no error", sql)
+	}
+	if Ok(_) := tx.Begin() {
+		t.Errorf("%s: Begin gave no error", sql)
+	}
+	// It would begin a transaction of its own.
+	if Ok(_) := tx.Exec("savepoint s") {
+		t.Errorf("%s: savepoint gave no error", sql)
+	}
+	if Ok(_) := tx.Commit() {
+		t.Errorf("%s: Commit gave no error", sql)
+	}
+}
+
+func TestEndedBySQLite(t mut testing.T) {
+	ends := []string{"insert or rollback into t values (1)", "commit", "end", "rollback", "-- done\ncommit;"}
+	for _, sql := range ends {
+		for i := range 2 {
+			db := __open(t)
+			__exec(t, db, "create table t (n integer primary key)")
+			__exec(t, db, "insert into t values (1)")
+			__ends_it(t, db, i == 1, sql)
+			// The statement itself commits what was there, or undoes it.
+			want, rows := "1", 1
+			if strings.Contains(sql, "commit") || sql == "end" {
+				want, rows = "1 2", 2
+			}
+			if got := __values(db); got != want {
+				t.Errorf("%s: rows %s, want %s", sql, got, want)
+			}
+			next := db.Begin().unwrap()
+			__insert(next, 4)
+			next.Commit().unwrap()
+			if __count(db) != rows+1 {
+				t.Errorf("%s: the next transaction was lost", sql)
+			}
+		}
+	}
+}
+
+// TestSavepointGone: a savepoint released by the program's own SQL can't
+// be rolled back alone, so the whole transaction is, rather than keeping
+// what should be undone.
+func TestSavepointGone(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer)")
+	tx := db.Begin().unwrap()
+	__insert(tx, 1)
+	{
+		inner := tx.Begin().unwrap()
+		__insert(inner, 2)
+		_ = inner.Exec("release alloy_tx_1").unwrap()
+		if Ok(_) := inner.Rollback() {
+			t.Error("rollback of a released savepoint gave no error")
+		}
+	}
+	if Ok(_) := tx.Commit() {
+		t.Error("commit after it gave no error")
+	}
+	if __count(db) != 0 {
+		t.Errorf("%d rows were kept", __count(db))
+	}
+}
+
+// TestCommitFails: a Commit that SQLite refuses rolls back.
+func TestCommitFails(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "pragma foreign_keys=on")
+	__exec(t, db, "create table p (id integer primary key)")
+	__exec(t, db, "create table t (n integer references p deferrable initially deferred)")
+	{
+		tx := db.Begin().unwrap()
+		__insert(tx, 7)
+		if Ok(_) := tx.Commit() {
+			t.Error("commit of a dangling reference gave no error")
+		}
+	}
+	if __count(db) != 0 {
+		t.Error("the row was kept")
+	}
+	next := db.Begin().unwrap()
+	next.Commit().unwrap()
+}
+
+func TestParameterCount(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (a integer, b integer)")
+	if Ok(_) := db.Exec("insert into t values (?, ?)", Value.Int(1)) {
+		t.Error("too few parameters gave no error")
+	}
+	if Ok(_) := db.Query("select ?") {
+		t.Error("no parameters for one placeholder gave no error")
+	}
+	if Ok(_) := db.QueryRow("select ?1", Value.Int(1), Value.Int(2)) {
+		t.Error("too many parameters gave no error")
+	}
+	if got := db.QueryRow("select ?1 + ?1", Value.Int(2)).unwrap().Int(0).unwrap(); got != 4 {
+		t.Errorf("?1 + ?1 is %d", got)
+	}
+	if __count(db) != 0 {
+		t.Error("a refused insert added a row")
+	}
+}
+
+func TestClosed(t mut testing.T) {
+	closed := __open(t)
+	closed.Close()
+	closed.Close()
+	__refused(t, closed)
+}
+
+func __refused(t mut testing.T, db own DB) {
+	if db.LastInsertRowID() != 0 {
+		t.Error("LastInsertRowID of a closed database is not 0")
+	}
+	if Ok(_) := db.Exec("select 1") {
+		t.Error("Exec gave no error")
+	}
+	if Ok(_) := db.Query("select 1") {
+		t.Error("Query gave no error")
+	}
+	if Ok(_) := db.QueryRow("select 1") {
+		t.Error("QueryRow gave no error")
+	}
+	if Ok(_) := db.Ping() {
+		t.Error("Ping gave no error")
+	}
+	if Ok(_) := db.BusyTimeout(1) {
+		t.Error("BusyTimeout gave no error")
+	}
+	if Ok(_) := db.Begin() {
+		t.Error("Begin gave no error")
+	}
+}
+
+func TestRowsAffected(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "pragma foreign_keys=on")
+	__exec(t, db, "create table t (n integer primary key)")
+	__exec(t, db, "create table audit (n integer)")
+	__exec(t, db, "create trigger tr after insert on t begin insert into audit values (1); insert into audit values (2); end")
+	__exec(t, db, "create table p (id integer primary key)")
+	__exec(t, db, "create table c (p integer references p on delete cascade)")
+	__affects(t, db, "insert into t values (1)", 1)
+	__affects(t, db, "  -- two\n/* rows */ INSERT into t values (2), (3)", 2)
+	__affects(t, db, "with x(n) as (select 4) insert into t select n from x", 1)
+	__affects(t, db, "select * from t", 0)
+	__affects(t, db, "update t set n = n where n > 99", 0)
+	__affects(t, db, "create view v as select n from t", 0)
+	__affects(t, db, "replace into t values (1)", 1)
+	__affects(t, db, "insert into p values (1), (2)", 2)
+	__affects(t, db, "insert into c values (1), (1), (1)", 3)
+	__affects(t, db, "delete from p where id = 1", 1)
+	// Dropping p deletes its rows, which is not a count of this statement.
+	__affects(t, db, "drop table p", 0)
+	__affects(t, db, "create trigger tv instead of insert on v begin insert into audit values (9); end", 0)
+	__affects(t, db, "insert into v values (5)", 0)
+}
+
+func __affects(t mut testing.T, db mut DB, sql string, want int) {
+	if got := __exec(t, db, sql).RowsAffected; got != want {
+		t.Errorf("%s: %d rows affected, want %d", sql, got, want)
+	}
+}
+
+func TestOneStatement(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer)")
+	ok := []string{";", "; ", ";;\n", "; -- a comment", "; -- a comment\n", " -- ; select 2", "; /* ; */ ", "/**/;--\n/* no end", ";\f\r\t"}
+	for _, end := range ok {
+		if Err(e) := db.Exec("insert into t values (1)" + end) {
+			t.Errorf("%q: %s", end, e)
+		}
+	}
+	second := []string{"; select 2", "; -- c\n insert into t values (2)", "; /* c */ delete from t", "; - 1", "; /", ";x", "; pragma user_version = 7"}
+	for _, end := range second {
+		if Ok(_) := db.Exec("insert into t values (1)" + end) {
+			t.Errorf("%q gave no error", end)
+		}
+	}
+	if __count(db) != len(ok) {
+		t.Errorf("%d rows, want %d", __count(db), len(ok))
+	}
+	if db.QueryRow("pragma user_version").unwrap().Int(0).unwrap() != 0 {
+		t.Error("the refused pragma ran")
+	}
+}
+
+// TestTooLong: a value past the library's limit is an error, not a part
+// of it. The length here is 1 more than 32 bits hold.
+func TestTooLong(t mut testing.T) {
+	db := __open(t)
+	long := make([]byte, (1<<32)+1)
+	if Ok(_) := db.Exec("select ?", Value.Bytes(move(long))) {
+		t.Error("a blob over the limit gave no error")
+	}
+}
+
+// TestReuse runs statements that are kept, again, after errors and after
+// the schema changes.
+func TestReuse(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer primary key, name text)")
+	insert := "insert into t values (?, ?)"
+	__exec(t, db, insert, Value.Int(1), Value.Text("Ann"))
+	if Ok(_) := db.Exec(insert, Value.Int(1), Value.Text("again")) {
+		t.Error("a duplicate gave no error")
+	}
+	if Ok(_) := db.Exec(insert, Value.Int(2)) {
+		t.Error("a kept statement took too few parameters")
+	}
+	__exec(t, db, insert, Value.Int(2), Value.Null)
+	if !db.QueryRow("select name from t where n = ?", Value.Int(2)).unwrap().IsNull(0) {
+		t.Error("a parameter of an earlier call was left bound")
+	}
+
+	all := "select * from t where n = ?"
+	for i := range 2 {
+		if row := db.QueryRow(all, Value.Int(1)).unwrap(); row.Columns.join(" ") != "n name" {
+			t.Errorf("round %d: columns %s", i, row.Columns.join(" "))
+		}
+	}
+	rows := db.Query("select * from t").unwrap()
+	if len(rows.Columns()) != 2 {
+		t.Error("want 2 columns")
+	}
+	__exec(t, db, "alter table t add column age integer default 7")
+	row := db.QueryRow(all, Value.Int(1)).unwrap()
+	if row.Columns.join(" ") != "n name age" || row.Int(2).unwrap() != 7 {
+		t.Errorf("after adding a column: %s", row.Columns.join(" "))
+	}
+	rows2 := db.Query("select * from t").unwrap()
+	if rows2.Columns().join(" ") != "n name age" {
+		t.Errorf("after adding a column: %s", rows2.Columns().join(" "))
+	}
+	__exec(t, db, "drop table t")
+	if Ok(_) := db.Query("select * from t") {
+		t.Error("a kept statement read a dropped table")
+	}
+	__exec(t, db, "create table t (only text)")
+	__exec(t, db, "insert into t values ('new')")
+	rows3 := db.Query("select * from t").unwrap()
+	if rows3.Columns().join(" ") != "only" {
+		t.Errorf("after making the table again: %s", rows3.Columns().join(" "))
+	}
+
+	// A pragma can act when it is prepared, so it is prepared every time.
+	for i := range 2 {
+		__exec(t, db, "pragma foreign_keys=on")
+		if got := db.QueryRow("pragma foreign_keys").unwrap().Int(0).unwrap(); got != 1 {
+			t.Errorf("round %d: foreign_keys is %d", i, got)
+		}
+		__exec(t, db, "pragma foreign_keys=off")
+	}
+	if db.cache.with(func(c mut __cache) bool {
+		for i := 0; i < len(c.sql); i++ {
+			if strings.HasPrefix(c.sql[i], "pragma") {
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Error("a pragma was kept")
+	}
+
+	// More texts than are kept, twice, so that each is evicted.
+	for _ := range 2 {
+		for i := range 40 {
+			got := db.QueryRow("select ? + " + strconv.Itoa(i), Value.Int(100)).unwrap().Int(0).unwrap()
+			if got != 100+i {
+				t.Errorf("statement %d gave %d", i, got)
+			}
+		}
+	}
+	if n := db.cache.with(func(c mut __cache) int { return len(c.stmts) }); n != 16 {
+		t.Errorf("%d statements are kept", n)
+	}
+	if rc := db.__close(); rc != 0 {
+		t.Errorf("sqlite3_close gave %d: a statement was left", rc)
+	}
+}
+
+// TestQueryRowWrites: QueryRow stops at the first row only of a statement
+// that writes nothing.
+func TestQueryRowWrites(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer)")
+	insert := "insert into t values (1), (2), (3) returning n"
+	for i := range 2 {
+		if got := db.QueryRow(insert).unwrap().Int(0).unwrap(); got != 1 {
+			t.Errorf("first row returned is %d", got)
+		}
+		if __count(db) != 3*(i+1) {
+			t.Errorf("%d rows", __count(db))
+		}
+	}
+	_ = db.QueryRow("with x(n) as (select 4) insert into t select n from x returning n").unwrap()
+	_ = db.QueryRow("update t set n = n + 10 returning n").unwrap()
+	if got := db.QueryRow("select count(*) from t where n > 10").unwrap().Int(0).unwrap(); got != 7 {
+		t.Errorf("%d rows were updated", got)
+	}
+	{
+		tx := db.Begin().unwrap()
+		_ = tx.QueryRow("delete from t returning n").unwrap()
+		tx.Commit().unwrap()
+	}
+	if __count(db) != 0 {
+		t.Error("delete left rows")
+	}
+	// The commit fails, when the insert is done.
+	__exec(t, db, "pragma foreign_keys=on")
+	__exec(t, db, "create table p (id integer primary key)")
+	__exec(t, db, "create table c (p integer references p deferrable initially deferred)")
+	if Ok(_) := db.QueryRow("insert into c values (1), (2) returning p") {
+		t.Error("a dangling reference gave no error")
+	}
+	if got := db.QueryRow("select count(*) from c").unwrap().Int(0).unwrap(); got != 0 {
+		t.Errorf("%d rows of c were kept", got)
+	}
+	// The second row of this one is an error, which is never reached.
+	row := db.QueryRow("select abs(column1) from (values (1), (-9223372036854775807 - 1))").unwrap()
+	if row.Int(0).unwrap() != 1 {
+		t.Error("wrong first row")
+	}
+}
+
+func __first_text(db mut DB, sql string) string {
+	return db.QueryRow(sql).unwrap().Text(0).unwrap()
+}
+
+func __held(db DB) int {
+	return db.cache.with(func(c mut __cache) int { return len(c.stmts) })
+}
+
+// TestShadowed: a kept statement does not go on using a table after
+// another of its name has come to shadow it, or has gone again.
+func TestShadowed(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table q (n)")
+	__exec(t, db, "insert into q values ('main')")
+	read := "select n from q"
+	if got := __first_text(db, read); got != "main" {
+		t.Errorf("read %s", got)
+	}
+	for _, kind := range []string{"table", "view"} {
+		__exec(t, db, "create temp " + kind + " q as select 'temp' as n")
+		if got := __first_text(db, read); got != "temp" {
+			t.Errorf("after a temp %s: read %s", kind, got)
+		}
+		__exec(t, db, "drop " + kind + " temp.q")
+		if got := __first_text(db, read); got != "main" {
+			t.Errorf("after dropping the temp %s: read %s", kind, got)
+		}
+	}
+	// A rollback takes a table away, or brings one back.
+	for _, sql := range []string{"rollback", "rollback to s"} {
+		__exec(t, db, "savepoint s")
+		__exec(t, db, "create temp table q as select 'temp' as n")
+		if got := __first_text(db, read); got != "temp" {
+			t.Errorf("in a transaction: read %s", got)
+		}
+		__exec(t, db, sql)
+		if got := __first_text(db, read); got != "main" {
+			t.Errorf("after %s: read %s", sql, got)
+		}
+		if sql == "rollback to s" {
+			__exec(t, db, "release s")
+		}
+	}
+}
+
+// TestAttached: with a database attached, a table that shadows one of it
+// can come from this connection or from another, and nothing is kept.
+func TestAttached(t mut testing.T) {
+	path := t.TempDir() + "/main.db"
+	for _, attach := range []string{"attach ':memory:' as o", "/* c */ ATTACH ':memory:' as o", "\ufeffattach ':memory:' as o"} {
+		_ = os.Remove(path)
+		db := Open(path).unwrap()
+		__exec(t, db, "create table other (n)")
+		__first_text(db, "select 'kept'")
+		if Err(e) := db.Exec(attach) {
+			t.Logf("%q: %s", attach, e)
+			continue
+		}
+		__exec(t, db, "create table o.q (n)")
+		__exec(t, db, "insert into o.q values ('attached')")
+		read := "select n from q"
+		if got := __first_text(db, read); got != "attached" {
+			t.Errorf("read %s", got)
+		}
+		{
+			second := Open(path).unwrap()
+			__exec(t, second, "create table q (n)")
+			__exec(t, second, "insert into q values ('main')")
+		}
+		// It reads the new schema of main.
+		_ = db.QueryRow("select count(*) from main.sqlite_master").unwrap()
+		if got := __first_text(db, read); got != "main" {
+			t.Errorf("%q: after another connection made main.q: read %s", attach, got)
+		}
+		__exec(t, db, "insert into q values ('more')")
+		if __held(db) != 0 {
+			t.Errorf("%q: %d statements are kept", attach, __held(db))
+		}
 	}
 }

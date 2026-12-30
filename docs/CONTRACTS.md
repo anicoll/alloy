@@ -39,6 +39,30 @@ each import means and what each package's symbols start with (`Imports`,
 `check/services.go` follows calls from there to the functions of std whose
 comment has a `Uses:` line. A new std function that reaches the system needs that
 line, and a new `extern func` a place in the table of `TestServices`.
+
+`check/funcuses.go` follows the same calls for one function at a time, for
+`alloyc doc -uses`. A function without a line there uses no services, so what it
+can't tell is "more may be used". Generic functions have one limit, the last
+rule below.
+
+- Drops have no call in HIR. `check/funcneeds.go` lowers the program and reads
+  them from MIR, where `lower` and `own` put them.
+- A call or a drop through an interface value runs a method of a type boxed in
+  what the function can call. A function that is given the value, in a
+  parameter or a capture, can't tell what else it may be. So can't a generic
+  function whose type parameter has an interface as its constraint, an
+  interface parameter among them, when it calls a method of that argument or
+  makes an interface value of it.
+- A generator that the function is given runs its maker's body, when asked for
+  a value and when dropped.
+- One general rule about generic functions: a line speaks for the function's own
+  code, with the type arguments that the package gives it. What a caller's own
+  type brings to it (its `String`, `drop`, `clone`, `==`, hash) isn't counted,
+  so a generic function without a line may still run them. What it does with an
+  argument through an interface constraint is marked, as above.
+
+`-uses -against` compares the services and the "more may be used", not the
+chains.
 std sources are embedded with `embed` from `std`.
 
 ## Data layout and calling convention (codegen, runtime, std)

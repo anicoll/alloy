@@ -26,6 +26,7 @@ func Check(p *mir.Program, d *diag.List) {
 		c := &checker{p: p, f: f, g: g, d: d, seen: map[string]bool{}, changes: ch.of[f]}
 		m := newMoves(f, g)
 		m.solve()
+		c.gone = m.emptyDrops()
 		c.checkMoves(m)
 		c.checkBorrows()
 	}
@@ -40,6 +41,7 @@ type checker struct {
 	// changes marks the locals that may hold a closure that changes what it
 	// borrowed (see changers). nil: none.
 	changes []bool
+	gone    map[*mir.Drop]bool // see emptyDrops
 }
 
 func (c *checker) report(pos ast.Pos, msg, help string) {

@@ -1,6 +1,7 @@
 package mod
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -228,7 +229,7 @@ func testRepo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, a := range []string{"init -q -b main", "add -A", "commit -q -m x"} {
+	for _, a := range []string{"init -q -b main", "add -A", "commit -q -m x", "tag v1.0.0"} {
 		cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com"}, strings.Fields(a)...)...)
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -241,7 +242,7 @@ func testRepo(t *testing.T) {
 // which could bring up a prompt.
 func TestLocateOnAForge(t *testing.T) {
 	testRepo(t)
-	g, err := newFetcher()
+	g, err := newFetcher(io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +261,7 @@ func TestFetchLimits(t *testing.T) {
 	} {
 		oldTime, oldSize := fetchTime, maxTemp
 		set()
-		g, err := newFetcher()
+		g, err := newFetcher(io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}

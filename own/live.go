@@ -111,6 +111,7 @@ func dropUses(f *mir.Func, g *flow.Graph) []bool {
 type liveness struct {
 	f     *mir.Func
 	drops []bool
+	gone  map[*mir.Drop]bool
 	in    map[*mir.Block]flow.Bits
 }
 
@@ -137,6 +138,9 @@ func (lv *liveness) defsUses(s mir.Stmt) (defs, uses []mir.LocalID) {
 	if k, ok := s.(*mir.Keep); ok {
 		return nil, []mir.LocalID{k.Local}
 	}
+	if d, ok := s.(*mir.Drop); ok && lv.gone[d] {
+		return nil, nil
+	}
 	flow.Stmt(s, func(p mir.Place, a flow.Acc, _ *mir.Operand) {
 		switch {
 		case a == flow.Dead, a == flow.Write && len(p.Proj) == 0:
@@ -161,8 +165,8 @@ func (lv *liveness) atEnd(b *mir.Block) flow.Bits {
 	return live
 }
 
-func solveLiveness(f *mir.Func, g *flow.Graph) *liveness {
-	lv := &liveness{f: f, drops: dropUses(f, g), in: map[*mir.Block]flow.Bits{}}
+func solveLiveness(f *mir.Func, g *flow.Graph, gone map[*mir.Drop]bool) *liveness {
+	lv := &liveness{f: f, drops: dropUses(f, g), gone: gone, in: map[*mir.Block]flow.Bits{}}
 	for changed := true; changed; {
 		changed = false
 		for i := len(g.Order) - 1; i >= 0; i-- {

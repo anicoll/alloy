@@ -1,0 +1,16 @@
+// error: there is no variants(..): match on the value, with an arm for each variant
+package main
+
+import "fmt"
+
+type E enum {
+	A(int)
+	B
+}
+
+func main() {
+	e := E.A(1)
+	for f := range variants(e) {
+		fmt.Println(f.name, f.value)
+	}
+}

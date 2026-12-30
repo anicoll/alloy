@@ -1186,6 +1186,9 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 		in.hf.Lends = c.writtenLends(fo, in)
 	}
 	in.hf.Clones = d.Recv != nil && d.Name == "clone" && !fo.pkg.std()
+	if m, args := c.boundMethods(fo, env); m != nil && d.Body != nil {
+		c.bound[in.hf], c.boundArgs[in.hf] = m, args
+	}
 	c.insts++
 	switch {
 	case d.Extern:
@@ -1343,7 +1346,7 @@ func paramName(fo *funcObj, i int) string {
 }
 
 func (c *checker) constInt(s *tscope, e ast.Expr) (int64, bool) {
-	f := &fn{c: c, tscope: *s, info: newInfo()}
+	f := c.constFn(*s, e.Position(), "array length must be a constant")
 	o := f.expr(e, nil)
 	if o.isBad(c) {
 		return 0, false

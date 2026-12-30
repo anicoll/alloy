@@ -6,23 +6,27 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// Replay tokens carry one property-check failure: the scheduler seed it
-// needs and the tape of draws that produced it. The token is the prefix
-// at1_ plus base64 URL encoding (no padding) of a version byte, the seed
-// as a varint, the draw count as a varint, then each draw as a varint.
+// Replay tokens carry one property-check failure: the test it is of, the
+// scheduler seed it needs and the tape of draws that produced it. The token is
+// the prefix at1_ plus base64 URL encoding (no padding) of a version byte, the
+// length of the test's name as a varint and the name, the seed as a varint, the
+// draw count as a varint, each draw as a varint, and the CRC-32 of all that
+// (little-endian).
 const (
 	replayPrefix  = "at1_"
-	replayVersion = 1
+	replayVersion = 2
 )
 
-// EncodeToken packs seed and tape into one replay token.
-func EncodeToken(seed uint64, tape []uint64) string {
+// EncodeToken packs the test's name, seed and tape into one replay token.
+func EncodeToken(test string, seed uint64, tape []uint64) string {
 	var buf []byte
 	buf = append(buf, replayVersion)
 	var tmp [binary.MaxVarintLen64]byte
@@ -30,31 +34,42 @@ func EncodeToken(seed uint64, tape []uint64) string {
 		n := binary.PutUvarint(tmp[:], v)
 		buf = append(buf, tmp[:n]...)
 	}
+	put(uint64(len(test)))
+	buf = append(buf, test...)
 	put(seed)
 	put(uint64(len(tape)))
 	for _, d := range tape {
 		put(d)
 	}
+	buf = binary.LittleEndian.AppendUint32(buf, crc32.ChecksumIEEE(buf))
 	return replayPrefix + base64.RawURLEncoding.EncodeToString(buf)
 }
 
 // DecodeToken unpacks a replay token. Errors name what is wrong: a bad
-// prefix, an unsupported version, or a payload cut short.
-func DecodeToken(s string) (seed uint64, tape []uint64, err error) {
+// prefix, an unsupported version, a wrong checksum, or a payload cut short.
+func DecodeToken(s string) (test string, seed uint64, tape []uint64, err error) {
 	if !strings.HasPrefix(s, replayPrefix) {
-		return 0, nil, fmt.Errorf("replay token %q: want the %s prefix", s, replayPrefix)
+		return "", 0, nil, fmt.Errorf("replay token %q: want the %s prefix", s, replayPrefix)
 	}
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(s, replayPrefix))
+	raw, err := base64.RawURLEncoding.Strict().DecodeString(strings.TrimPrefix(s, replayPrefix))
 	if err != nil {
-		return 0, nil, fmt.Errorf("replay token: bad encoding: %v", err)
+		return "", 0, nil, fmt.Errorf("replay token: bad encoding: %v", err)
 	}
 	if len(raw) == 0 {
-		return 0, nil, errors.New("replay token: truncated payload")
+		return "", 0, nil, errors.New("replay token: truncated payload")
 	}
 	if raw[0] != replayVersion {
-		return 0, nil, fmt.Errorf("replay token: unsupported version %d", raw[0])
+		return "", 0, nil, fmt.Errorf("replay token: unsupported version %d", raw[0])
 	}
-	rest := raw[1:]
+	truncated := errors.New("replay token: truncated payload")
+	if len(raw) < 5 {
+		return "", 0, nil, truncated
+	}
+	body, sum := raw[:len(raw)-4], binary.LittleEndian.Uint32(raw[len(raw)-4:])
+	if crc32.ChecksumIEEE(body) != sum {
+		return "", 0, nil, errors.New("replay token: wrong checksum: it is mistyped or cut short")
+	}
+	rest := body[1:]
 	read := func() (uint64, bool) {
 		v, n := binary.Uvarint(rest)
 		if n <= 0 {
@@ -63,48 +78,48 @@ func DecodeToken(s string) (seed uint64, tape []uint64, err error) {
 		rest = rest[n:]
 		return v, true
 	}
-	truncated := errors.New("replay token: truncated payload")
-	seed, ok := read()
+	n, ok := read()
+	if !ok || n > uint64(len(rest)) {
+		return "", 0, nil, truncated
+	}
+	test, rest = string(rest[:n]), rest[n:]
+	seed, ok = read()
 	if !ok {
-		return 0, nil, truncated
+		return "", 0, nil, truncated
 	}
 	count, ok := read()
 	if !ok {
-		return 0, nil, truncated
+		return "", 0, nil, truncated
 	}
 	// Every draw takes at least one byte, so a count past the bytes left
 	// is a cut-short payload, not a huge allocation.
 	if count > uint64(len(rest)) {
-		return 0, nil, truncated
+		return "", 0, nil, truncated
 	}
 	tape = make([]uint64, 0, count)
 	for i := uint64(0); i < count; i++ {
 		v, ok := read()
 		if !ok {
-			return 0, nil, truncated
+			return "", 0, nil, truncated
 		}
 		tape = append(tape, v)
 	}
 	if len(rest) > 0 {
-		return 0, nil, errors.New("replay token: trailing data")
+		return "", 0, nil, errors.New("replay token: trailing data")
 	}
-	return seed, tape, nil
+	return test, seed, tape, nil
 }
 
-// searchTape makes the tape for search input i under seed: 64 draws from
-// a splitmix64 mixer, so the same seed tries the same inputs on any
-// machine.
-func searchTape(seed uint64, i int) []uint64 {
-	state := seed + 0x9E3779B97F4A7C15*uint64(i+1)
-	tape := make([]uint64, 64)
-	for j := range tape {
-		state += 0x9E3779B97F4A7C15
-		z := state
+// inputState is where the random draws of search input i start under seed. It is
+// a hash of both, so that no two inputs are stretches of one sequence, and the
+// same seed tries the same inputs on any machine.
+func inputState(seed uint64, i int) uint64 {
+	mix := func(z uint64) uint64 {
 		z = (z ^ (z >> 30)) * 0xBF58476D1CE4E9B9
 		z = (z ^ (z >> 27)) * 0x94D049BB133111EB
-		tape[j] = z ^ (z >> 31)
+		return z ^ (z >> 31)
 	}
-	return tape
+	return mix(mix(seed+0x9E3779B97F4A7C15) + uint64(i))
 }
 
 const maxShrinkAttempts = 512
@@ -199,110 +214,100 @@ func tapeHex(tape []uint64) string {
 	return b.String()
 }
 
-func unhexTape(s string) []uint64 {
-	if len(s)%16 != 0 {
-		return nil
-	}
-	out := make([]uint64, 0, len(s)/16)
-	for i := 0; i < len(s); i += 16 {
-		raw, err := hex.DecodeString(s[i : i+16])
-		if err != nil {
-			return nil
-		}
-		out = append(out, binary.LittleEndian.Uint64(raw))
-	}
-	return out
+// checkRun is what a test program has told of the property check of one run.
+type checkRun struct {
+	began, done, fail bool
+	msg               string // of g.Fail
+	draws             []uint64
+	failedIn          bool   // something in the check has failed it, t.Error too
+	place, said       string // of what first did
 }
 
-// doneLine is one "ALLOYCHECK1 done" report from a check run.
-type doneLine struct {
-	draws []uint64
-	fail  bool
-	msg   string
-}
-
-func parseDone(output string) (doneLine, bool) {
-	for _, line := range strings.Split(output, "\n") {
-		rest, ok := strings.CutPrefix(line, "ALLOYCHECK1 done ")
-		if !ok {
-			continue
-		}
-		hexPart, rest, _ := strings.Cut(rest, " ")
-		verdict, quoted, _ := strings.Cut(rest, " ")
-		msg := quoted
-		if u, err := strconv.Unquote(quoted); err == nil {
-			msg = u
-		}
-		return doneLine{draws: unhexTape(hexPart), fail: verdict == "fail", msg: msg}, true
-	}
-	return doneLine{}, false
-}
-
-func hasBegin(output string) bool {
-	for _, line := range strings.Split(output, "\n") {
-		if line == "ALLOYCHECK1 begin" {
-			return true
-		}
-	}
-	return false
-}
-
-// stripProtocol drops check protocol lines from output printed for a
-// plain result.
-func stripProtocol(output string) string {
+// stripValues takes the values out of a message: numbers, bools, quoted text and
+// what is in brackets or braces.
+func stripValues(s string) string {
 	var b strings.Builder
-	for _, line := range strings.SplitAfter(output, "\n") {
-		if strings.HasPrefix(line, "ALLOYCHECK1") {
-			continue
-		}
-		b.WriteString(line)
-	}
-	return b.String()
-}
-
-// normalizeDigits replaces each run of digits with one "#", so a panic
-// signature survives the numbers changing as a tape shrinks.
-func normalizeDigits(s string) string {
-	var b strings.Builder
-	inDigits := false
-	for _, r := range s {
-		if r >= '0' && r <= '9' {
-			if !inDigits {
-				b.WriteByte('#')
+	word := func(c byte) bool { return c == '_' || c|0x20 >= 'a' && c|0x20 <= 'z' || c >= '0' && c <= '9' }
+	// past returns what follows the quote or bracket that s[i] opens, or 0.
+	past := func(i int, shut byte) int {
+		depth := 0
+		for j := i + 1; j < len(s); j++ {
+			switch {
+			case shut == '"' && s[j] == '\\':
+				j++
+			case s[j] == shut && depth == 0:
+				return j + 1
+			case shut != '"' && s[j] == s[i]:
+				depth++
+			case shut != '"' && s[j] == shut:
+				depth--
 			}
-			inDigits = true
-		} else {
-			inDigits = false
-			b.WriteRune(r)
+		}
+		return 0
+	}
+	shuts := map[byte]byte{'"': '"', '[': ']', '{': '}'}
+	for i := 0; i < len(s); {
+		c := s[i]
+		if shut, ok := shuts[c]; ok {
+			if j := past(i, shut); j > 0 {
+				b.WriteByte(c)
+				b.WriteByte(shut)
+				i = j
+				continue
+			}
+		}
+		switch {
+		case c >= '0' && c <= '9', c == '-' && i+1 < len(s) && s[i+1] >= '0' && s[i+1] <= '9':
+			for i++; i < len(s) && (word(s[i]) || s[i] == '.' || (s[i] == '+' || s[i] == '-') && s[i-1] == 'e'); i++ {
+			}
+			b.WriteByte('#')
+		case word(c):
+			j := i
+			for j < len(s) && word(s[j]) {
+				j++
+			}
+			// A word of hexadecimal digits with a digit in it is a number too.
+			w := s[i:j]
+			hex := strings.Trim(w, "0123456789abcdefABCDEF") == "" && strings.ContainsAny(w, "0123456789")
+			if w == "true" || w == "false" || hex {
+				b.WriteByte('#')
+			} else {
+				b.WriteString(w)
+			}
+			i = j
+		default:
+			b.WriteByte(c)
+			i++
 		}
 	}
 	return b.String()
 }
 
-// attemptSignature names a failure the way shrink compares it: the
-// failure message, or the first panic line with digits normalised.
-func attemptSignature(output string, done doneLine, hasDone bool) string {
-	if hasDone && done.fail {
-		return done.msg
-	}
-	for _, line := range strings.Split(output, "\n") {
-		if strings.HasPrefix(line, "panic:") {
-			return normalizeDigits(strings.TrimSpace(line))
+// attemptSignature names a failure the way shrink compares it: where it was and
+// the message without its values, the panic and where that was, and what alloyc
+// says of a test that ended otherwise.
+func attemptSignature(output, why string, run checkRun) string {
+	sig := run.place + "\x00" + stripValues(run.said) + "\x00" + stripValues(why)
+	// After a check that returned, a "panic:" is something the test printed.
+	if i := strings.LastIndex(output, "panic: "); i >= 0 && !run.done {
+		msg, rest, _ := strings.Cut(output[i:], "\n")
+		at, _, _ := strings.Cut(rest, "\n")
+		if !strings.HasPrefix(at, "    at ") {
+			at = ""
 		}
+		sig += "\x00" + stripValues(msg) + "\x00" + at
 	}
-	for _, line := range strings.Split(output, "\n") {
-		if line != "" && !strings.HasPrefix(line, "ALLOYCHECK1") {
-			return normalizeDigits(strings.TrimSpace(line))
-		}
-	}
-	return ""
+	return sig
 }
 
-// attempt is one check run in attempt mode: the test is given the tape, and the
-// seed for the order of its tasks.
+// attempt is one check run in attempt mode: the test is given the draws, as
+// "+" and a tape or "*" and the state random ones start from, and the seed for
+// the order of its tasks.
 type attempt struct {
-	tape []uint64
-	seed uint64
+	input string
+	seed  uint64
+	order int // the seed, where the worker is to be told it with the run
+	limit time.Duration
 
 	failed    bool
 	signature string
@@ -312,14 +317,17 @@ type attempt struct {
 	timedOut  bool
 }
 
-func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt {
-	a := attempt{tape: tape, seed: seed}
+func (p *testPackage) attempt(r *testResult, input string, seed uint64, limit time.Duration) attempt {
+	a := attempt{input: input, seed: seed, limit: limit}
+	// With -orders the seeds are small, and one worker takes all of them.
+	if seed >= 1 && seed <= uint64(p.t.Orders) {
+		a.order = int(seed)
+	}
 	r.attempt = &a
 	p.runOnce(r)
 	r.attempt = nil
 	a.output, a.timedOut = r.out, r.stopped
-	var done doneLine
-	done, a.hasDone = parseDone(a.output)
+	done := r.seen
 	a.draws = done.draws
 	a.failed = r.failed && !a.timedOut // by t too
 	if a.failed {
@@ -328,7 +336,7 @@ func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt
 				a.output += "    " + why + "\n"
 			}
 		}
-		a.signature = attemptSignature(a.output, done, a.hasDone)
+		a.signature = attemptSignature(r.out, r.why, done)
 	}
 	return a
 }
@@ -351,36 +359,93 @@ func (c *checkFailure) report(w io.Writer, name, again string) {
 
 // replay runs the one attempt that a token holds.
 func (p *testPackage) replay(r *testResult) {
-	seed, tape, err := DecodeToken(r.replay)
+	_, seed, tape, err := DecodeToken(r.replay)
 	if err != nil {
 		r.failed, r.out = true, err.Error()+"\n"
 		return
 	}
-	a := p.attempt(r, tape, seed)
-	r.out, r.failed = stripProtocol(a.output), a.failed || a.timedOut
-	if a.failed {
+	a := p.attempt(r, "+"+tapeHex(tape), seed, p.t.Timeout)
+	r.out, r.failed = a.output, a.failed || a.timedOut
+	switch {
+	case a.failed:
 		r.check = &checkFailure{inputs: 1, output: r.out, token: r.replay}
+	case !r.failed && !r.skip && !r.seen.began:
+		r.failed, r.why = true, "the replay token is for a property check, and the test came to none"
 	}
+}
+
+// token is the replay token of a run that has drawn draws. Zeros at the end go
+// without saying.
+func token(r *testResult, seed uint64, draws []uint64) string {
+	for len(draws) > 0 && draws[len(draws)-1] == 0 {
+		draws = draws[:len(draws)-1]
+	}
+	return EncodeToken(r.name, seed, draws)
+}
+
+// hung records a check that was stopped in the middle of an input. It isn't
+// shrunk: each try that hangs takes the whole time limit.
+func hung(r *testResult, seed uint64, inputs int) {
+	out := r.out
+	if out != "" && !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	r.check = &checkFailure{inputs: inputs, output: out + "    " + r.why + "\n", token: token(r, seed, r.seen.draws)}
 }
 
 // search goes on after the first run of a test, which has called t.Check: it
 // tries many tapes, one attempt at a time, and shrinks one that fails.
 func (p *testPackage) search(r *testResult) {
 	first, failed, skip, why, choice := r.out, r.failed, r.skip, r.why, r.choice
+	done := r.seen
 	seed := seedForAttempts(p.t)
-	// shrink shrinks a tape known to fail with sig and records the report for it.
-	shrink := func(tape []uint64, sig string, inputs int) {
-		shrunk, count := shrinkTape(func(tape []uint64) (bool, string, string) {
-			a := p.attempt(r, tape, seed)
-			return a.failed && !a.timedOut, a.signature, a.output
-		}, cloneTape(tape), sig)
-		final := p.attempt(r, shrunk, seed)
-		r.check = &checkFailure{inputs: inputs, shrunk: count, output: stripProtocol(final.output), token: EncodeToken(seed, shrunk)}
-		r.failed, r.skip = true, false
+	// With -orders, the runs are spread over the orders 1 to n, and the first
+	// run was in order 1.
+	orders := p.t.Orders
+	if orders > 0 {
+		seed = 1
 	}
-	done, hasDone := parseDone(first)
+	seedOf := func(i int) uint64 {
+		if orders > 0 {
+			return uint64(1 + i%orders)
+		}
+		return seed
+	}
+	// shrink shrinks a failed attempt and records the report for it. All of that
+	// takes no longer than one test may.
+	shrink := func(best attempt, inputs int) {
+		deadline := time.Now().Add(p.t.Timeout)
+		_, count := shrinkTape(func(tape []uint64) (bool, string, string) {
+			left := time.Until(deadline)
+			if left <= 0 {
+				return false, "", ""
+			}
+			a := p.attempt(r, "+"+tapeHex(tape), best.seed, min(left, p.t.Timeout))
+			deadline = deadline.Add(r.waited)
+			if a.failed && a.signature == best.signature {
+				best = a
+			}
+			return a.failed, a.signature, a.output
+		}, cloneTape(best.draws), best.signature)
+		r.check = &checkFailure{inputs: inputs, shrunk: count, output: best.output, token: token(r, best.seed, best.draws)}
+		r.failed, r.skip, r.stopped = true, false, false
+	}
+	// try runs input number i and reports whether that ends the search.
+	try := func(input string, i int, seed uint64) bool {
+		a := p.attempt(r, input, seed, p.t.Timeout)
+		switch {
+		case a.timedOut:
+			hung(r, seed, i)
+		case a.failed:
+			shrink(a, i)
+		default:
+			return false
+		}
+		return true
+	}
 	switch {
-	case hasDone && !done.fail, skip:
+	// A t.Error in the check fails it too, though the check itself says nothing.
+	case done.done && !done.fail && !done.failedIn, skip:
 		if failed {
 			return // outside the check
 		}
@@ -388,30 +453,31 @@ func (p *testPackage) search(r *testResult) {
 		if inputs < 1 {
 			inputs = 100
 		}
-		left := !hasDone // t.Skip has left out all inputs so far
-		for i := range inputs {
-			tape := searchTape(seed, i)
-			a := p.attempt(r, tape, seed)
-			if a.timedOut {
-				return // as r says
+		// The first input, all zeros, in the other orders.
+		for k := 2; choice && k <= orders; k++ {
+			if try("+", 1, uint64(k)) {
+				return
 			}
-			if a.failed {
-				if a.hasDone {
-					tape = a.draws
-				}
-				shrink(tape, a.signature, i+1)
+		}
+		left := !done.done // t.Skip has left out all inputs so far
+		for i := range max(inputs, orders) {
+			s := seedOf(i)
+			if try("*"+tapeHex([]uint64{inputState(s, i)}), i+1, s) {
 				return
 			}
 			left = left && r.skip
 		}
-		skip = left || hasDone && skip
+		skip = left || done.done && skip
 	default: // it failed, or it panicked and never was done
-		if a := p.attempt(r, done.draws, seed); a.failed && !a.timedOut {
-			shrink(done.draws, a.signature, 1)
+		if a := p.attempt(r, "+"+tapeHex(done.draws), seed, p.t.Timeout); a.failed {
+			shrink(a, 1)
 			return
 		}
 		failed = true
-		if hasDone {
+		if done.done {
+			if done.msg != "" {
+				first += "    " + done.msg + "\n"
+			}
 			why = fmt.Sprintf("note: did not reproduce under ALLOY_SCHED_SEED=%d", seed)
 		}
 	}
