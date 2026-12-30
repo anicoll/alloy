@@ -235,7 +235,11 @@ func Clone[T any](xs []T) []T {
 
 // Concat is a new list with clones of the elements of every list in turn.
 func Concat[T any](lists ...[]T) []T {
-	out := []T{}
+	total := 0
+	for _, l := range lists {
+		total += len(l)
+	}
+	out := make([]T, 0, total)
 	for _, l := range lists {
 		for _, x := range l {
 			out.append(x.clone())
