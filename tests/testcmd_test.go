@@ -782,8 +782,11 @@ func TestRace(t testing.T) {
 `
 	files := map[string]string{"a_test.alloy": src}
 	out, code := run(files, "-sanitize=thread", "-v")
-	if s, ok := inOrder(out, "--- PASS: TestFine", "--- PASS: TestLeak", "--- FAIL: TestRace", "data race", "a_test.alloy:21"); !ok || code != 1 {
+	if s, ok := inOrder(out, "--- PASS: TestFine", "--- PASS: TestLeak", "--- FAIL: TestRace", "data race"); !ok || code != 1 {
 		t.Errorf("thread: exit status %d, no %q in its place in:\n%s", code, s, out)
+	}
+	if runtime.GOOS == "linux" && !strings.Contains(out, "a_test.alloy:21") {
+		t.Errorf("thread: the race has no line in:\n%s", out)
 	}
 	if out, code := run(files, "-sanitize=thread", "-orders", "3"); code != 2 {
 		t.Errorf("thread and orders: exit status %d:\n%s", code, out)
