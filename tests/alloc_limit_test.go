@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -135,5 +136,83 @@ func BenchResetStopped(b mut testing.B) {
 				t.Errorf("stopped-phase allocations counted: %q", line)
 			}
 		}
+	}
+}
+
+// Counting must cost a benchmark next to nothing, also when tasks allocate at
+// the same time, and must still count all of them. A stopped timer counts
+// nothing, so the same work timed with the clock is what it costs uncounted.
+func TestAllocCountIsCheap(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	dir := t.TempDir()
+	src := `package main
+
+import (
+	"strconv"
+	"testing"
+	"time"
+)
+
+func makes(n int) {
+	for i := 0; i < n; i++ {
+		testing.Keep(make([]byte, testing.Opaque(16)))
+	}
+}
+
+func inTasks(n int) {
+	a := go makes(n)
+	b := go makes(n)
+	c := go makes(n)
+	d := go makes(n)
+	a.wait()
+	b.wait()
+	c.wait()
+	d.wait()
+}
+
+func BenchMake(b mut testing.B) {
+	b.StopTimer()
+	start := time.Now()
+	inTasks(b.N)
+	b.Log("uncounted " + strconv.Itoa(int(time.Since(start)) / b.N))
+	b.StartTimer()
+	inTasks(b.N)
+}
+
+func TestTasksCount(t mut testing.T) {
+	inTasks(10)
+	t.MaxAllocs(3999, func() { inTasks(1000) })
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "a_test.alloy"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	alloyc := filepath.Join(dir, "alloyc")
+	if out, err := exec.Command("go", "build", "-o", alloyc, "github.com/anicoll/alloy/cmd/alloyc").CombinedOutput(); err != nil {
+		t.Fatalf("building alloyc: %v\n%s", err, out)
+	}
+	out, errOut, code := command(dir, "", time.Minute, alloyc, "test", "-run", "TestTasksCount", ".")
+	if out += errOut; code != 1 || !strings.Contains(out, "64000 bytes in 4000 allocations") {
+		t.Errorf("exit status %d, want 1 and 4000 allocations:\n%s", code, out)
+	}
+	out, errOut, code = command(dir, "", time.Minute, alloyc, "test", "-run", "none", "-bench", ".", "-benchtime", "100ms", ".")
+	if out += errOut; code != 0 || !strings.Contains(out, "\t4 allocs/op\t64 B/op") {
+		t.Fatalf("exit status %d, want 4 allocs/op:\n%s", code, out)
+	}
+	var uncounted, counted float64
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 && f[0] == "uncounted" {
+			uncounted, _ = strconv.ParseFloat(f[1], 64) // the last round's
+		}
+		if len(f) > 2 && f[0] == "BenchMake" {
+			counted, _ = strconv.ParseFloat(f[2], 64)
+		}
+	}
+	// Counting on a shared total took over 10 times as long.
+	if uncounted == 0 || counted > 5*uncounted {
+		t.Errorf("%.0f ns/op counted, %.0f uncounted:\n%s", counted, uncounted, out)
 	}
 }
