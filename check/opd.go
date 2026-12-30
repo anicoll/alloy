@@ -55,6 +55,7 @@ type info struct {
 	capMut    map[capKey]bool       // captures that need one
 	localCaps map[*ast.FuncLit][]capKey
 	wraps     map[capKey]*ast.FuncLit
+	synth     map[any]*ast.FuncLit // the literal a go or defer is rewritten to
 	loopDefer bool
 	again     bool
 }

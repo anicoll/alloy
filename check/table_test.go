@@ -266,6 +266,18 @@ func main() {}`, `array length must be a constant`},
 	{`type T [len(mk())]int
 func mk() T { return T{} }
 func main() {}`, `array length must be a constant`},
+	// A go or defer of a builtin is rewritten to a func literal; these once
+	// never settled, and every error of the function was lost.
+	{`	m := map[string]int{"a": 1}
+	go delete(m, "a")
+	var x int = "no"
+	fmt.Println(x)`,
+		`cannot use "no" (a constant string) as int`},
+	{`	m := map[string]int{"a": 1}
+	defer delete(m, "a")
+	var x int = "no"
+	fmt.Println(x)`,
+		`cannot use "no" (a constant string) as int`},
 }
 
 var accepts = []string{

@@ -345,6 +345,11 @@ func main() { p := mk("x"); func f(s string) { reset(p, s) }; { s := str(); f(s)
 		`"s" does not live long enough: "p" still refers to it after it is gone`},
 
 	// Closures that change what they hand out.
+	// The go statement of a builtin borrows too: the checker once never
+	// settled on it and lost the errors.
+	{"go_builtin", `func main() { m := map[string]int{str(): 1}; go delete(m, "a"); fmt.Println(len(m), str()) }`,
+		`cannot use "m" while a running task has exclusive access to it`},
+
 	{"chg_direct", `func main() { xs := []string{str()}; f := func(g bool) &string { if g { xs = []string{str()} }; return xs[0] }; a := f(false); b := f(true); fmt.Println(a, b) }`,
 		`cannot use "f" while "a" has exclusive access to it`},
 	{"chg_fold", `func main() {

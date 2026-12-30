@@ -343,7 +343,7 @@ func (f *fn) inConst() *opd {
 }
 
 func newInfo() *info {
-	return &info{mutBind: map[*ast.BindPat]bool{}, capMut: map[capKey]bool{}, localCaps: map[*ast.FuncLit][]capKey{}, wraps: map[capKey]*ast.FuncLit{}}
+	return &info{mutBind: map[*ast.BindPat]bool{}, capMut: map[capKey]bool{}, localCaps: map[*ast.FuncLit][]capKey{}, wraps: map[capKey]*ast.FuncLit{}, synth: map[any]*ast.FuncLit{}}
 }
 
 func (f *fn) constDecl(d *ast.ConstDecl) *opd {
