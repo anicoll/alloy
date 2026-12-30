@@ -125,7 +125,7 @@ func TestSQLiteDriver(t *testing.T) {
 func TestSQLiteDriverAlloyTests(t *testing.T) {
 	r := newRunner(t)
 	sqliteProbe(t)
-	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "TestTx", "TestNested", "TestEndedBySQLite", "TestSavepointGone", "TestCommitFails", "TestParameterCount", "TestClosed", "TestRowsAffected", "TestOneStatement", "TestTooLong", "ok")
+	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "TestTx", "TestNested", "TestEndedBySQLite", "TestSavepointGone", "TestCommitFails", "TestParameterCount", "TestClosed", "TestRowsAffected", "TestOneStatement", "TestTooLong", "TestReuse", "ok")
 }
 
 // TestSQLiteDriverNeedsAllowC: the shipped driver calls C, so a program

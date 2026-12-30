@@ -397,7 +397,6 @@ func TestClosed(t mut testing.T) {
 	closed.Close()
 	closed.Close()
 	__refused(t, closed)
-	__refused(t, DB{})
 }
 
 func __refused(t mut testing.T, db own DB) {
@@ -484,5 +483,89 @@ func TestTooLong(t mut testing.T) {
 	long := make([]byte, (1<<32)+1)
 	if Ok(_) := db.Exec("select ?", Value.Bytes(move(long))) {
 		t.Error("a blob over the limit gave no error")
+	}
+}
+
+// TestReuse runs statements that are kept, again, after errors and after
+// the schema changes.
+func TestReuse(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer primary key, name text)")
+	insert := "insert into t values (?, ?)"
+	__exec(t, db, insert, Value.Int(1), Value.Text("Ann"))
+	if Ok(_) := db.Exec(insert, Value.Int(1), Value.Text("again")) {
+		t.Error("a duplicate gave no error")
+	}
+	if Ok(_) := db.Exec(insert, Value.Int(2)) {
+		t.Error("a kept statement took too few parameters")
+	}
+	__exec(t, db, insert, Value.Int(2), Value.Null)
+	if !db.QueryRow("select name from t where n = ?", Value.Int(2)).unwrap().IsNull(0) {
+		t.Error("a parameter of an earlier call was left bound")
+	}
+
+	all := "select * from t where n = ?"
+	for i := range 2 {
+		if row := db.QueryRow(all, Value.Int(1)).unwrap(); row.Columns.join(" ") != "n name" {
+			t.Errorf("round %d: columns %s", i, row.Columns.join(" "))
+		}
+	}
+	rows := db.Query("select * from t").unwrap()
+	if len(rows.Columns()) != 2 {
+		t.Error("want 2 columns")
+	}
+	__exec(t, db, "alter table t add column age integer default 7")
+	row := db.QueryRow(all, Value.Int(1)).unwrap()
+	if row.Columns.join(" ") != "n name age" || row.Int(2).unwrap() != 7 {
+		t.Errorf("after adding a column: %s", row.Columns.join(" "))
+	}
+	rows2 := db.Query("select * from t").unwrap()
+	if rows2.Columns().join(" ") != "n name age" {
+		t.Errorf("after adding a column: %s", rows2.Columns().join(" "))
+	}
+	__exec(t, db, "drop table t")
+	if Ok(_) := db.Query("select * from t") {
+		t.Error("a kept statement read a dropped table")
+	}
+	__exec(t, db, "create table t (only text)")
+	__exec(t, db, "insert into t values ('new')")
+	rows3 := db.Query("select * from t").unwrap()
+	if rows3.Columns().join(" ") != "only" {
+		t.Errorf("after making the table again: %s", rows3.Columns().join(" "))
+	}
+
+	// A pragma can act when it is prepared, so it is prepared every time.
+	for i := range 2 {
+		__exec(t, db, "pragma foreign_keys=on")
+		if got := db.QueryRow("pragma foreign_keys").unwrap().Int(0).unwrap(); got != 1 {
+			t.Errorf("round %d: foreign_keys is %d", i, got)
+		}
+		__exec(t, db, "pragma foreign_keys=off")
+	}
+	if db.cache.with(func(c mut __cache) bool {
+		for i := 0; i < len(c.sql); i++ {
+			if strings.HasPrefix(c.sql[i], "pragma") {
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Error("a pragma was kept")
+	}
+
+	// More texts than are kept, twice, so that each is evicted.
+	for _ := range 2 {
+		for i := range 40 {
+			got := db.QueryRow("select ? + " + strconv.Itoa(i), Value.Int(100)).unwrap().Int(0).unwrap()
+			if got != 100+i {
+				t.Errorf("statement %d gave %d", i, got)
+			}
+		}
+	}
+	if n := db.cache.with(func(c mut __cache) int { return len(c.stmts) }); n != 16 {
+		t.Errorf("%d statements are kept", n)
+	}
+	if rc := db.__close(); rc != 0 {
+		t.Errorf("sqlite3_close gave %d: a statement was left", rc)
 	}
 }

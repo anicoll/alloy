@@ -58,6 +58,8 @@ extern func sqlite3_bind_blob64(s stmt, i int32, v []byte, d ffi.Ptr) int32
 extern func sqlite3_bind_parameter_count(s stmt) int32
 extern func sqlite3_step(s stmt) int32
 extern func sqlite3_finalize(s stmt) int32
+extern func sqlite3_reset(s stmt) int32
+extern func sqlite3_clear_bindings(s stmt) int32
 extern func sqlite3_column_count(s stmt) int32
 extern func sqlite3_column_name(s stmt, i int32) ffi.Ptr
 extern func sqlite3_column_type(s stmt, i int32) int32
@@ -76,23 +78,48 @@ extern func sqlite3_get_autocommit(d db) int32
 
 // DB is an open database. Dropping it closes it.
 type DB struct {
-	d db
+	d     db
+	cache Mutex[__cache] // behind a mutex to be usable by a Tx, which only borrows
 }
 
+// __cache holds prepared statements that are not in use, to be run again
+// by a call with the same text. The one used longest ago is first.
+type __cache struct {
+	sql   []string
+	stmts []stmt
+}
+
+// How many statements a DB keeps, and the longest text it keeps one for.
+const (
+	__kept    = 16
+	__longest = 4096
+)
+
 func (d mut DB) drop() {
-	d.__close()
+	_ = d.__close()
 }
 
 // Close closes the database now rather than when d is dropped.
 func (d mut DB) Close() {
-	d.__close()
+	_ = d.__close()
 }
 
-func (d mut DB) __close() {
-	if d.d != db(0) {
-		_ = sqlite3_close(d.d)
-		d.d = db(0)
+// __close gives the result of sqlite3_close, which refuses while a
+// statement is left.
+func (d mut DB) __close() int32 {
+	if d.d == db(0) {
+		return __ok
 	}
+	d.cache.with(func(c mut __cache) {
+		for _, s := range c.stmts {
+			_ = sqlite3_finalize(s)
+		}
+		c.stmts.clear()
+		c.sql.clear()
+	})
+	rc := sqlite3_close(d.d)
+	d.d = db(0)
+	return rc
 }
 
 // Open opens the database at name, creating it if it does not exist.
@@ -108,7 +135,7 @@ func Open(name string) Result[DB] {
 		}
 		return Err(errors.New(msg))
 	}
-	return Ok(DB{d: d})
+	return Ok(DB{d: d, cache: mutex(__cache{sql: []string{}, stmts: []stmt{}})})
 }
 
 // Ping reports whether the database answers. It runs
@@ -141,8 +168,7 @@ func (d mut DB) BusyTimeout(ms int) Result[void] {
 	return Ok()
 }
 
-// __closed is the error of using a DB that Close has closed, or a DB{}
-// that Open didn't make.
+// __closed is the error of using a DB that Close has closed.
 func __closed() error {
 	return errors.New("sqlite: database is closed")
 }
@@ -158,12 +184,63 @@ func __err(h db, op string) error {
 	return errors.New("sqlite: " + op + ": " + ffi.Text(sqlite3_errmsg(h)) + " (code " + strconv.Itoa(int(sqlite3_errcode(h))) + ")")
 }
 
-// __prepare prepares sql on d and binds params to its ? placeholders in
-// order. The statement is the caller's to finalize.
-func __prepare(d db, sql string, params []Value) Result[stmt] {
-	if d == db(0) {
+// __statement gives a statement for sql with params bound to its ?
+// placeholders in order: one that was kept, or else a new one. The caller
+// hands it to __release.
+func (d DB) __statement(sql string, params []Value) Result[stmt] {
+	if d.d == db(0) {
 		return Err(__closed())
 	}
+	s := d.cache.with(func(c mut __cache) stmt {
+		for i := 0; i < len(c.sql); i++ {
+			if c.sql[i] == sql {
+				_ = c.sql.remove(i)
+				return c.stmts.remove(i)
+			}
+		}
+		return stmt(0)
+	})
+	if s == stmt(0) {
+		s = __prepare(d.d, sql)?
+	}
+	// A parameter that is not bound is NULL to SQLite.
+	if n := int(sqlite3_bind_parameter_count(s)); n != len(params) {
+		d.__release(sql, s)
+		return Err(errors.New("sqlite: the statement has " + strconv.Itoa(n) + " parameters, and was given " + strconv.Itoa(len(params))))
+	}
+	for i := 0; i < len(params); i++ {
+		if rc := __bind(s, int32(i+1), params[i]); rc != __ok {
+			msg := "sqlite: bind parameter " + strconv.Itoa(i+1) + ": " + ffi.Text(sqlite3_errmsg(d.d))
+			d.__release(sql, s)
+			return Err(errors.New(msg))
+		}
+	}
+	return Ok(s)
+}
+
+// __release resets s, prepared from sql, and keeps or finalizes it. Only
+// statements that read or write rows are kept: a pragma, say, can do its
+// work when it is prepared, and so not again when it is stepped again.
+func (d DB) __release(sql string, s stmt) {
+	// The result of reset repeats the error of the last step.
+	_ = sqlite3_reset(s)
+	_ = sqlite3_clear_bindings(s)
+	if len(sql) > __longest || !__rows_statement(sql) {
+		_ = sqlite3_finalize(s)
+		return
+	}
+	d.cache.with(func(c mut __cache) {
+		if len(c.sql) == __kept {
+			_ = c.sql.remove(0)
+			_ = sqlite3_finalize(c.stmts.remove(0))
+		}
+		c.sql.append(sql.clone())
+		c.stmts.append(s)
+	})
+}
+
+// __prepare prepares sql, which must be one statement, on d.
+func __prepare(d db, sql string) Result[stmt] {
 	c := ffi.NewCString(sql)?
 	s := stmt(0)
 	tail := ffi.Ptr(0)
@@ -179,17 +256,6 @@ func __prepare(d db, sql string, params []Value) Result[stmt] {
 	if __rest(ffi.Text(tail)) {
 		_ = sqlite3_finalize(s)
 		return Err(errors.New("sqlite: multiple statements in one call are not supported"))
-	}
-	// A parameter that is not bound is NULL to SQLite.
-	if n := int(sqlite3_bind_parameter_count(s)); n != len(params) {
-		_ = sqlite3_finalize(s)
-		return Err(errors.New("sqlite: the statement has " + strconv.Itoa(n) + " parameters, and was given " + strconv.Itoa(len(params))))
-	}
-	for i := 0; i < len(params); i++ {
-		if rc := __bind(s, int32(i+1), params[i]); rc != __ok {
-			_ = sqlite3_finalize(s)
-			return Err(errors.New("sqlite: bind parameter " + strconv.Itoa(i+1) + ": " + ffi.Text(sqlite3_errmsg(d))))
-		}
 	}
 	return Ok(s)
 }
@@ -228,16 +294,26 @@ func __skip(sql string, from int) int {
 	return i
 }
 
-// __writes reports whether sql is a statement that SQLite counts changed
-// rows for.
-func __writes(sql string) bool {
+// __first_word is the first word of the statement sql, in lower case.
+func __first_word(sql string) string {
 	i := __skip(sql, 0)
 	n := 0
 	for i+n < len(sql) && (sql[i+n] >= 'a' && sql[i+n] <= 'z' || sql[i+n] >= 'A' && sql[i+n] <= 'Z') {
 		n++
 	}
-	w := strings.ToLower(sql[i : i+n])
+	return strings.ToLower(sql[i : i+n])
+}
+
+// __writes reports whether sql is a statement that SQLite counts changed
+// rows for.
+func __writes(sql string) bool {
+	w := __first_word(sql)
 	return w == "insert" || w == "update" || w == "delete" || w == "replace" || w == "with"
+}
+
+// __rows_statement reports whether sql reads or writes rows.
+func __rows_statement(sql string) bool {
+	return __first_word(sql) == "select" || __writes(sql)
 }
 
 // __bind binds one parameter to the 1-based placeholder i. -1 is
@@ -298,14 +374,14 @@ func (d mut DB) Exec(sql string, params ...Value) Result[CommandTag] {
 
 // __exec is Exec, also for a Tx, which only borrows its DB.
 func (d DB) __exec(sql string, params []Value) Result[CommandTag] {
-	s := __prepare(d.d, sql, params)?
+	s := d.__statement(sql, params)?
 	r := __exec_step(d.d, s, sql)
-	_ = sqlite3_finalize(s)
+	d.__release(sql, s)
 	return r
 }
 
 // __exec_step steps s, prepared from sql, to the end, discarding any
-// rows. The statement is the caller's to finalize.
+// rows. The statement is the caller's to release.
 func __exec_step(h db, s stmt, sql string) Result[CommandTag] {
 	// sqlite3_changes keeps the count of the last statement that had one,
 	// so it is this statement's only if this one is of that kind and
@@ -335,35 +411,46 @@ func (d mut DB) Query(sql string, params ...Value) Result[Rows] {
 
 // __query is Query, also for a Tx.
 func (d DB) __query(sql string, params []Value) Result[Rows] {
-	s := __prepare(d.d, sql, params)?
+	s := d.__statement(sql, params)?
 	r := __query_step(d.d, s)
-	_ = sqlite3_finalize(s)
+	d.__release(sql, s)
 	return r
 }
 
-// __query_step reads every row of s. The statement is the caller's to
-// finalize.
-func __query_step(h db, s stmt) Result[Rows] {
+// __columns gives the column names of s. Ask after the first step, which
+// prepares a kept statement again if the schema has changed.
+func __columns(s stmt) []string {
 	n := int(sqlite3_column_count(s))
 	columns := make([]string, 0, n)
 	for i := 0; i < n; i++ {
 		columns.append(ffi.Text(sqlite3_column_name(s, int32(i))))
 	}
-	rows := []Row{}
-	for {
-		rc := sqlite3_step(s)
-		if rc == __done {
-			return Ok(Rows{columns: columns, rows: rows, at: -1})
-		}
-		if rc != __row {
-			return Err(__err(h, "step"))
-		}
-		values := make([]Value, 0, n)
-		for i := 0; i < n; i++ {
-			values.append(__column(s, i))
-		}
-		rows.append(Row{Columns: columns.clone(), Values: values})
+	return columns
+}
+
+// __current reads the row that s has stepped to.
+func __current(s stmt, columns []string) Row {
+	values := make([]Value, 0, len(columns))
+	for i := 0; i < len(columns); i++ {
+		values.append(__column(s, i))
 	}
+	return Row{Columns: columns.clone(), Values: values}
+}
+
+// __query_step reads every row of s. The statement is the caller's to
+// release.
+func __query_step(h db, s stmt) Result[Rows] {
+	rc := sqlite3_step(s)
+	columns := __columns(s)
+	rows := []Row{}
+	for rc == __row {
+		rows.append(__current(s, columns))
+		rc = sqlite3_step(s)
+	}
+	if rc != __done {
+		return Err(__err(h, "step"))
+	}
+	return Ok(Rows{columns: columns, rows: rows, at: -1})
 }
 
 // QueryRow runs one statement and gives its first row, binding params to

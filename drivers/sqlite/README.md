@@ -82,6 +82,9 @@ func main() Result[void] {
 - Rows are read with typed getters by column number, or by name through
   `Index`. A getter fails on NULL, on a column of another type, or on a
   number out of range. `Float` also takes an `Int` column.
+- A `DB` keeps the last 16 statements that read or write rows, and runs
+  one again without preparing it when the SQL text is the same. So pass
+  values as parameters rather than writing them into the text.
 - `Ping`, `LastInsertRowID` and `BusyTimeout` cover the usual small
   needs. `Close` closes now; dropping a `DB` closes it too.
 
