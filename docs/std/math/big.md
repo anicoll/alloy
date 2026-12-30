@@ -68,16 +68,22 @@ MinExp is the smallest supported Float exponent, as in Go.
 ## Functions
 
 ```
-func New(x int64) Int
-```
-
-New returns x.
-
-```
 func NewFloat(x float64) Float
 ```
 
 NewFloat returns x with precision 53, as in Go.
+
+```
+func NewInt(x int64) Int
+```
+
+NewInt returns x.
+
+```
+func NewRat(a int64, b int64) Rat
+```
+
+NewRat returns a/b, reduced. It panics if b is zero.
 
 ```
 func NewUint64(x uint64) Int

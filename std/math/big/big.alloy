@@ -38,8 +38,8 @@ type Int struct {
 	limbs []uint64 // little-endian magnitude; empty for zero
 }
 
-// New returns x.
-func New(x int64) Int {
+// NewInt returns x.
+func NewInt(x int64) Int {
 	var z Int
 	z.SetInt64(x)
 	return z
@@ -445,7 +445,7 @@ func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool {
 		return false
 	}
 	for _, p := range __smallPrimes {
-		if n.Cmp(New(int64(p))) == 0 {
+		if n.Cmp(NewInt(int64(p))) == 0 {
 			return true
 		}
 		if __modSmall(n, uint64(p)) == 0 {
@@ -488,6 +488,14 @@ func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool {
 type Rat struct {
 	num Int
 	den Int
+}
+
+// NewRat returns a/b, reduced. It panics if b is zero.
+func NewRat(a int64, b int64) Rat {
+	if b == 0 {
+		panic("math/big: NewRat: zero denominator")
+	}
+	return __normRat(NewInt(a), NewInt(b))
 }
 
 // SetInt sets z to x.
@@ -896,7 +904,7 @@ func __normRat(n own Int, d own Int) Rat {
 // __pow10 returns 10^k for k >= 0, by squaring.
 func __pow10(k int) Int {
 	result := __one()
-	base := New(10)
+	base := NewInt(10)
 	kk := k
 	for kk > 0 {
 		if (kk & 1) == 1 {
@@ -1661,11 +1669,11 @@ func (x Float) AppendText(b []byte) []byte {
 // ---- helpers ----
 
 func __one() Int {
-	return New(1)
+	return NewInt(1)
 }
 
 func __two() Int {
-	return New(2)
+	return NewInt(2)
 }
 
 func __zero() Int {

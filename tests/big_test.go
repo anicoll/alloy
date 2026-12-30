@@ -61,14 +61,14 @@ func main() Result[void] {
 		} else {
 			fmt.Println("none")
 		}
-		e := y.Mod(big.New(100000))
-		fmt.Println(x.ExpMod(e, big.New(1000000007)).String())
+		e := y.Mod(big.NewInt(100000))
+		fmt.Println(x.ExpMod(e, big.NewInt(1000000007)).String())
 		q, r := x.QuoRem(y)
 		fmt.Println(q.String(), r.String())
 		d, m := x.DivMod(y)
 		fmt.Println(d.String(), m.String())
 		fmt.Println(x.Neg().String(), x.Abs().String())
-		fmt.Println(x.Exp(e.Mod(big.New(20))).String())
+		fmt.Println(x.Exp(e.Mod(big.NewInt(20))).String())
 		fmt.Println(x.Add(x).String(), x.Sub(x).String(), x.Mul(x).String())
 		fmt.Println(x.Text(16))
 		fmt.Println(x.BitLen())
@@ -220,6 +220,13 @@ func f32(x big.Rat) {
 func main() Result[void] {
 	for i := 1; i+3 < len(os.Args); i += 4 {
 		x := mkrat(os.Args[i], os.Args[i+1])
+		n, fits := x.Num().Int64()
+		d, dfits := x.Denom().Int64()
+		if fits && dfits {
+			fmt.Println(big.NewRat(n, d).String())
+		} else {
+			fmt.Println("big")
+		}
 		y := mkrat(os.Args[i+2], os.Args[i+3])
 		fmt.Println(x.Add(y).String())
 		fmt.Println(x.Sub(y).String())
@@ -267,6 +274,11 @@ func main() Result[void] {
 		x := new(big.Rat).SetFrac(xn, xd)
 		y := new(big.Rat).SetFrac(yn, yd)
 		add := new(big.Rat).Add(x, y)
+		if x.Num().IsInt64() && x.Denom().IsInt64() {
+			fmt.Fprintln(&want, big.NewRat(x.Num().Int64(), x.Denom().Int64()))
+		} else {
+			fmt.Fprintln(&want, "big")
+		}
 		fmt.Fprintln(&want, add)
 		fmt.Fprintln(&want, new(big.Rat).Sub(x, y))
 		fmt.Fprintln(&want, new(big.Rat).Mul(x, y))
@@ -388,7 +400,7 @@ func main() Result[void] {
 }
 
 func argsAtRat(args []string, line int) []string {
-	p := line / 27
+	p := line / 28
 	if 4*p+3 < len(args) {
 		return args[4*p : 4*p+4]
 	}
