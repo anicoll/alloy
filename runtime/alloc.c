@@ -78,7 +78,7 @@ static inline uint32_t class_size(unsigned c) {
 }
 static inline uint32_t batch_len(unsigned c) {
   uint32_t n = 16384 / class_size(c);
-  return n < 2 ? 2 : n > 64 ? 64 : n;
+  return n < 2 ? 2 : n > 256 ? 256 : n;
 }
 
 static inline struct rt_tcache *tcache(void) {
