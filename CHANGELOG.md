@@ -131,6 +131,9 @@ promises.
 
 ### Fixed
 
+- A capturing func literal built or called among the arguments of a deferred call, as in
+  `defer fmt.Println(func() string { return str(i) }())`, no longer causes an internal
+  compiler error, and `defer run(own func() { .. })` in a loop compiles.
 - `go` or `defer` of a builtin that changes its argument, as in `go delete(m, k)`,
   made the compiler drop all errors in the function and build it, data races
   included. Code with such a line can now have errors that it always had.

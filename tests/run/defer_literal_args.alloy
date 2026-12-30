@@ -1,0 +1,88 @@
+package main
+
+import "fmt"
+
+// Func literals built or called among the arguments of a deferred call.
+
+type R struct {
+	name string
+}
+
+func (r mut R) drop() { fmt.Println("drop", r.name) }
+
+func (r R) label() string { return "label " + r.name }
+
+func (r R) with(f func(string) string) string { return f(r.name) }
+
+func open(i int) R { return R{fmt.Sprintf("r%d", i)} }
+
+func str(i int) string { return fmt.Sprintf("s%d", i) }
+
+func run(f func()) { f() }
+
+func give(f func() R) string {
+	r := f()
+	return r.name.clone()
+}
+
+func maybe(f Option[func()]) {
+	if f.is_some() {
+		fmt.Println("maybe")
+	}
+}
+
+func builtins(n int) {
+	i := n
+	xs := []string{"a"}
+	defer fmt.Println(func() string { return str(i) }())
+	defer fmt.Println(func() R { return open(i) }().name)
+	defer fmt.Println(func() string {
+		return func() string { return str(i + 1) }()
+	}())
+	defer fmt.Print(func() string { return str(i+2) + "\n" }())
+	defer fmt.Println(give(func() R { return open(i + 3) }))
+	defer fmt.Println(give(own func() R { return open(i + 4) }))
+	defer fmt.Println(open(i+5).with(func(s string) string { return s + str(i) }))
+	defer fmt.Println(func() string { return xs[0].clone() }())
+	defer fmt.Println(len(func() []string { return []string{str(i)} }()))
+}
+
+func passed(n int) {
+	i := n
+	defer run(func() { fmt.Println("borrowing", i) })
+	defer run(own func() { fmt.Println("own", i) })
+	defer run(func() { run(func() { fmt.Println("nested", i) }) })
+	if n > 0 {
+		defer fmt.Println("branch", func() string { return str(i) }())
+		defer run(own func() { fmt.Println("branch own", i) })
+	}
+}
+
+func loops(n int) {
+	for i := range n {
+		defer run(own func() { fmt.Println("loop own", i) })
+		defer maybe(Some(own func() { fmt.Println(i) }))
+		defer fmt.Println("loop", func() string { return str(i) }())
+		defer fmt.Println(func() R { return open(i) }().label())
+		defer run(own func() { run(own func() { fmt.Println("loop nested", i) }) })
+		if i > 0 {
+			s := str(i)
+			defer run(own func() { fmt.Println("loop string", s) })
+			defer fmt.Println(give(own func() R { return open(i + 10) }))
+		}
+	}
+}
+
+func tasks(n int) {
+	i := n
+	scope {
+		go fmt.Println("task", func() string { return str(i) }())
+	}
+}
+
+func main() {
+	builtins(1)
+	passed(1)
+	loops(2)
+	tasks(1)
+}

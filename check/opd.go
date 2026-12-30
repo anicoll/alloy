@@ -449,8 +449,13 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 			v.up = up
 		}
 		f.holds = true
-	case outer.give && !c.isCopy(outer.t):
+	case outer.give && !c.isCopy(outer.t) && !handsOnFuncs(outer.t):
 		return f.captureGiven(outer, from, pos)
+	case outer.give && !c.isCopy(outer.t):
+		// The call can only borrow it: what is taken out of an environment
+		// counts as borrowed where it holds a func value.
+		x = p.moveOf(from).x
+		v.up = func() { f.mutates = true }
 	case needMut:
 		x = p.borrow(from, true)
 		v.byRef, f.holds = true, true
@@ -500,6 +505,24 @@ func (f *fn) captureGiven(outer *variable, from *opd, pos ast.Pos) *variable {
 	}
 	f.out = old
 	return v
+}
+
+// handsOnFuncs reports a value whose func values the borrow checker follows
+// from one variable to the next: not those kept in a struct, a list or a box.
+func handsOnFuncs(t *types.Type) bool {
+	switch t.Kind {
+	case types.Func:
+		return true
+	case types.Array:
+		return handsOnFuncs(t.Elem)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, handsOnFuncs)
+	case types.Enum:
+		return slices.ContainsFunc(t.Named.Variants, func(v types.Variant) bool {
+			return slices.ContainsFunc(v.Types, handsOnFuncs)
+		})
+	}
+	return false
 }
 
 // holdsRef reports whether t has a borrow in it. Func values in lists and the

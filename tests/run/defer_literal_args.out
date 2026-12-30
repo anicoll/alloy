@@ -1,0 +1,34 @@
+drop r4
+drop r5
+drop r6
+1
+a
+r6s1
+r5
+r4
+s3
+s2
+r1
+drop r1
+s1
+branch own 1
+branch s1
+nested 1
+own 1
+borrowing 1
+drop r0
+drop r1
+drop r11
+r11
+loop string s1
+loop nested 1
+label r1
+loop s1
+maybe
+loop own 1
+loop nested 0
+label r0
+loop s0
+maybe
+loop own 0
+task s1

@@ -29,7 +29,12 @@ func LowerDiag(p *hir.Program, d *diag.List) *mir.Program {
 	}
 	l.findClosures(p)
 	for _, f := range p.Funcs {
-		l.declare(f)
+		// The checker may look at a func literal more than once, and only
+		// one of the copies is made a closure of. The others have captures
+		// and no environment to find them in.
+		if len(f.Captures) == 0 || l.closures[f] {
+			l.declare(f)
+		}
 	}
 	if p.Main != nil {
 		l.declare(p.Main)
