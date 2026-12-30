@@ -21,6 +21,9 @@ promises.
 - A test that ends the program fails, also with `os.Exit(0)`. It used to pass, even
   after `t.Error`.
 - `alloyc test -run name` fails if no package has such a test.
+- `alloyc test` refuses a std package in a std tree that this `alloyc` was not built
+  from, instead of testing the copy inside `alloyc`. Build `alloyc` from that tree.
+  A package of your own that has the name of one of std is tested as your own.
 - A test that `-timeout` stops prints what it had written and, on Linux, where it
   and its tasks were.
 - What a test leaves in `os.TempDir()` is removed, also after `t.Fatal` or a panic.
@@ -41,13 +44,14 @@ promises.
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that
   need exact arithmetic past 64 bits. It is a value holding its limbs as a
   `[]uint64`, and the arithmetic methods overwrite the receiver
-  (`z.Add(x, y)`) into fresh limbs, so `z.Add(z, z)` is safe and nothing is
-  aliased. It covers `Add`, `Sub`, `Neg`, `Abs`, `Mul`, `Quo`/`Rem`, `Div`/`Mod`
+  (`z.Add(x, y)`) with fresh limbs. The receiver can't also be an operand:
+  write `sum.Add(sum.clone(), x)`.
+  It covers `Add`, `Sub`, `Neg`, `Abs`, `Mul`, `Quo`/`Rem`, `Div`/`Mod`
   (Euclidean), `Exp`, `ExpMod`, `GCD`, `ModInverse`, `ProbablePrime`, parsing
   and formatting in bases 2 to 36, and conversion to and from `int64` and
   `uint64`. Division by zero and the other damaged inputs panic, as in Go;
   `SetString` returns an `Err` for text it can't read. A 2048-bit `ExpMod`
-  takes about 60 ms. The loops are variable-time, so prime generation and
+  takes about 20 ms. The loops are variable-time, so prime generation and
   private-key work built on it need a timing review before they are trusted
   with secrets.
 - `math/big.Rat`: arbitrary-precision rationals a/b, always reduced with
@@ -69,13 +73,34 @@ promises.
   'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
   `float32` and `float64`. Zero keeps its sign and there are infinities;
   division by zero yields an infinity, as in Go. At precision 256 an
-  `Add` takes about 100 ns and a `Mul` about 200 ns.
+  `Add` and a `Mul` take about 100 ns.
 
 - `drivers/sqlite`: the SQLite driver gains transactions. `Begin` on a
   `DB` starts one, a nested `Begin` on a transaction is a savepoint
   inside it, and dropping a transaction that was neither committed nor
-  rolled back rolls it back. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
-- A SQLite driver, `github.com/anicoll/sqlite`, in `drivers/sqlite`: `Open`, `Exec`, `Query` and `QueryRow` over the C library through `ffi`, with typed parameters (`sqlite.Value`) bound to `?` placeholders and typed row getters. It is a dependency, not part of the standard library, so a program that uses it needs `link sqlite3` (in the driver's `alloy.mod`) and an `allow-c` line, and the SQLite development files installed. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
+  rolled back rolls it back. A `Tx` borrows its `DB`, and a nested one its
+  parent, so neither can be used after the other has ended. Once SQLite has
+  ended a transaction by itself, its `Tx` gives errors. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
+- A SQLite driver, `github.com/anicoll/alloy/drivers/sqlite`: `Open`, `Exec`, `Query` and `QueryRow` over the C library through `ffi`, with typed parameters (`sqlite.Value`) bound to `?` placeholders and typed row getters. It keeps the statements it used last, and `QueryRow` stops at the first row. Methods that run a statement take the `DB` as `mut`, so two tasks can't use one at once. It is a dependency, not part of the standard library, so a program that uses it needs `link sqlite3` (in the driver's `alloy.mod`) and an `allow-c` line, and the SQLite development files installed. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
+- Property tests: `t.Check(func(g mut testing.Tape) { .. })` runs a test on 100
+  inputs that it draws from `g`, edge values among them. A failing input is made
+  smaller, and the report has a token for `alloyc test -run name -replay token` to
+  run it again, also for an input that hangs.
+- `t.MaxAllocs(limit, f)` fails a test if `f` allocates more often than that, and
+  names the line on Linux. Without `-O`, a package that calls it is built with `-O1`.
+  `alloyc test -bench` reports allocations.
+- `for f := range fields(v)` goes over the fields of a struct when compiling, with
+  `f.name`, `f.tag` and `f.value`, each round with the type of its field, and can
+  assign them. `variants(v)` does so for an enum, to read it. See
+  [`docs/SPEC.md`](docs/SPEC.md) §4.3.
+- `os.Mmap` and `File.Map` map a file into memory, to read it without a copy.
+  A write to the file can change the bytes, and shortening it can stop the program.
+- `ALLOY_MIRROR` names an https mirror that `alloyc` asks for exact versions of
+  modules before their repository. A wrong value is an error. See
+  [Mirrors](docs/PACKAGES.md#mirrors).
+- `alloyc doc -uses`, `alloyc doc` and the editor's hover show which services, such as
+  files or the network, a function was found to use, and through what. `-against FILE`
+  compares the listing with an earlier one.
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
   with `-against FILE` compares it with an earlier listing, for libraries. See
@@ -116,6 +141,20 @@ promises.
   `hmac` accepts. `Key` takes a new hash, as `hmac.New` does, and is a `Result`:
   a non-positive iteration count or key length is an `Err`. This is the first
   step of SCRAM-SHA-256 logins, as PostgreSQL and MongoDB use.
+
+### Fixed
+
+- `go` or `defer` of a builtin that changes its argument, as in `go delete(m, k)`,
+  made the compiler drop all errors in the function and build it, data races
+  included. Code with such a line can now have errors that it always had.
+- With optimisation, the sum of two `int8`, `int16` or `int32` values that wraps
+  could be divided wrongly.
+- A value that has been moved no longer holds what it borrowed until the end of its
+  scope, also if its type has a `drop` method.
+- The compiler and the language server no longer crash on a `match` arm for a variant
+  that doesn't exist, an `if` without a condition, a function in a constant, or a
+  constant of a type that holds itself in a list. The language server shows the
+  syntax errors of a file also when checking it fails.
 
 ### Changed
 

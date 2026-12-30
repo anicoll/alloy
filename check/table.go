@@ -28,14 +28,24 @@ func (f *fn) constTable(d *ast.ConstDecl, o *opd) (*opd, bool) {
 // tableType reports whether values of t can be read-only data. Nothing in one
 // is ever freed (lists have capacity 0), so a type with a drop method can't.
 func (c *checker) tableType(t *types.Type) bool {
+	return c.tableTypeIn(t, map[*types.Type]bool{})
+}
+
+// tableTypeIn takes a type that holds itself through a list to be fine as far
+// as that goes: its other parts decide.
+func (c *checker) tableTypeIn(t *types.Type, seen map[*types.Type]bool) bool {
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
 	switch t.Kind {
 	case types.Bool, types.String:
 		return true
 	case types.Array, types.List:
-		return c.tableType(t.Elem)
+		return c.tableTypeIn(t.Elem, seen)
 	case types.Tuple:
 		for _, e := range t.Elems {
-			if !c.tableType(e) {
+			if !c.tableTypeIn(e, seen) {
 				return false
 			}
 		}
@@ -45,7 +55,7 @@ func (c *checker) tableType(t *types.Type) bool {
 			return false
 		}
 		for _, fd := range t.Named.Fields {
-			if !c.tableType(fd.Type) {
+			if !c.tableTypeIn(fd.Type, seen) {
 				return false
 			}
 		}
@@ -70,6 +80,9 @@ func (c *checker) tableValue(x hir.Expr) (any, bool) {
 	}
 	switch x := x.(type) {
 	case *hir.Const:
+		if x.Folded {
+			return nil, false
+		}
 		return x.V, true
 	case *hir.ArrayLit:
 		return list(x.Elems)

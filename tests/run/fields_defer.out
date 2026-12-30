@@ -1,0 +1,6 @@
+func A k:"a"
+func B 
+deferred func B
+defer B  2
+deferred func A
+defer A k:"a" 1

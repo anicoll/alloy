@@ -1035,8 +1035,8 @@ func (f *fn) rangeStmt(s *ast.RangeStmt) {
 		s = rangePatterns(s)
 	}
 	b := f.block(func() {
-		if kind, call, ok := f.fieldsCall(s.X); ok {
-			f.fieldsLoop(s, kind, call)
+		if call, ok := f.fieldsCall(s.X); ok {
+			f.fieldsLoop(s, call)
 			return
 		}
 		o := f.expr(s.X, nil)

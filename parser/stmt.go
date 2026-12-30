@@ -452,6 +452,7 @@ func (p *parser) ifStmt() *ast.IfStmt {
 	p.next() // if
 	if p.at("{") {
 		p.expected("condition")
+		s.Cond = p.bad(p.pos())
 	} else {
 		var st ast.Stmt
 		if !p.atPattern() && !p.at(";") {
@@ -470,6 +471,7 @@ func (p *parser) ifStmt() *ast.IfStmt {
 			s.Pat, s.X = p.patternHeader()
 		default:
 			p.expected("condition")
+			s.Cond = p.bad(p.pos())
 		}
 	}
 	if at := p.pos(); !p.at("{") && !p.eof() {

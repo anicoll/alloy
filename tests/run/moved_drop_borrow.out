@@ -1,0 +1,11 @@
+commit
+drop, log has 0
+drop, log has 1
+commit
+drop, log has 2
+commit
+drop, log has 3
+commit
+drop, log has 4
+drop, log has 5
+5

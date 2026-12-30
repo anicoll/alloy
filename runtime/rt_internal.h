@@ -125,6 +125,8 @@ RT_HIDDEN _Noreturn void rt_panic_unwind(void);
 void rt_out_flush_panic(bool goes_on);
 void rt_mutex_release(void *m);  // unlock that is no scheduling point
 void rt_out_flush_waiting(void);
+size_t rt_trace_place(char *s, size_t cap);
+size_t rt_trace_user_place(char *s, size_t cap);
 void rt_print_trace(void);
 void rt_print_trace_as(const char *title);
 _Noreturn void rt_print_waiting(void);

@@ -7,9 +7,16 @@
 
 #ifdef RT_COUNT_ALLOC
 
-typedef struct {
+// One per thread, so that counting allocations writes nothing that threads
+// share: a locked instruction on one total made four tasks 30 times slower, and
+// benchmarks time what is counted. Only its thread writes n and bytes, so they
+// need no read-modify-write. A reset remembers where they stood instead of
+// zeroing them, which the owner's next store could undo.
+typedef struct rt_ct {
   _Atomic uint64_t n, bytes;
-  bool registered;  // this thread only
+  uint64_t base_n, base_bytes;  // under ct_reg_lock
+  struct rt_ct *next;           // under ct_reg_lock
+  bool registered;              // this thread only
 } rt_ct;
 RT_TLS RT_HIDDEN rt_ct rt_ct_tls;
 RT_TLS_ACCESSOR(rt_ct, rt_ct_tls)
@@ -22,19 +29,20 @@ static inline rt_ct *ct_tls(void) {
 
 static _Atomic int64_t ct_limit = -1;  // -1: no budget
 static _Atomic bool ct_counting;
-static _Atomic uint64_t ct_total;  // all threads, for the budget check
+static _Atomic uint64_t ct_total;  // all threads, kept only for a budget
 
-enum { CT_MAX_THREADS = 256 };
 static rt_spin ct_reg_lock;
-static rt_ct *ct_reg[CT_MAX_THREADS];
-static int ct_reg_n;  // under ct_reg_lock
+static rt_ct *ct_reg;  // under ct_reg_lock; the runtime's threads never exit
 
 static rt_spin ct_over_lock;
 static bool ct_over_set;  // under ct_over_lock
 static const char *ct_over_file;
 static int64_t ct_over_len, ct_over_line, ct_over_col;
 
-// First site past the limit wins, checked against the all-thread total.
+// First site past the limit wins, checked against the all-thread total. A site
+// in std says nothing to whoever wrote the test, so there the place is the
+// line that called into std, where the trace knows it: line is then 0, and
+// file holds file:line.
 static void ct_record_over(const char *file, int64_t len, int32_t line, int32_t col) {
   rt_spin_lock(&ct_over_lock);
   if (!ct_over_set) {
@@ -43,36 +51,49 @@ static void ct_record_over(const char *file, int64_t len, int32_t line, int32_t 
     ct_over_len = len;
     ct_over_line = line;
     ct_over_col = col;
+    if (len >= 4 && memcmp(file, "std/", 4) == 0) {
+      static char place[1024];  // under ct_over_lock
+      size_t n = rt_trace_user_place(place, sizeof place);
+      if (n > 0) {
+        ct_over_file = place;
+        ct_over_len = (int64_t)n;
+        ct_over_line = ct_over_col = 0;
+      }
+    }
   }
   rt_spin_unlock(&ct_over_lock);
 }
 
-static rt_ct *ct_ensure(void) {
-  rt_ct *t = ct_tls();
-  if (RT_LIKELY(t->registered)) return t;
+static RT_NOINLINE void ct_register(rt_ct *t) {
   t->registered = true;
   rt_spin_lock(&ct_reg_lock);
-  if (ct_reg_n < CT_MAX_THREADS) ct_reg[ct_reg_n++] = t;
+  t->next = ct_reg;
+  ct_reg = t;
   rt_spin_unlock(&ct_reg_lock);
-  return t;
+}
+
+static inline void ct_add(_Atomic uint64_t *c, uint64_t d) {
+  atomic_store_explicit(c, atomic_load_explicit(c, memory_order_relaxed) + d, memory_order_relaxed);
 }
 
 // Size 0 gives a dummy block and does not count.
 static void ct_count(int64_t size, const char *file, int64_t len, int32_t line, int32_t col) {
-  rt_ct *t = ct_ensure();
-  atomic_fetch_add_explicit(&t->n, 1, memory_order_relaxed);
-  atomic_fetch_add_explicit(&t->bytes, (uint64_t)size, memory_order_relaxed);
-  uint64_t total = atomic_fetch_add_explicit(&ct_total, 1, memory_order_relaxed) + 1;
+  rt_ct *t = ct_tls();
+  if (RT_UNLIKELY(!t->registered)) ct_register(t);
+  ct_add(&t->n, 1);
+  ct_add(&t->bytes, (uint64_t)size);
   int64_t limit = atomic_load_explicit(&ct_limit, memory_order_relaxed);
-  if (limit >= 0 && (int64_t)total > limit) ct_record_over(file, len, line, col);
+  if (RT_UNLIKELY(limit >= 0)) {
+    uint64_t total = atomic_fetch_add_explicit(&ct_total, 1, memory_order_relaxed) + 1;
+    if ((int64_t)total > limit) ct_record_over(file, len, line, col);
+  }
 }
 
 static void ct_zero(void) {
-  ct_ensure();
   rt_spin_lock(&ct_reg_lock);
-  for (int i = 0; i < ct_reg_n; i++) {
-    atomic_store_explicit(&ct_reg[i]->n, 0, memory_order_relaxed);
-    atomic_store_explicit(&ct_reg[i]->bytes, 0, memory_order_relaxed);
+  for (rt_ct *t = ct_reg; t; t = t->next) {
+    t->base_n = atomic_load_explicit(&t->n, memory_order_relaxed);
+    t->base_bytes = atomic_load_explicit(&t->bytes, memory_order_relaxed);
   }
   rt_spin_unlock(&ct_reg_lock);
   atomic_store_explicit(&ct_total, 0, memory_order_relaxed);
@@ -101,9 +122,9 @@ void rt_count_off(void) { atomic_store_explicit(&ct_counting, false, memory_orde
 void rt_count_get(int64_t *n, int64_t *bytes) {
   uint64_t tn = 0, tb = 0;
   rt_spin_lock(&ct_reg_lock);
-  for (int i = 0; i < ct_reg_n; i++) {
-    tn += atomic_load_explicit(&ct_reg[i]->n, memory_order_relaxed);
-    tb += atomic_load_explicit(&ct_reg[i]->bytes, memory_order_relaxed);
+  for (rt_ct *t = ct_reg; t; t = t->next) {
+    tn += atomic_load_explicit(&t->n, memory_order_relaxed) - t->base_n;
+    tb += atomic_load_explicit(&t->bytes, memory_order_relaxed) - t->base_bytes;
   }
   rt_spin_unlock(&ct_reg_lock);
   *n = (int64_t)tn;

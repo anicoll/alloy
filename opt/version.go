@@ -1,6 +1,7 @@
 package opt
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/anicoll/alloy/mir"
@@ -68,6 +69,7 @@ const (
 	bigCount         = int64(1) << 62 // bound of a counter used as it is
 	bigScaled        = int64(1) << 31 // bound of a counter, and of its factor, in s*i
 	bigStep          = int64(1) << 31
+	maxOffset        = int64(1) << 47 // of the constants that implied compares
 )
 
 type versioner struct {
@@ -576,21 +578,24 @@ func (v *versioner) unchanged(p mir.Place, depth int) bool {
 	return true
 }
 
-func (v *versioner) sameCheck(a, b rangeCheck) bool {
-	same := func(x, y mir.Operand) bool {
-		if x.Kind != mir.OpConst && y.Kind != mir.OpConst && len(x.Place.Proj)+len(y.Place.Proj) == 0 {
-			// Each access has a temporary of its own for the length.
-			p, ok1 := v.h.src[x.Place.Local].(*mir.Len)
-			q, ok2 := v.h.src[y.Place.Local].(*mir.Len)
-			if ok1 && ok2 && v.h.assigned[x.Place.Local] && v.h.assigned[y.Place.Local] {
-				return key(v.h.resolve(p.Place)) == key(v.h.resolve(q.Place))
-			}
+// sameLen: x and y are the same number, or the length of the same list.
+func (v *versioner) sameLen(x, y mir.Operand) bool {
+	if x.Kind != mir.OpConst && y.Kind != mir.OpConst && len(x.Place.Proj)+len(y.Place.Proj) == 0 {
+		// Each access has a temporary of its own for the length.
+		p, ok1 := v.h.src[x.Place.Local].(*mir.Len)
+		q, ok2 := v.h.src[y.Place.Local].(*mir.Len)
+		if ok1 && ok2 && v.h.assigned[x.Place.Local] && v.h.assigned[y.Place.Local] {
+			return key(v.h.resolve(p.Place)) == key(v.h.resolve(q.Place))
 		}
-		if x.Kind == mir.OpConst || y.Kind == mir.OpConst {
-			return x.Kind == y.Kind && x.Const == y.Const
-		}
-		return key(x.Place) == key(y.Place)
 	}
+	if x.Kind == mir.OpConst || y.Kind == mir.OpConst {
+		return x.Kind == y.Kind && x.Const == y.Const
+	}
+	return key(x.Place) == key(y.Place)
+}
+
+func (v *versioner) sameCheck(a, b rangeCheck) bool {
+	same := v.sameLen
 	if a.end != b.end || (a.at.scale == nil) != (b.at.scale == nil) || a.at.scale != nil && !same(*a.at.scale, *b.at.scale) || !same(a.n, b.n) {
 		return false
 	}
@@ -893,7 +898,12 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 	if least > 0 {
 		v.branch(">=", v.binary("-", last, first), *v.k(least * max(v.step, -v.step)), 0)
 	}
-	for _, c := range checks {
+	noLo, noHi := v.implied(checks, short)
+	if !short && (slices.Contains(noLo, true) || slices.Contains(noHi, true)) {
+		// Both ends at least 0, or both from -big on: see implied.
+		v.guard(">=", first, *v.k(-bigCount), 1)
+	}
+	for n, c := range checks {
 		lo, hi := *v.k(0), *v.k(0)
 		if s := c.at.scale; s != nil {
 			lo, hi = first, last
@@ -904,9 +914,13 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 				v.need("<=", f, *v.k(bigScaled))
 				lo, hi = v.binary("*", first, f), v.binary("*", last, f)
 			}
-			if !isOne(s) || len(c.at.terms) > 0 {
+			// With no terms, hi below a length bounds lo as well.
+			if !noLo[n] && (!isOne(s) || len(c.at.terms) > 0 || noHi[n]) {
 				v.guard(">=", v.sum(lo, c.at.terms, false), *v.k(0), 1)
 			}
+		}
+		if noHi[n] {
+			continue
 		}
 		less := "<"
 		if c.end {
@@ -915,6 +929,84 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 		v.guard(less, v.unsigned(v.sum(hi, c.at.terms, false)), v.unsigned(v.value(c.n)), 1)
 	}
 	v.flushGuards()
+}
+
+// implied finds the guards of the range test that others make needless. Take
+// the checks i+a+c of one list that differ only in the constant c, as in
+// xs[i-1] + xs[i] + xs[i+1]. If first+a+least is not below 0 and last+a+most is
+// below the length, so is every index between, and every other guard of these
+// checks holds. What is left is some of the guards there were, so no loop loses
+// its copy, unless it counts from below -big. Other terms than a constant don't compare: i-w and i-1 share nothing
+// that is known here, and a test of i-w-1 would fail where neither does.
+//
+// Sound because the distance from first+a+least to last+a+most is
+// last-first + most-least. The first part is at most big, 1<<62, as rangeTest
+// sees to it, and the second at most 1<<48. So it stays below 1<<63, and of two
+// numbers from 0 to 1<<63 that far apart, modulo 1<<64, the first is the
+// smaller: nothing between them wraps.
+//
+// If short, a check of i itself is all that bounds last, so its guard stays.
+func (v *versioner) implied(checks []rangeCheck, short bool) (noLo, noHi []bool) {
+	noLo, noHi = make([]bool, len(checks)), make([]bool, len(checks))
+	type group struct {
+		check       rangeCheck
+		terms       map[string]int
+		least, most int // the checks with the least and the greatest constant
+	}
+	var groups []*group
+	consts := make([]int64, len(checks))
+next:
+	for n, c := range checks {
+		if c.at.scale == nil || !isOne(c.at.scale) || c.end {
+			continue
+		}
+		terms := map[string]int{}
+		for _, t := range c.at.terms {
+			by := 1
+			if t.neg {
+				by = -1
+			}
+			if t.o.Kind != mir.OpConst {
+				k := key(t.o.Place)
+				if terms[k] += by; terms[k] == 0 {
+					delete(terms, k)
+				}
+				continue
+			}
+			x := t.o.Const.(int64) // form lets no other constant in
+			if x < -maxOffset || x > maxOffset {
+				continue next
+			}
+			consts[n] += int64(by) * x
+		}
+		if consts[n] < -maxOffset || consts[n] > maxOffset {
+			continue
+		}
+		at := slices.IndexFunc(groups, func(g *group) bool {
+			return maps.Equal(g.terms, terms) && v.sameLen(g.check.n, c.n)
+		})
+		if at < 0 {
+			groups = append(groups, &group{c, terms, n, n})
+			continue
+		}
+		g := groups[at]
+		if consts[n] < consts[g.least] {
+			noLo[g.least], g.least = true, n
+		} else {
+			noLo[n] = true
+		}
+		if consts[n] > consts[g.most] {
+			noHi[g.most], g.most = true, n
+		} else {
+			noHi[n] = true
+		}
+	}
+	for n, c := range checks {
+		if short && len(c.at.terms) == 0 {
+			noHi[n] = false
+		}
+	}
+	return noLo, noHi
 }
 
 // ---- copies ----

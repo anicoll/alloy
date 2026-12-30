@@ -39,6 +39,10 @@ type TestOptions struct {
 	Inputs int    // tapes to try for each property check; below 1 means 100
 	Replay string // token from a failing check; replay it instead of searching
 	Seed   uint64 // scheduler seed recorded in tokens, unless ALLOY_SCHED_SEED is set
+
+	// OptGiven keeps Options.Opt as it is. Without it a level of 0 is the
+	// default, and a package that calls t.MaxAllocs is built with -O1.
+	OptGiven bool
 }
 
 // TestDirs finds the directories at or under root that hold _test.alloy files.
@@ -165,8 +169,10 @@ func isTestName(name, prefix string) bool {
 // others are still being compiled. The reports come in the order of dirs. Test
 // reports whether nothing failed.
 func Test(dirs []string, o Options, t TestOptions) bool {
+	replayOf := "" // the test the token is of
 	if t.Replay != "" {
-		if _, _, err := DecodeToken(t.Replay); err != nil {
+		var err error
+		if replayOf, _, _, err = DecodeToken(t.Replay); err != nil {
 			fmt.Fprintln(o.Stderr, "alloyc:", err)
 			return false
 		}
@@ -180,7 +186,7 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 	places := &places{free: t.Parallel, held: map[string]bool{}}
 	pkgs := make([]*testPackage, len(dirs))
 	for i, dir := range dirs {
-		p := &testPackage{o: o, t: t, places: places, tmp: filepath.Join(tmp, fmt.Sprint(i)), idle: map[pool][]*worker{}, built: make(chan struct{}), done: make(chan struct{})}
+		p := &testPackage{o: o, t: t, places: places, replayOf: replayOf, tmp: filepath.Join(tmp, fmt.Sprint(i)), idle: map[pool][]*worker{}, built: make(chan struct{}), done: make(chan struct{})}
 		p.o.Input, p.o.Stdout, p.o.Stderr = dir, &p.errs, &p.errs
 		pkgs[i] = p
 		places.enter(build, func() { p.build(); places.leave(nil) })
@@ -213,6 +219,10 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		if !ok {
 			tryAlone(o.Stdout, pkgs)
 		}
+	}
+	if ran == 0 && ok && t.Replay != "" {
+		fmt.Fprintf(o.Stderr, "alloyc: the replay token is of %s, and no test of that name is to be run\n", replayOf)
+		return false
 	}
 	if ran == 0 && ok && len(dirs) > 0 && (t.Run != "" || t.Bench != "" && t.Bench != ".") {
 		fmt.Fprintf(o.Stderr, "alloyc: no test or benchmark has a name that was asked for\n")
@@ -343,21 +353,22 @@ func (p *places) next() {
 
 // testPackage is one package whose tests are built and run.
 type testPackage struct {
-	o       Options
-	t       TestOptions
-	places  *places
-	tmp     string
-	errs    bytes.Buffer  // what the build printed
-	err     error         // why it failed
-	built   chan struct{} // closed when results is filled in
-	results []*testResult // in the order of their names
-	left    atomic.Int32  // how many haven't finished
-	loners  map[string]bool
-	mu      sync.Mutex
-	idle    map[pool][]*worker
-	began   time.Time
-	took    time.Duration
-	done    chan struct{} // closed when nothing of it runs any more
+	replayOf string // the one test to run, if a replay token names it
+	o        Options
+	t        TestOptions
+	places   *places
+	tmp      string
+	errs     bytes.Buffer  // what the build printed
+	err      error         // why it failed
+	built    chan struct{} // closed when results is filled in
+	results  []*testResult // in the order of their names
+	left     atomic.Int32  // how many haven't finished
+	loners   map[string]bool
+	mu       sync.Mutex
+	idle     map[pool][]*worker
+	began    time.Time
+	took     time.Duration
+	done     chan struct{} // closed when nothing of it runs any more
 }
 
 type testResult struct {
@@ -373,6 +384,7 @@ type testResult struct {
 	replay  string        // the token of the attempt of its property check to run
 	attempt *attempt      // that runs now
 	check   *checkFailure // how that failed
+	seen    checkRun      // what it has told of the check of the last run
 	order   int           // the seed of its task order, from 1; 0 if none was asked for
 	choice  bool          // its tasks could have run in another order
 	took    time.Duration
@@ -385,7 +397,7 @@ func (p *testPackage) build() {
 	p.err = p.compile()
 	if p.err == nil {
 		for i, name := range p.o.testNames {
-			if !strings.Contains(name, p.t.Run) {
+			if !strings.Contains(name, p.t.Run) || p.t.Replay != "" && name != p.replayOf {
 				continue
 			}
 			r := &testResult{name: name, number: i, apart: ownProcess(), replay: p.t.Replay, done: make(chan struct{})}
@@ -435,6 +447,7 @@ func (p *testPackage) compile() error {
 	}
 	o := &p.o
 	o.Out, o.Emit, o.tests, o.countAllocs = filepath.Join(p.tmp, "tests"), "", true, true
+	o.raiseForAllocs = !p.t.OptGiven && o.Opt == 0
 	clock := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
 	prog, err := frontend(o, clock, stageAll)
 	if err != nil {
@@ -450,7 +463,8 @@ func (p *testPackage) compile() error {
 // of its check that failed.
 func (p *testPackage) again(r *testResult) string {
 	flags := ""
-	if p.o.Opt != 0 {
+	// A level that was raised for MaxAllocs is raised again without a flag.
+	if !p.o.raisedForAllocs && (p.o.Opt != 0 || p.t.OptGiven) {
 		flags += fmt.Sprintf(" -O%d", p.o.Opt)
 	}
 	if p.o.Sanitize != "" {

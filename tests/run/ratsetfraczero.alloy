@@ -5,6 +5,6 @@ func main() {
 	var z big.Rat
 	z.SetInt64(1)
 	fmt.Println(z.String())
-	z.SetFrac(big.New(3), big.New(0))
+	z.SetFrac(big.NewInt(3), big.NewInt(0))
 	fmt.Println(z.String())
 }

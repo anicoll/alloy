@@ -282,6 +282,14 @@ the mirror first for an exact version, then the repository. Only an exact
 version can be asked of it: which one is the latest, and what a branch or a
 tag name stands for, only the repository can tell.
 
+It must be an https URL without a user name, password or query; http is only
+for a mirror on this machine. Anything else is an error for each of these
+commands, also when there is nothing to fetch. A redirect is followed only to https. If the mirror
+doesn't answer, sends less than 30000 bytes in 30 seconds, or answers with
+something other than the module or "not found", `alloyc` says so and asks the
+repository. A mirror that didn't answer isn't asked again by the same command, and
+neither is one that has taken 5 minutes in all.
+
 To fill a mirror, zip each cache directory `<path>@<version>` into a file
 `<path>@<version>.zip` at the same path, with capitals written `!x` as in the
 cache, and serve the tree over https with any static file server. One zip

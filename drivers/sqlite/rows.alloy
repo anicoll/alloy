@@ -159,8 +159,9 @@ func (r mut Rows) Close() {
 	r.at = len(r.rows)
 }
 
-// CommandTag reports what an Exec did: how many rows it changed. A SELECT
-// run with Exec changes none: use Query to read its rows.
+// CommandTag reports what an Exec did: how many rows an insert, update or
+// delete changed. A SELECT run with Exec changes none: use Query to read
+// its rows.
 type CommandTag struct {
 	RowsAffected int
 }

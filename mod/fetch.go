@@ -12,6 +12,7 @@ import (
 type found struct {
 	path, version string
 	files         []blob
+	mirrored      bool // a mirror sent it, not its repository
 }
 
 // The hosts whose repositories are always the first two parts of the path.
@@ -156,17 +157,21 @@ func (g *fetcher) resolve(r *repository, sub, path, query string) (string, sourc
 // repository; anything else only the repository can answer.
 func (g *fetcher) get(path, query string) (*found, error) {
 	var mirrorErr error
-	if ValidVersion(query) && matches(path, query) {
-		base, set, err := mirrorBase()
-		switch {
-		case err != nil:
+	if g.mirror != "" && ValidVersion(query) && matches(path, query) {
+		m, err := g.fromMirror(g.mirror, path, query)
+		if err == nil {
+			return m, nil
+		}
+		if stopped := g.stopped(); stopped != nil {
+			return nil, stopped
+		}
+		if errors.Is(err, errUnreachable) {
+			g.mirror = ""
+		}
+		if errors.Is(err, errNotFound) {
 			mirrorErr = err
-		case set:
-			var m *found
-			m, mirrorErr = g.fromMirror(base, path, query)
-			if mirrorErr == nil {
-				return m, nil
-			}
+		} else {
+			fmt.Fprintf(g.log, "alloyc: the mirror has no usable copy of %s %s: %v; asking the repository\n", path, query, printable(err.Error()))
 		}
 	}
 	m, err := g.fromOrigin(path, query)
@@ -207,7 +212,7 @@ func finish(path, version string, files []blob) (*found, error) {
 		if m.Module != path {
 			return nil, fmt.Errorf("its %s at %s is of the module %s, not %s", FileName, version, m.Module, path)
 		}
-		return &found{path, version, files}, nil
+		return &found{path: path, version: version, files: files}, nil
 	}
 	return nil, errors.New("there is no " + FileName + " for it at " + version)
 }

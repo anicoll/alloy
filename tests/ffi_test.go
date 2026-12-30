@@ -2,7 +2,6 @@ package tests
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -171,11 +170,7 @@ func (b DB) Column(sql string, param int) Result[[]string] {
 // whose stack is small, and with the address sanitizer.
 func TestSQLite(t *testing.T) {
 	r := newRunner(t)
-	probe := exec.Command("clang", "-x", "c", "-", "-lsqlite3", "-o", os.DevNull)
-	probe.Stdin = strings.NewReader("int main(void) { return 0; }\n")
-	if out, err := probe.CombinedOutput(); err != nil {
-		t.Skipf("SQLite's development files are not installed: %s", out)
-	}
+	sqliteProbe(t)
 	moduleCache(t)
 	app, dep := filepath.Join(t.TempDir(), "app"), t.TempDir()
 	writeTree(t, dep, map[string]string{"alloy.mod": "module example.com/bob/sqlite\n\nlink sqlite3\n", "sqlite.alloy": sqlite})

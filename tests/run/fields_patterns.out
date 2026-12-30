@@ -1,0 +1,15 @@
+P box 1
+V plain 2
+N dog rex
+I int 3
+E other
+P box 1
+V plain 2
+N dog rex
+I int 3
+E other
+P other
+V other
+N namer rex
+I other
+E other

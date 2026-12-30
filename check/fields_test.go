@@ -5,10 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anicoll/alloy/ast"
-	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/hir"
-	"github.com/anicoll/alloy/parser"
 )
 
 func fieldsAccepts(t *testing.T, src string) {
@@ -79,19 +76,6 @@ func dump[T any](v T) {
 func main() {
 	u := U{Name: "a", In: Inner{X: 1}}
 	for f := range fields(u) { dump(f.value) }
-}`)
-}
-
-func TestVariantsReadUnroll(t *testing.T) {
-	fieldsAccepts(t, `type Shape enum { Circle(float64); Rect(float64, float64); Dot }
-type Pl enum { One(float64); Two(float64, float64) }
-func main() {
-	s := Shape.Rect(1, 2)
-	for f := range variants(s) { fmt.Println(f.name, f.tag) }
-	p := &s
-	for f := range variants(p) { fmt.Println(f.name) }
-	t2 := Pl.Two(1.5, 2.5)
-	for f := range variants(t2) { fmt.Println(f.name, f.value) }
 }`)
 }
 
@@ -203,39 +187,31 @@ func TestFieldsRejects(t *testing.T) {
 	fieldsRejects(t, `func main() { x := 3; for f := range fields(x) { fmt.Println(f.name) } }`,
 		"fields needs a struct value, not int")
 	fieldsRejects(t, `type U struct { A int }
-func main() { u := U{A: 1}; for f := range variants(u) { fmt.Println(f.name) } }`,
-		"variants needs an enum value, not U")
-	fieldsRejects(t, `type U struct { A int }
 func main() { u := U{A: 1}; x := fields(u); fmt.Println(x) }`,
 		"fields may only be used in a range head")
-	fieldsRejects(t, `type E enum { A }
-func main() { e := E.A; for f := range variants(e) { f.value = f.value } }`,
-		"variants: can't assign to f.value: a variants loop is read only")
-	fieldsRejects(t, `type Mode enum { On; Off }
-type NZ struct { M Mode; Name string }
-func set(v mut NZ) { for f := range fields(v) { f.value = f.value } }
-func main() { }`,
-		"has no zero value, so a fields loop can't construct it")
 	fieldsRejects(t, `type U struct { A int }
 func main() { u := U{A: 1}; for i, f := range fields(u) { fmt.Println(i, f.name) } }`,
 		"a fields loop gives one variable")
 }
 
-func TestFieldsSkippedFieldNoZero(t *testing.T) {
-	in := library(t)
-	var d diag.List
-	dep := "package dep\n\ntype Mode enum { On; Off }\n\ntype W struct { Name string; mode Mode }\n\nfunc Make() W { return W{Name: \"a\", mode: Mode.On} }\n"
-	main := "package main\n\nimport \"dep\"\n\nfunc set(v mut dep.W) { for f := range fields(v) { f.value = f.value } }\n\nfunc main() { set(dep.Make()) }\n"
-	in.User["dep"] = []*ast.File{parser.ParseFile("dep.alloy", []byte(dep), &d)}
-	in.User[""] = []*ast.File{parser.ParseFile("t.alloy", []byte(main), &d)}
-	if d.HasErrors() {
-		t.Fatalf("parse: %s", text(&d))
+// Assigning to the fields of a complete value constructs nothing, so a struct
+// with no zero value will do.
+func TestFieldsAssignWithoutZero(t *testing.T) {
+	fieldsAccepts(t, `type Mode enum { On; Off }
+type NZ struct { M Mode; Name string }
+func set(v mut NZ) {
+	for f := range fields(v) {
+		match f.value {
+			s string => { s = "b" },
+			_ => {}
+		}
 	}
-	Check(in, &d)
-	errs := text(&d)
-	if !strings.Contains(errs, "the field mode is not in the loop and has no zero value") {
-		t.Errorf("want skipped-field error, got:\n%s", errs)
-	}
+}
+func main() { v := NZ{M: Mode.On, Name: "a"}; set(v); fmt.Println(v.Name) }`)
+	fieldsRejects(t, `type Mode enum { On; Off }
+type NZ struct { M Mode; Name string }
+func main() { var v NZ; for f := range fields(v) { fmt.Println(f.name) } }`,
+		"has no zero value")
 }
 
 // walkHIR visits every hir node reachable from v, descending only through
@@ -605,5 +581,48 @@ func main() { fmt.Println(Index("0123456789abcdefghij", "hij")) }`))
 	}
 	if _, consts := mainHIR(p); consts[17] {
 		t.Error("user-defined Index folded to the std result 17")
+	}
+}
+
+// Borrowing the operand mutably takes a second pass, and the errors of a
+// function must survive it.
+func TestFieldsOperandErrorsKept(t *testing.T) {
+	fieldsRejects(t, `type U struct { A string }
+func main() {
+	x := 3
+	for f := range fields(x) { _ = f.name }
+	xs := []U{U{}}
+	for f := range fields(xs[0]) { f.value = "z" }
+}`, "fields needs a struct value, not int")
+}
+
+// A folded call or index is an ordinary value, as if nothing had been folded.
+func TestFoldedValuesAreNotConstants(t *testing.T) {
+	const imports = "package main\nimport (\"fmt\"\n\"strings\")\n"
+	_, errs := checkSrc(t, "t.alloy", imports+`const s = "abc"
+type U struct { A int }
+func main() {
+	if strings.Index(s, "=") >= 0 {
+		fmt.Println(s[strings.Index(s, "="):], s[:strings.Index(s, "=")+0])
+	}
+	fmt.Println(s[0]-'b' < 26, byte(s[2]+200), s[1:].clone())
+	for f := range fields(U{}) {
+		if i := strings.Index(f.tag, ":"); i >= 0 {
+			fmt.Println(f.tag[i:], f.name[strings.Index(f.tag, ":")], f.name[0]-'z')
+		}
+	}
+}`)
+	if errs != "" {
+		t.Errorf("rejected:\n%s", errs)
+	}
+	// Neither an array length nor const data.
+	for _, expr := range []string{`strings.Index("abc", "c")`, `"abc"[1]`, `[]int{strings.Index("abc", "c")}`, `"abc"[1:].clone()`} {
+		use := "func main() { fmt.Println(k, strings.Index) }"
+		if _, errs = checkSrc(t, "t.alloy", imports+"const k = "+expr+"\n"+use); !strings.Contains(errs, "k is not constant") {
+			t.Errorf("const k = %s: %s", expr, errs)
+		}
+		if _, errs = checkSrc(t, "t.alloy", imports+"var a ["+expr+"]int\nfunc main() { fmt.Println(a, strings.Index) }"); errs == "" {
+			t.Errorf("[%s]int was accepted", expr)
+		}
 	}
 }

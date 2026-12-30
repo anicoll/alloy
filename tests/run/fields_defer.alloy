@@ -1,0 +1,23 @@
+// A func and a defer can use f.name and f.tag, which are constants, and a
+// defer takes a copy of f.value.
+package main
+
+import "fmt"
+
+type U struct {
+	A int `k:"a"`
+	B int
+}
+
+func show(u U) {
+	for f := range fields(u) {
+		defer fmt.Println("defer", f.name, f.tag, f.value)
+		g := func() { fmt.Println("func", f.name, f.tag) }
+		g()
+		defer func() { fmt.Println("deferred func", f.name) }()
+	}
+}
+
+func main() {
+	show(U{1, 2})
+}

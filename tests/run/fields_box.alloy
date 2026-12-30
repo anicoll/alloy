@@ -1,0 +1,48 @@
+// What a box holds is named again in each round, so the body may use what
+// holds the box, and may even put a new box there.
+package main
+
+import "fmt"
+
+type U struct {
+	A string
+	B string
+}
+
+type S struct {
+	u     *U
+	notes []string
+}
+
+func (s mut S) note(n string) {
+	s.notes.append(n.clone())
+}
+
+func (s mut S) visit() {
+	for f := range fields(s.u) {
+		s.note(f.name)
+		f.value += "!"
+	}
+}
+
+func (s mut S) swap() {
+	for f := range fields(s.u) {
+		f.value += "1"
+		s.u = &U{A: "new" + f.name, B: "box" + f.name}
+		f.value += "2"
+	}
+}
+
+func main() {
+	s := S{u: &U{A: "a", B: "b"}}
+	s.visit()
+	fmt.Println(s.u.A, s.u.B, s.notes)
+	s.swap()
+	fmt.Println(s.u.A, s.u.B)
+	b := &U{A: "c" + "d"}
+	for f := range fields(b) {
+		fmt.Println(f.value)
+		b = &U{A: "e" + f.name, B: "g" + f.name}
+		fmt.Println(f.value)
+	}
+}

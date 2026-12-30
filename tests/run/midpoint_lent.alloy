@@ -1,0 +1,23 @@
+package main
+
+import "fmt"
+
+// A write through a mut parameter makes the span old: the check on mid must stay.
+func set(h mut int, v int) { h = v }
+
+func probe(xs mut []int, h int, v int) int {
+	lo := 0
+	hi := h
+	span := hi - lo
+	set(hi, v)
+	n := len(xs[lo:hi]) + xs[hi]
+	mid := lo + span/2
+	xs[mid] = 7
+	return n + xs[mid]
+}
+
+func main() {
+	xs := []int{1, 2, 3, 4}
+	fmt.Println(probe(xs, 18, 1))
+	fmt.Println(xs)
+}

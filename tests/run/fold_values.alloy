@@ -1,0 +1,37 @@
+// A folded strings.Index or constant index is an ordinary value: what was
+// checked at run time without the fold still is.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+const s = "abc"
+
+type U struct {
+	A int `k:"years"`
+	B int
+}
+
+// A conversion of a folded value narrows it, so a slice isn't folded through.
+const long = "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789#tail"
+
+func main() {
+	fmt.Println(len(long[uint8(strings.Index(long, "#")):].clone()))
+	if strings.Index(s, "=") >= 0 {
+		fmt.Println(s[strings.Index(s, "="):])
+	}
+	fmt.Println(s[0]-'b' < 26, s[0]-'b', s[strings.Index(s, "b")+1:])
+	for f := range fields(U{}) {
+		name := f.name.clone()
+		if strings.Index(f.tag, "k:\"") >= 0 {
+			name = f.tag[strings.Index(f.tag, "k:\"")+3 : strings.Index(f.tag, "k:\"")+8].clone()
+		}
+		fmt.Println(name, f.name[0]-'b')
+	}
+	xs := make([]int, strings.Index(s, "c"))
+	fmt.Println(xs)
+	ys := make([]int, strings.Index(s, "z"))
+	fmt.Println("not reached", len(ys))
+}

@@ -24,17 +24,31 @@ func TestInts(t mut testing.T) {
 func TestIntsProperty(t mut testing.T) {
 	t.Check(func(g mut testing.Tape) {
 		xs := g.List(12, func(g mut testing.Tape) int { return g.Int(-100, 100) })
-		want := xs.clone()
-		sort.Ints(want)
 		got := xs.clone()
 		sort.Ints(got)
-		if !sort.IsSorted(got) {
-			g.Fail("sorted clone is not sorted")
+		for i := 1; i < len(got); i++ {
+			if got[i-1] > got[i] {
+				g.Fail("not in order")
+			}
 		}
-		for i := 0; i < len(got); i++ {
-			if got[i] != want[i] {
-				g.Fail("sorted clone differs from the sorted list")
+		// The same numbers, each as many times.
+		if len(got) != len(xs) {
+			g.Fail("length changed")
+		}
+		for _, v := range xs {
+			if count(got, v) != count(xs, v) {
+				g.Fail("not the same numbers")
 			}
 		}
 	})
+}
+
+func count(xs []int, v int) int {
+	n := 0
+	for _, x := range xs {
+		if x == v {
+			n++
+		}
+	}
+	return n
 }

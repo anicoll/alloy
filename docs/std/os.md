@@ -326,6 +326,10 @@ func Mmap(path string) Result[Mapped]
 Mmap maps the file at path read-only, without copying it. The file is
 closed again at once; the mapping stays.
 
+The contents aren't a snapshot: a write to the file, by this program or
+another, can change the bytes while they are borrowed. Copy what must stay
+as it is, with string(m.Bytes()) or m.Bytes().clone().
+
 Warning: do not truncate the file while it is mapped. Touching a page
 beyond the new end of file can kill the program with SIGBUS, bytes in
 the last page past the new end may read as zero, and Len keeps
@@ -603,6 +607,10 @@ func (f File) Map() Result[Mapped]
 
 Map maps f read-only. An empty file maps to an empty Mapped.
 
+The contents aren't a snapshot: a write to the file, by this program or
+another, can change the bytes while they are borrowed. Copy what must stay
+as it is, with string(m.Bytes()) or m.Bytes().clone().
+
 Warning: do not truncate f while it is mapped. Touching a page beyond
 the new end of file can kill the program with SIGBUS, bytes in the
 last page past the new end may read as zero, and Len keeps reporting
@@ -753,6 +761,10 @@ Mapped is a file mapped read-only into memory. It is unmapped when
 dropped. Bytes is a window on the mapping, not a copy, so it lasts only
 as long as this Mapped does.
 
+The contents aren't a snapshot: a write to the file, by this program or
+another, can change the bytes while they are borrowed. Copy what must stay
+as it is, with string(m.Bytes()) or m.Bytes().clone().
+
 Warning: do not truncate the file while it is mapped. Touching a page
 beyond the new end of file can kill the program with SIGBUS, bytes in
 the last page past the new end may read as zero, and Len keeps
@@ -769,7 +781,8 @@ to back, so it can read ahead. It is a hint and cannot fail the caller.
 func (m Mapped) Bytes() &[]byte
 ```
 
-Bytes is the mapped contents, borrowed from the mapping.
+Bytes is the mapped contents, borrowed from the mapping. A write to the
+file can change them.
 
 ```
 func (m Mapped) Len() int

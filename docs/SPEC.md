@@ -257,16 +257,26 @@ if b BadLine := e { fmt.Println("fix line", b.Line) }
 ### 4.3 Compile-time fields
 
 `for f := range fields(v)` iterates the fields of a struct value `v`.
-`for f := range variants(v)` iterates the variants of an enum value `v`.
-A `fields` or `variants` call appears only in a range head.
-The checker unrolls one round per field or variant at instantiation time.
+A `fields` call appears only in a range head.
+The checker unrolls one round per field at instantiation time.
 It checks the body once per round, as it checks a generic body once per
 instantiation (§4).
 In each round `f.name` and `f.tag` are string constants.
+A func literal and a `defer` may use them. The loop variable and `f.value`
+can't be used in a func; copy what is needed into a variable first. A `defer`
+takes a copy of an `f.value` that is copy, as it does of any argument.
 `f.tag` is the full tag as written, empty when the field has none.
+As in Go, a byte of one (`f.name[0]`) is not a constant, and neither is what a
+call such as `strings.Index` gives for it, though the compiler may work both
+out: a guarded lookup compiles for every field.
 `f.value` has the field type.
 A receiver of any other type is an error at the call naming the type.
-The receiver may be a value, a borrow, or a box of a struct or enum type.
+The receiver may be a value, a borrow, or a box of a struct type.
+It is evaluated once, before the first round, as a `range` operand is.
+A variable, a field of one, and what a box or a borrow among them holds are
+named again in each round: nothing is evaluated, and a round that assigns one
+changes what the later rounds see. Any other operand, such as an element or the
+result of a call, stays borrowed for the loop, mutably if a round changes it.
 Rounds bind the fields of the pointed-to value.
 Type parameters are concrete at instantiation.
 The rounds are the fields of the instantiated type.
@@ -287,22 +297,22 @@ It cannot have fields moved out (§5, §6).
 Assigning to `f.value` needs a mutable place.
 It follows the ordinary assignment rules (§5).
 Construction is a zero value plus assignment in the loop over a mutable value.
-Construction of a receiver type with no zero value is an error at the call (§4).
-A skipped field with no zero value is an error at the call when the loop assigns
-fields. This mirrors `Decode` (§7).
+A receiver type with no zero value can't be constructed, because declaring one
+without its fields is an error (§4). A loop may still assign its fields.
 
-`variants(v)` is read only in v1.
-Each round binds `f.name` to the variant name and `f.tag` to the empty string.
-`f.value` has the payload type for one payload.
-It has a tuple type for several payloads and the empty tuple type for none.
-No round assigns to `f.value`.
-Rounds borrow from `v`, as a `match` on a place borrows (§6).
+The variants of an enum have no such loop. A `match` with an arm for each
+variant reads them, and names what each one holds.
 
 A `match` arm may name a concrete type (§4.1).
 It matches when that type is the subject type at instantiation.
 This holds when the subject type is an enclosing type argument.
 It also holds when the subject is `f.value` in a fields round, whose type
 is concrete in that round.
+The same holds when that subject type is an interface: an arm for a type the
+interface can never hold is dropped, and the other arms test the value's type
+when it runs, as usual.
+An arm that names a box type, such as `w *W`, matches the box itself. Without
+one, a boxed subject is matched by what it holds.
 An arm for another type is still type-checked in that instantiation.
 The checker drops it from the compiled body and keeps no dependency on it.
 Exhaustiveness is judged on the live arms of that instantiation.
@@ -409,6 +419,8 @@ The migration step adds an encode and decode timing check beside it.
     a borrow of the value it is called on, only what that value borrows.
 13. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
     statement, or a narrower block, ends a value early.
+    Once a value has been moved on every path, the end of its scope drops
+    nothing, so it no longer holds what it borrowed.
 
 ## 6. Expressions and statements
 
@@ -636,6 +648,12 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   whether it passed. What the part prints starts with its name. It is an ordinary
   call: parts run at the same time if tasks call it, as in `parallel`. `t.Fatal` and
   `t.Skip` in a part end the whole test.
+- In the std tree that `alloyc` was built from, `alloyc test` loads the files of a
+  std package from disk, with what only std may use. Anywhere else a package is
+  the program's own, whatever its name, also in a copy of std. A release binary
+  knows no std tree: to test std, build `alloyc` from it. The directory of a std
+  package in another std tree (one with `prelude` and `embed.go`) is an error,
+  since its tests would run the std inside `alloyc`.
 - `t.Skip(why)` and `t.Skipf` end a test that can't be run here; `alloyc test` says
   how many there were, and why with `-v`. `t.TempDir()` makes a directory that is
   removed with the test.
@@ -668,9 +686,17 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - `alloyc test -orders n` runs each test with `ALLOY_SCHED_SEED` 1 to n, so with n
   orders of its tasks, until it fails in one. It prints the command that runs the
   test in that order again. A test whose tasks leave no choice runs once.
+  A property check (`t.Check`) spreads its inputs over the n orders, and its
+  replay token holds the order along with the input.
 - `alloyc test -sanitize` and `-sanitize=thread` build the tests as `--sanitize` does
   a program. Each test gets a new process, so that leaks are laid to the right one.
-- Tests are built with `-O0`, which is quickest, unless `-O` is given.
+- Tests are built with `-O0`, which is quickest, unless `-O` is given. Without
+  `-O` a package whose tests call `t.MaxAllocs` is built with `-O1`, as `-O0`
+  keeps allocations that optimised code doesn't have. `t.MaxAllocs(limit, f)`
+  fails the test when `f` allocates more than `limit` times, and names the line
+  of the first allocation over it, or the line that called into std for one
+  there (on Linux, without
+  `-sanitize`).
 - Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
   timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
   `-O3` unless `-O` is given), one at a time, after the tests pass.

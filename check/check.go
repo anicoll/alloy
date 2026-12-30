@@ -238,7 +238,7 @@ type checker struct {
 	promos      map[promoKey]*promotion
 	jsonInsts   map[jsonKey]*inst           // the functions written for std/json
 	fieldsTypes map[*types.Type]*types.Type // synthetic fields loop variable types
-	loopBinds   map[string]*ast.BindPat     // stable payload bindings of variants rounds
+	loopBinds   map[ast.Pos]*ast.BindPat    // see operandBind
 
 	ifaces    map[*types.Type]*ifaceInfo
 	vtables   []*hir.VTable

@@ -6,5 +6,5 @@ func main() {
 	z.SetFrac64(1, 2)
 	var zero big.Rat
 	fmt.Println(z.String())
-	z.Quo(z.clone(), zero.clone())
+	fmt.Println(z.Quo(zero).String())
 }
