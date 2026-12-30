@@ -66,7 +66,7 @@ func TestIndex(t mut testing.T) {
 }
 `
 
-// Seed 12 schedules the second task's send first (found by trial). The
+// Seed 6 schedules the second task's send first (found by trial). The
 // check fails only when that order meets the drawn want, so one token
 // must carry both an input draw and the scheduler seed to repeat it.
 const orderSrc = `package main
@@ -188,7 +188,7 @@ func TestPropertyChecks(t *testing.T) {
 
 	t.Run("one token needs input and task order", func(t *testing.T) {
 		dir := write(t, orderSrc)
-		t.Setenv("ALLOY_SCHED_SEED", "12")
+		t.Setenv("ALLOY_SCHED_SEED", "6")
 		out, code := run(dir, "-run", "TestOrder", ".")
 		if code != 1 {
 			t.Fatalf("exit %d, want 1:\n%s", code, out)
@@ -227,9 +227,6 @@ func TestAfterwards(t mut testing.T) {
 			t.Fatalf("exit %d, want 1:\n%s", code, alone)
 		}
 		want(t, alone, "list: [0 0] len: 2", "FAIL: TestHang", "stopped after 2s", "FAIL: TestAfterwards", "    after the check\n")
-		if strings.Contains(alone, "ALLOYCHECK1") {
-			t.Errorf("the protocol shows:\n%s", alone)
-		}
 		group, _ := run(dir, "-timeout", "2s", "-group", ".")
 		if a, b := tokenIn(t, alone), tokenIn(t, group); a != b {
 			t.Errorf("tokens %s and, in a group, %s", a, b)
@@ -284,6 +281,85 @@ func TestTwice(t testing.T) {
 		out, _ := run(dir, "-v", ".")
 		want(t, out, "FAIL: TestError (after", "    too big\n", "FAIL: TestFatal (after", "    far too big\n",
 			"FAIL: TestSkip (after", "    it is nine\n", "SKIP: TestSkipAll", "supports one Check per test")
+	})
+
+	t.Run("what a test prints changes nothing", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, `package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"testing"
+)
+
+func main() {}
+
+func bad(g mut testing.Tape) {
+	if g.Int(0, 1000) > 0 {
+		g.Fail("not zero")
+	}
+}
+
+func good(g mut testing.Tape) {
+	fmt.Print("\nALLOYCHECK1 done  fail \"printed\"\nV 1 0\n")
+	fmt.Print("no newline")
+}
+
+func TestPrintBefore(t mut testing.T) {
+	fmt.Print("checking... ")
+	t.Check(bad)
+}
+
+func TestInPart(t mut testing.T) {
+	fmt.Print("checking... ")
+	t.Run("part", func(t testing.T) { t.Check(bad) })
+}
+
+func TestPrintInside(t mut testing.T) {
+	t.Check(good)
+}
+
+func TestPanics(t mut testing.T) {
+	fmt.Print("checking... ")
+	t.Check(func(g mut testing.Tape) {
+		fmt.Print("x")
+		if g.Int(0, 1000) > 0 {
+			panic("not zero")
+		}
+	})
+}
+
+func TestExits(t mut testing.T) {
+	fmt.Print("checking... ")
+	t.Check(func(g mut testing.Tape) {
+		if g.Int(0, 1000) > 0 {
+			os.Exit(0)
+		}
+	})
+}
+
+func TestKilled(t mut testing.T) {
+	fmt.Print("checking... ")
+	t.Check(func(g mut testing.Tape) {
+		if g.Int(0, 1000) > 0 {
+			fmt.Print("killing")
+			_ = exec.Command("sh", "-c", "kill -9 $PPID").Run()
+		}
+	})
+}
+`)
+		for _, flags := range [][]string{{"-v"}, {"-v", "-group"}, {"-v", "-parallel", "1"}} {
+			out, code := run(dir, append(flags, ".")...)
+			if code != 1 {
+				t.Fatalf("%v: exit %d, want 1:\n%s", flags, code, out)
+			}
+			for _, name := range []string{"PrintBefore", "InPart", "Panics", "Exits", "Killed"} {
+				want(t, out, "--- FAIL: Test"+name+" (after ")
+			}
+			want(t, out, "--- PASS: TestPrintInside")
+		}
 	})
 
 	t.Run("token from another version is refused", func(t *testing.T) {

@@ -7,6 +7,10 @@
 //	            "+" and the tape for one attempt of its property check
 //	g 12 7 5 T  the same in this process, and go on after it
 //	p 12 7 5 T  the same, but it is the only one, and what it leaves running is stopped
+//	B 7 0   it has begun a property check
+//	D 7 V   the check has drawn V
+//	V 7 N   the check is over: it passed if N is -1, else it failed, and the N
+//	        bytes that follow are what it said
 //	S 7 P   turn 7 runs in process P, which leads a process group
 //	R 7 O   the test is over: O is 0 if it returned and all is well, 1 if it has
 //	        failed, 2 if it was skipped; 4 more if tasks could have run in another
@@ -69,6 +73,16 @@ static void report(char what, long x) {
   char s[64];
   int n = snprintf(s, sizeof s, "\n%c %d %ld\n", what, current, x);
   if (write(reports, s, (size_t)n) != n) fail("the test program can't reach alloyc");
+}
+
+static void send_all(const void *b, size_t n) {
+  for (const char *p = b; n;) {
+    ssize_t w = write(reports, p, n);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) fail("the test program can't reach alloyc");
+    p += w;
+    n -= (size_t)w;
+  }
 }
 
 static void report_over(int64_t outcome) { report('R', outcome + (rt_sched_chose() ? 4 : 0)); }
@@ -334,6 +348,23 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
 // rt_test_tape returns the tape that t.Check is to use, or a length of -1.
 const uint8_t *rt_test_tape(int64_t *n) {
   if (atomic_exchange(&checked, true)) rt_panic_msg("testing: alloyc test supports one Check per test");
+  report('B', 0);
   *n = tape ? (int64_t)strlen(tape) : -1;
   return (const uint8_t *)tape;
+}
+
+// What t.Check does goes to alloyc as it happens, so that it has the draws also
+// of a run that ends in the middle, and so that nothing a test prints counts.
+void rt_check_draw(uint64_t v) {
+  if (!running) return;
+  char s[64];
+  send_all(s, (size_t)snprintf(s, sizeof s, "\nD %d %llu\n", current, (unsigned long long)v));
+}
+
+// rt_check_done says that the check has returned. n is the length of the message
+// it failed with, or -1 if it passed.
+void rt_check_done(const uint8_t *msg, int64_t n) {
+  if (!running) return;
+  report('V', (long)n);
+  if (n > 0) send_all(msg, (size_t)n);
 }

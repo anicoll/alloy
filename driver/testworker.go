@@ -161,11 +161,10 @@ func (p *testPackage) run(r *testResult) {
 	}
 	for ; ; r.order++ {
 		p.runOnce(r)
-		if hasBegin(r.out) {
+		if r.seen.began {
 			if !r.stopped {
 				p.search(r)
 			}
-			r.out = stripProtocol(r.out)
 			return
 		}
 		if r.failed || r.skip || !r.choice || r.order == p.t.Orders {
@@ -243,6 +242,7 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 		tape = "+" + tapeHex(r.attempt.tape)
 	}
 	w.turn++
+	r.seen = checkRun{}
 	var status syscall.WaitStatus
 	var stop *stopper
 	returned, ended, left, waited := false, false, false, false
@@ -256,12 +256,30 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 		if line, err = w.reports.ReadString('\n'); err != nil {
 			break
 		}
-		var what rune
-		var turn, x int
-		if n, _ := fmt.Sscanf(line, "%c %d %d", &what, &turn, &x); n != 3 || turn != w.turn {
+		f := strings.Fields(line)
+		if len(f) != 3 || len(f[0]) != 1 || f[1] != strconv.Itoa(w.turn) {
 			continue // not from this test, or not from us at all
 		}
+		what := f[0][0]
+		if what == 'D' {
+			if v, err := strconv.ParseUint(f[2], 10, 64); err == nil {
+				r.seen.draws = append(r.seen.draws, v)
+			}
+			continue
+		}
+		x, bad := strconv.Atoi(f[2])
+		if bad != nil {
+			continue
+		}
 		switch what {
+		case 'B':
+			r.seen.began = true
+		case 'V':
+			msg := make([]byte, max(x, 0))
+			if _, err = io.ReadFull(w.reports, msg); err != nil {
+				break
+			}
+			r.seen.done, r.seen.fail, r.seen.msg = true, x >= 0, string(msg)
 		case 'S':
 			if stop == nil && x > 1 {
 				stop = stopAfter(x, limit)

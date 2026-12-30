@@ -217,6 +217,8 @@ extern func rt_test_fail()
 extern func rt_test_leave(outcome int)
 extern func rt_test_wait(names rawptr[byte], n int) bool
 extern func rt_test_tape(n mut int) rawptr[byte]
+extern func rt_check_draw(v uint64)
+extern func rt_check_done(msg rawptr[byte], n int)
 
 // RunNext is what "alloyc test" calls to get the number of the next test, or -1.
 // Uses: process
@@ -243,7 +245,6 @@ func RunEnd(t T) {
 type Tape struct {
 	tape   []uint64
 	pos    int
-	draws  []uint64
 	failed bool
 	msg    string
 }
@@ -254,7 +255,7 @@ func (g mut Tape) next() uint64 {
 	if g.pos < len(g.tape) {
 		v = g.tape[g.pos]
 	}
-	g.draws.append(v)
+	rt_check_draw(v)
 	g.pos++
 	return v
 }
@@ -328,23 +329,6 @@ func (g mut Tape) List[T any](max int, f func(mut Tape) T) []T {
 	return out
 }
 
-const __hexdigits = "0123456789abcdef"
-
-// __hexDraws writes each draw as 8 little-endian bytes in hex.
-func __hexDraws(draws []uint64) string {
-	buf := make([]byte, 0, len(draws)*16)
-	for _, d := range draws {
-		for b := 0; b < 8; b++ {
-			v := byte((d >> uint64(8*b)) & 0xff)
-			buf.append(__hexdigits[int(v>>4)])
-			buf.append(__hexdigits[int(v & 15)])
-		}
-	}
-	s := str_from_raw(list_ptr(buf), len(buf), list_cap(buf))
-	forget(buf)
-	return s
-}
-
 func __hexVal(c byte) uint64 {
 	if c >= '0' && c <= '9' {
 		return uint64(c - '0')
@@ -387,20 +371,17 @@ func __unhex(s string) []uint64 {
 func (t T) Check(f func(mut Tape)) {
 	n := 0
 	given := rt_test_tape(n)
-	_ = os.Stdout().WriteString("ALLOYCHECK1 begin\n")
 	tape := []uint64{}
 	if n >= 0 {
 		tape = __unhex(__str_copy(given, n))
 	}
-	g := Tape{tape: tape, pos: 0, draws: make([]uint64, 0), failed: false, msg: ""}
+	g := Tape{tape: tape, pos: 0, failed: false, msg: ""}
 	f(g)
-	verdict := "pass"
-	msg := ""
 	if g.failed {
-		verdict = "fail"
-		msg = g.msg.clone()
+		rt_check_done(str_ptr(g.msg), len(g.msg))
+	} else {
+		rt_check_done(str_ptr(""), -1)
 	}
-	_ = os.Stdout().WriteString("ALLOYCHECK1 done " + __hexDraws(g.draws) + " " + verdict + " " + strconv.Quote(msg) + "\n")
 	if n >= 0 {
 		if g.failed {
 			rt_test_leave(1)

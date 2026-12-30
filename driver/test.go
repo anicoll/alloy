@@ -373,6 +373,7 @@ type testResult struct {
 	replay  string        // the token of the attempt of its property check to run
 	attempt *attempt      // that runs now
 	check   *checkFailure // how that failed
+	seen    checkRun      // what it has told of the check of the last run
 	order   int           // the seed of its task order, from 1; 0 if none was asked for
 	choice  bool          // its tasks could have run in another order
 	took    time.Duration

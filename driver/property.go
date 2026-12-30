@@ -199,65 +199,11 @@ func tapeHex(tape []uint64) string {
 	return b.String()
 }
 
-func unhexTape(s string) []uint64 {
-	if len(s)%16 != 0 {
-		return nil
-	}
-	out := make([]uint64, 0, len(s)/16)
-	for i := 0; i < len(s); i += 16 {
-		raw, err := hex.DecodeString(s[i : i+16])
-		if err != nil {
-			return nil
-		}
-		out = append(out, binary.LittleEndian.Uint64(raw))
-	}
-	return out
-}
-
-// doneLine is one "ALLOYCHECK1 done" report from a check run.
-type doneLine struct {
-	draws []uint64
-	fail  bool
-	msg   string
-}
-
-func parseDone(output string) (doneLine, bool) {
-	for _, line := range strings.Split(output, "\n") {
-		rest, ok := strings.CutPrefix(line, "ALLOYCHECK1 done ")
-		if !ok {
-			continue
-		}
-		hexPart, rest, _ := strings.Cut(rest, " ")
-		verdict, quoted, _ := strings.Cut(rest, " ")
-		msg := quoted
-		if u, err := strconv.Unquote(quoted); err == nil {
-			msg = u
-		}
-		return doneLine{draws: unhexTape(hexPart), fail: verdict == "fail", msg: msg}, true
-	}
-	return doneLine{}, false
-}
-
-func hasBegin(output string) bool {
-	for _, line := range strings.Split(output, "\n") {
-		if line == "ALLOYCHECK1 begin" {
-			return true
-		}
-	}
-	return false
-}
-
-// stripProtocol drops check protocol lines from output printed for a
-// plain result.
-func stripProtocol(output string) string {
-	var b strings.Builder
-	for _, line := range strings.SplitAfter(output, "\n") {
-		if strings.HasPrefix(line, "ALLOYCHECK1") {
-			continue
-		}
-		b.WriteString(line)
-	}
-	return b.String()
+// checkRun is what a test program has told of the property check of one run.
+type checkRun struct {
+	began, done, fail bool
+	msg               string // of g.Fail
+	draws             []uint64
 }
 
 // normalizeDigits replaces each run of digits with one "#", so a panic
@@ -281,9 +227,9 @@ func normalizeDigits(s string) string {
 
 // attemptSignature names a failure the way shrink compares it: the
 // failure message, or the first panic line with digits normalised.
-func attemptSignature(output string, done doneLine, hasDone bool) string {
-	if hasDone && done.fail {
-		return done.msg
+func attemptSignature(output string, run checkRun) string {
+	if run.done && run.fail {
+		return run.msg
 	}
 	for _, line := range strings.Split(output, "\n") {
 		if strings.HasPrefix(line, "panic:") {
@@ -291,7 +237,7 @@ func attemptSignature(output string, done doneLine, hasDone bool) string {
 		}
 	}
 	for _, line := range strings.Split(output, "\n") {
-		if line != "" && !strings.HasPrefix(line, "ALLOYCHECK1") {
+		if line != "" {
 			return normalizeDigits(strings.TrimSpace(line))
 		}
 	}
@@ -318,9 +264,8 @@ func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt
 	p.runOnce(r)
 	r.attempt = nil
 	a.output, a.timedOut = r.out, r.stopped
-	var done doneLine
-	done, a.hasDone = parseDone(a.output)
-	a.draws = done.draws
+	done := r.seen
+	a.hasDone, a.draws = done.done, done.draws
 	a.failed = r.failed && !a.timedOut // by t too
 	if a.failed {
 		for _, why := range []string{done.msg, r.why} {
@@ -328,7 +273,7 @@ func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt
 				a.output += "    " + why + "\n"
 			}
 		}
-		a.signature = attemptSignature(a.output, done, a.hasDone)
+		a.signature = attemptSignature(a.output, done)
 	}
 	return a
 }
@@ -357,7 +302,7 @@ func (p *testPackage) replay(r *testResult) {
 		return
 	}
 	a := p.attempt(r, tape, seed)
-	r.out, r.failed = stripProtocol(a.output), a.failed || a.timedOut
+	r.out, r.failed = a.output, a.failed || a.timedOut
 	if a.failed {
 		r.check = &checkFailure{inputs: 1, output: r.out, token: r.replay}
 	}
@@ -375,10 +320,11 @@ func (p *testPackage) search(r *testResult) {
 			return a.failed && !a.timedOut, a.signature, a.output
 		}, cloneTape(tape), sig)
 		final := p.attempt(r, shrunk, seed)
-		r.check = &checkFailure{inputs: inputs, shrunk: count, output: stripProtocol(final.output), token: EncodeToken(seed, shrunk)}
+		r.check = &checkFailure{inputs: inputs, shrunk: count, output: final.output, token: EncodeToken(seed, shrunk)}
 		r.failed, r.skip = true, false
 	}
-	done, hasDone := parseDone(first)
+	done := r.seen
+	hasDone := done.done
 	switch {
 	case hasDone && !done.fail, skip:
 		if failed {
