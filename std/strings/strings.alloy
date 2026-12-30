@@ -87,27 +87,29 @@ func IndexAny(s string, chars string) int {
 		return -1
 	}
 	// ASCII bytes never occur inside a multi-byte UTF-8 sequence, so the
-	// first byte hit is the first rune hit.
-	best := -1
-	for j := 0; j < len(chars); j++ {
-		b := chars[j]
-		dup := false
-		for k := 0; k < j; k++ {
-			if chars[k] == b {
-				dup = true
-				break
+	// first byte hit is the first rune hit. Each byte is looked for in a window
+	// of s, which grows: one that isn't in s must not cost a scan of all of s
+	// when another is near, or a loop over the pieces of s would be quadratic.
+	p := str_ptr(s)
+	at := 0
+	window := 64
+	for at < len(s) {
+		n := min(window, len(s) - at)
+		found := false
+		for j := 0; j < len(chars) && n > 0; j++ {
+			q := memchr(ptr_add(p, at), int32(chars[j]), uint(n))
+			if !ptr_is_null(q) {
+				found = true
+				n = ptr_sub(q, p) - at // the rest only matter before this one
 			}
 		}
-		if dup {
-			continue
+		if found {
+			return at + n
 		}
-		if best < 0 {
-			best = IndexByte(s, b)
-		} else if i := IndexByte(s[:best], b); i >= 0 {
-			best = i
-		}
+		at += n
+		window *= 2
 	}
-	return best
+	return -1
 }
 
 // LastIndex is the byte position of the last sub in s, or -1.
