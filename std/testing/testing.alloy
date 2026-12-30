@@ -86,12 +86,14 @@ func (t mut T) Fail() {
 // Uses: stdio, process
 func (t mut T) Fatal(msg string) {
 	t.__line(msg)
+	rt_test_end()
 	os.Exit(1)
 }
 
 // FailNow ends the test at once as failed.
 // Uses: process
 func (t mut T) FailNow() {
+	rt_test_end()
 	os.Exit(1)
 }
 
@@ -131,8 +133,21 @@ func (t mut T) MaxAllocs(limit int, f func()) {
 	}
 }
 
-// __done ends a test's process with its result.
-func __done(t T) {
+extern func rt_test_begin()
+extern func rt_test_end()
+
+// RunBegin is what "alloyc test" calls before a test.
+// Uses: process
+func RunBegin() T {
+	rt_test_begin()
+	return T{}
+}
+
+// RunEnd is what "alloyc test" calls after a test, which can only pass by
+// getting here.
+// Uses: process
+func RunEnd(t T) {
+	rt_test_end()
 	if t.failed {
 		os.Exit(1)
 	}
@@ -324,6 +339,7 @@ func (t mut T) Check(f func(mut Tape)) {
 	}
 	_ = os.Stdout().WriteString("ALLOYCHECK1 done " + __hexDraws(g.draws) + " " + verdict + " " + strconv.Quote(msg) + "\n")
 	if attempt {
+		rt_test_end()
 		if g.failed {
 			os.Exit(1)
 		}

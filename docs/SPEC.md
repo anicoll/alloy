@@ -632,8 +632,12 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `alloyc test`, each in its own process with the package directory as the
   working directory. `t.Errorf`, `t.Fatalf` and `t.Logf` are expanded like the
   `fmt` functions.
-- `alloyc test -run name` picks tests; `-parallel n` runs up to n at once
-  (they are separate processes, reported in order).
+- `alloyc test` builds packages and runs tests side by side, as many as there are
+  CPUs or `-parallel n` says, and reports them in order. A test passes only by
+  returning: one that ends the program, with any status, has failed.
+  `-timeout` stops a test after that long, by default a minute, and prints what
+  it wrote. `-run name` picks tests; it is an error if no package has one.
+- Tests are built with `-O0`, which is quickest, unless `-O` is given.
 - Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
   timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
   `-O3` unless `-O` is given), one at a time, after the tests pass.

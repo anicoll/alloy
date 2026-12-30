@@ -1,18 +1,15 @@
 package driver
 
 import (
-	"bytes"
-	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // Replay tokens carry one property-check failure: the scheduler seed it
@@ -301,9 +298,12 @@ func attemptSignature(output string, done doneLine, hasDone bool) string {
 	return ""
 }
 
-// attempt is one check run in attempt mode: a child process forked with
-// the tape and seed as arguments, the seed also in its environment.
+// attempt is one check run in attempt mode: a process of its own that is given
+// the tape, and the seed for the order of its tasks.
 type attempt struct {
+	tape []uint64
+	seed uint64
+
 	failed    bool
 	signature string
 	output    string
@@ -312,29 +312,103 @@ type attempt struct {
 	timedOut  bool
 }
 
-func runAttempt(o *Options, t TestOptions, name string, tape []uint64, seed uint64) attempt {
-	ctx, cancel := context.WithTimeout(context.Background(), t.Timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, o.Out, name, "--check", tapeHex(tape), strconv.FormatUint(seed, 10))
-	cmd.Dir = o.Input
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	cmd.WaitDelay = time.Second
-	cmd.Env = envWithSeed(seed)
-	err := cmd.Run()
-	res := attempt{output: out.String(), timedOut: ctx.Err() != nil}
+func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt {
+	a := attempt{tape: tape, seed: seed}
+	p.runOnce(r, &a)
+	a.output, a.timedOut = r.out, r.timedOut
 	var done doneLine
-	done, res.hasDone = parseDone(res.output)
-	if res.hasDone {
-		res.draws = done.draws
-		res.failed = done.fail
-	} else if err != nil && !res.timedOut {
-		res.failed = true
+	done, a.hasDone = parseDone(a.output)
+	if a.hasDone {
+		a.draws = done.draws
+		a.failed = done.fail
+	} else {
+		a.failed = r.failed && !a.timedOut
 	}
-	if res.failed {
-		res.signature = attemptSignature(res.output, done, res.hasDone)
+	if a.failed {
+		a.signature = attemptSignature(a.output, done, a.hasDone)
 	}
-	return res
+	return a
+}
+
+// checkFailure is how a property check failed.
+type checkFailure struct {
+	inputs int
+	shrunk int
+	output string
+	token  string
+}
+
+func (c *checkFailure) report(w io.Writer, name string) {
+	fmt.Fprintf(w, "--- FAIL: %s (after %d inputs, shrunk %d times)\n%s", name, c.inputs, c.shrunk, c.output)
+	if c.output != "" && !strings.HasSuffix(c.output, "\n") {
+		fmt.Fprintln(w)
+	}
+	fmt.Fprintf(w, "    again: alloyc test -run %s -replay %s\n", name, c.token)
+}
+
+// replay runs the one attempt that a token holds.
+func (p *testPackage) replay(r *testResult) {
+	seed, tape, err := DecodeToken(p.t.Replay)
+	if err != nil {
+		r.failed, r.out = true, err.Error()+"\n"
+		return
+	}
+	a := p.attempt(r, tape, seed)
+	r.out, r.failed = stripProtocol(a.output), a.failed || a.timedOut
+	if a.failed {
+		r.check = &checkFailure{inputs: 1, output: r.out, token: p.t.Replay}
+	}
+}
+
+// search goes on after the first run of a test, which has called t.Check: it
+// tries many tapes, one attempt at a time, and shrinks one that fails.
+func (p *testPackage) search(r *testResult) {
+	first, failed := r.out, r.failed
+	seed := seedForAttempts(p.t)
+	// shrink shrinks a tape known to fail with sig and records the report for it.
+	shrink := func(tape []uint64, sig string, inputs int) {
+		shrunk, count := shrinkTape(func(tape []uint64) (bool, string, string) {
+			a := p.attempt(r, tape, seed)
+			return a.failed && !a.timedOut, a.signature, a.output
+		}, cloneTape(tape), sig)
+		final := p.attempt(r, shrunk, seed)
+		r.check = &checkFailure{inputs: inputs, shrunk: count, output: stripProtocol(final.output), token: EncodeToken(seed, shrunk)}
+	}
+	done, hasDone := parseDone(first)
+	switch {
+	case hasDone && !done.fail:
+		if failed {
+			return // outside the check
+		}
+		inputs := p.t.Inputs
+		if inputs < 1 {
+			inputs = 100
+		}
+		for i := range inputs {
+			tape := searchTape(seed, i)
+			a := p.attempt(r, tape, seed)
+			if a.timedOut {
+				return // as r says
+			}
+			if a.failed {
+				if a.hasDone {
+					tape = a.draws
+				}
+				shrink(tape, a.signature, i+1)
+				return
+			}
+		}
+	default: // it failed, or it panicked and never was done
+		if a := p.attempt(r, done.draws, seed); a.failed && !a.timedOut {
+			shrink(done.draws, a.signature, 1)
+			return
+		}
+		failed = true
+		if hasDone {
+			r.note = fmt.Sprintf("    note: did not reproduce under ALLOY_SCHED_SEED=%d\n", seed)
+		}
+	}
+	r.out, r.failed, r.timedOut = first, failed, false
 }
 
 // envWithSeed is the process environment with ALLOY_SCHED_SEED set to

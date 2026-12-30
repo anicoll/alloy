@@ -7,6 +7,20 @@ promises.
 
 ## [Unreleased]
 
+### Changed
+
+- `alloyc test` uses every CPU: it builds packages side by side and runs as many
+  tests at once as there are CPUs. The tests of `examples` take 2.3 s in place of
+  14.4 s after a change. Tests that need the ones before them, or that use the same
+  file or port, need `-parallel 1`, which was the default.
+- `alloyc test` builds with `-O0` in place of `-O1`. Give `-O1` to `-O3` if tests
+  that compute a lot got slower.
+- A test that ends the program fails, also with `os.Exit(0)`. It used to pass, even
+  after `t.Error`.
+- `alloyc test -run name` fails if no package has such a test.
+- A test that `-timeout` stops prints what it had written and, on Linux, where it
+  was if it was computing.
+
 ### Added
 
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that

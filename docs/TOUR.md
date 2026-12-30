@@ -825,7 +825,12 @@ buffer any of them.
 Tests are functions `func TestX(t mut testing.T)` in files ending
 `_test.alloy`. `alloyc test` runs them, `alloyc test ./...` runs those of every
 directory below. `t` has `Error`, `Errorf`, `Fatal`, `Fatalf`, `Log`, `Logf`,
-`Fail`, `FailNow` and `Failed`. Each test runs in its own process.
+`Fail`, `FailNow` and `Failed`. Each test runs in its own process, and as many
+at once as there are CPUs. Two tests that write the same file or listen on the
+same port get in each other's way, unless `-parallel 1` runs them one by one.
+
+Tests are built without optimisation, which is quicker. For tests that compute a
+lot, `alloyc test -O2` may be.
 
 `func BenchX(b mut testing.B)` does its work `b.N` times and is timed by
 `alloyc test -bench .`.
