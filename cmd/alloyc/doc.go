@@ -38,9 +38,9 @@ func docCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "alloyc:", err)
 		return 1
 	}
-	var unknown []string
+	var unknown, unknownUses []string
 	if p.Dir != "" {
-		if unknown, _, _, err = addFacts(p, io.Discard); err != nil {
+		if unknown, _, unknownUses, err = addFacts(p, io.Discard); err != nil {
 			fmt.Fprintf(os.Stderr, "alloyc: can't say what the functions borrow; alloyc doc -lends %s says why\n", args[0])
 		}
 	}
@@ -54,17 +54,27 @@ func docCommand(args []string) int {
 	// The comments may be of someone else's module.
 	fmt.Print(diag.Escape(p.Text(found)))
 	if symbol != "" {
-		unknown = slices.DeleteFunc(unknown, func(n string) bool {
-			return !slices.ContainsFunc(found, func(s doc.Symbol) bool { return s.Name == n })
-		})
+		keep := func(names []string) []string {
+			return slices.DeleteFunc(names, func(n string) bool {
+				return !slices.ContainsFunc(found, func(s doc.Symbol) bool { return s.Name == n })
+			})
+		}
+		unknown, unknownUses = keep(unknown), keep(unknownUses)
 	}
 	noteUnknown(unknown)
+	noteUnknownUses(unknownUses)
 	return 0
 }
 
 func noteUnknown(names []string) {
 	if len(names) > 0 {
 		fmt.Fprintln(os.Stderr, "alloyc: what these borrow isn't known, as the package doesn't use them itself:", strings.Join(names, ", "))
+	}
+}
+
+func noteUnknownUses(names []string) {
+	if len(names) > 0 {
+		fmt.Fprintln(os.Stderr, "alloyc: what these use isn't known, as the package doesn't use them itself:", strings.Join(names, ", "))
 	}
 }
 

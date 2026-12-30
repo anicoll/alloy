@@ -40,8 +40,8 @@ func TestDocUses(t *testing.T) {
 	if status != 0 || !strings.Contains(text, "Uses (found): files, through os.ReadTextFile") {
 		t.Errorf("status %d, no Uses line in\n%s", status, text)
 	}
-	if strings.Contains(note, "what these use isn't known") {
-		t.Errorf("doc printed the uses note: %q", note)
+	if !strings.Contains(note, "what these use isn't known, as the package doesn't use them itself: Count\n") {
+		t.Errorf("doc didn't print the uses note: %q", note)
 	}
 
 	list, note, status := output(t, "-uses", lib)
@@ -78,5 +78,22 @@ func Count[T any](xs []T) int { return len(xs) }
 		if _, note, status := output(t, args...); status != 2 || !strings.Contains(note, "usage:") {
 			t.Errorf("%q: status %d, %q", args, status, note)
 		}
+	}
+}
+
+// TestDocUsesGoFuncValue: a function starting a caller-supplied func value
+// as a task is unknown, and listing it does not panic in the lends merging.
+func TestDocUsesGoFuncValue(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "gofuncval.alloy")
+	if err := os.WriteFile(file, []byte("package gofuncval\n\n// GoVal starts a caller-supplied function value as a task.\nfunc GoVal(f func()) { go f() }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list, note, status := output(t, "-uses", dir)
+	if status != 0 {
+		t.Fatalf("status %d, stderr %q", status, note)
+	}
+	if !strings.Contains(list, "GoVal: unknown; more may be used through a function value, an interface, or C code\n") {
+		t.Errorf("GoVal not listed unknown:\n%s", list)
 	}
 }

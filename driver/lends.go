@@ -47,10 +47,21 @@ func Document(dir string, errs io.Writer) (map[ast.Pos]Lent, map[ast.Pos]check.F
 			all[f.Pos] = f
 			continue
 		}
+		// Two functions at one place (a go or defer body, say) may lend
+		// through different numbers of locals: only the parts both have
+		// can be merged, the rest is left out rather than indexing past.
 		for i := range f.Lends.Result {
+			if i >= len(g.Lends.Result) {
+				break
+			}
 			g.Lends.Result[i] |= f.Lends.Result[i]
+			if i >= len(f.Lends.Store) || i >= len(g.Lends.Store) {
+				continue
+			}
 			for j := range f.Lends.Store[i] {
-				g.Lends.Store[i][j] |= f.Lends.Store[i][j]
+				if j < len(g.Lends.Store[i]) {
+					g.Lends.Store[i][j] |= f.Lends.Store[i][j]
+				}
 			}
 		}
 	}
@@ -65,6 +76,9 @@ func lends(f *mir.Func) []string {
 	list := func(parts []hir.Part) string {
 		var out []string
 		for i, p := range parts {
+			if i+1 >= len(f.Locals) {
+				continue
+			}
 			l := f.Locals[i+1]
 			switch p {
 			case hir.Itself:
@@ -82,6 +96,9 @@ func lends(f *mir.Func) []string {
 		out = append(out, "borrows "+s)
 	}
 	for i, parts := range f.Lends.Store {
+		if i+1 >= len(f.Locals) {
+			continue
+		}
 		if s := list(parts); s != "" {
 			out = append(out, f.Locals[i+1].Name+" keeps "+s)
 		}
