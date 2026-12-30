@@ -239,25 +239,61 @@ func RunEnd(t T) {
 }
 
 // Tape is the input source of one check run: a list of draws handed out in
-// order. A draw past the end of the tape reads as 0, so removing draws from
-// a tape is always a valid smaller check, and draw 0 gives the simplest
-// value of every mapping below.
+// order. In a search the draws are random, and now and then an edge: the least
+// or most that was asked for, a number next to those, 0, 1 or -1. In a replay a
+// draw past the end of the tape reads as 0, so removing draws from a tape is
+// always a valid smaller check, and draw 0 gives the simplest value of every
+// mapping below. A run has at most 65536 draws; all after them are 0.
 type Tape struct {
 	tape   []uint64
 	pos    int
+	random bool // draws past the tape are chosen from state
+	state  uint64
 	failed bool
 	msg    string
 }
 
-// next hands out the next draw and records it.
-func (g mut Tape) next() uint64 {
+const __maxDraws = 65536
+
+func (g mut Tape) rand() uint64 {
+	g.state += 0x9E3779B97F4A7C15
+	z := g.state
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E9B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return z ^ (z >> 31)
+}
+
+// next hands out the next draw and records it. One that is chosen here is one
+// of the first k edges one time in five.
+func (g mut Tape) next(edges [7]uint64, k int) uint64 {
+	if g.pos >= __maxDraws {
+		return 0
+	}
 	v := uint64(0)
 	if g.pos < len(g.tape) {
 		v = g.tape[g.pos]
+	} else if g.random {
+		v = g.rand()
+		if k > 0 && g.rand() % 5 == 0 {
+			v = edges[int(g.rand() % uint64(k))]
+		}
 	}
 	rt_check_draw(v)
 	g.pos++
 	return v
+}
+
+// below draws a number from 0 to n-1, n being at least 1.
+func (g mut Tape) below(n uint64) uint64 {
+	edges := [7]uint64{}
+	edges[1] = n - 1
+	k := 2
+	if n > 3 {
+		edges[2] = 1
+		edges[3] = n - 2
+		k = 4
+	}
+	return g.next(edges, k) % n
 }
 
 // Fail records msg as the reason this run failed. Only the first counts.
@@ -275,16 +311,30 @@ func (g mut Tape) Int(lo int, hi int) int {
 		panic("testing: Tape.Int needs hi >= lo")
 	}
 	span := uint64(hi) - uint64(lo) + 1
-	d := g.next()
+	// The draw d stands for lo+d%span, or for d itself when that is every int.
+	base := uint64(lo)
+	if span == 0 {
+		base = 0
+	}
+	near := [7]int{lo, hi, lo + 1, hi - 1, 0, 1, -1}
+	edges := [7]uint64{}
+	k := 0
+	for _, v := range near {
+		if v >= lo && v <= hi {
+			edges[k] = uint64(v) - base
+			k++
+		}
+	}
+	d := g.next(edges, k)
 	if span == 0 {
 		return int(d)
 	}
-	return lo + int(d%span)
+	return lo + int(d % span)
 }
 
 // Bool draws true or false, true when the draw is odd.
 func (g mut Tape) Bool() bool {
-	return g.next()%2 == 1
+	return g.below(2) == 1
 }
 
 // Bytes draws a slice of at most max bytes.
@@ -292,10 +342,10 @@ func (g mut Tape) Bytes(max int) []byte {
 	if max < 0 {
 		panic("testing: Tape.Bytes needs max >= 0")
 	}
-	n := int(g.next() % uint64(max+1))
+	n := int(g.below(uint64(max) + 1))
 	out := make([]byte, 0, n)
 	for i := 0; i < n; i++ {
-		out.append(byte(g.next() % 256))
+		out.append(byte(g.below(256)))
 	}
 	return out
 }
@@ -313,7 +363,7 @@ func (g mut Tape) Pick[T any](xs []T) T {
 	if len(xs) == 0 {
 		panic("testing: Tape.Pick of an empty list")
 	}
-	return xs[int(g.next()%uint64(len(xs)))].clone()
+	return xs[int(g.below(uint64(len(xs))))].clone()
 }
 
 // List draws a slice of at most max elements, each drawn by f.
@@ -321,7 +371,7 @@ func (g mut Tape) List[T any](max int, f func(mut Tape) T) []T {
 	if max < 0 {
 		panic("testing: Tape.List needs max >= 0")
 	}
-	n := int(g.next() % uint64(max+1))
+	n := int(g.below(uint64(max) + 1))
 	out := make([]T, 0, n)
 	for i := 0; i < n; i++ {
 		out.append(f(g))
@@ -372,10 +422,19 @@ func (t T) Check(f func(mut Tape)) {
 	n := 0
 	given := rt_test_tape(n)
 	tape := []uint64{}
+	random := false
+	state := uint64(0)
 	if n >= 0 {
-		tape = __unhex(__str_copy(given, n))
+		// "+" and the draws, or "*" and where random draws start.
+		s := __str_copy(given, n)
+		if s[0] == '*' {
+			random = true
+			state = __unhex(s[1:len(s)])[0]
+		} else {
+			tape = __unhex(s[1:len(s)])
+		}
 	}
-	g := Tape{tape: tape, pos: 0, failed: false, msg: ""}
+	g := Tape{tape: tape, pos: 0, random: random, state: state, failed: false, msg: ""}
 	f(g)
 	if g.failed {
 		rt_check_done(str_ptr(g.msg), len(g.msg))

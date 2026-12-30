@@ -239,7 +239,7 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 	letter := map[apart]rune{inCopy: 'c', inProcess: 'p', inGroup: 'g'}[how]
 	tape := "-"
 	if r.attempt != nil {
-		tape = "+" + tapeHex(r.attempt.tape)
+		tape = r.attempt.input
 	}
 	w.turn++
 	r.seen = checkRun{}

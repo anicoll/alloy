@@ -91,20 +91,16 @@ func DecodeToken(s string) (seed uint64, tape []uint64, err error) {
 	return seed, tape, nil
 }
 
-// searchTape makes the tape for search input i under seed: 64 draws from
-// a splitmix64 mixer, so the same seed tries the same inputs on any
-// machine.
-func searchTape(seed uint64, i int) []uint64 {
-	state := seed + 0x9E3779B97F4A7C15*uint64(i+1)
-	tape := make([]uint64, 64)
-	for j := range tape {
-		state += 0x9E3779B97F4A7C15
-		z := state
+// inputState is where the random draws of search input i start under seed. It is
+// a hash of both, so that no two inputs are stretches of one sequence, and the
+// same seed tries the same inputs on any machine.
+func inputState(seed uint64, i int) uint64 {
+	mix := func(z uint64) uint64 {
 		z = (z ^ (z >> 30)) * 0xBF58476D1CE4E9B9
 		z = (z ^ (z >> 27)) * 0x94D049BB133111EB
-		tape[j] = z ^ (z >> 31)
+		return z ^ (z >> 31)
 	}
-	return tape
+	return mix(mix(seed+0x9E3779B97F4A7C15) + uint64(i))
 }
 
 const maxShrinkAttempts = 512
@@ -244,11 +240,12 @@ func attemptSignature(output string, run checkRun) string {
 	return ""
 }
 
-// attempt is one check run in attempt mode: the test is given the tape, and the
-// seed for the order of its tasks.
+// attempt is one check run in attempt mode: the test is given the draws, as
+// "+" and a tape or "*" and the state random ones start from, and the seed for
+// the order of its tasks.
 type attempt struct {
-	tape []uint64
-	seed uint64
+	input string
+	seed  uint64
 
 	failed    bool
 	signature string
@@ -258,8 +255,8 @@ type attempt struct {
 	timedOut  bool
 }
 
-func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt {
-	a := attempt{tape: tape, seed: seed}
+func (p *testPackage) attempt(r *testResult, input string, seed uint64) attempt {
+	a := attempt{input: input, seed: seed}
 	r.attempt = &a
 	p.runOnce(r)
 	r.attempt = nil
@@ -301,7 +298,7 @@ func (p *testPackage) replay(r *testResult) {
 		r.failed, r.out = true, err.Error()+"\n"
 		return
 	}
-	a := p.attempt(r, tape, seed)
+	a := p.attempt(r, "+"+tapeHex(tape), seed)
 	r.out, r.failed = a.output, a.failed || a.timedOut
 	if a.failed {
 		r.check = &checkFailure{inputs: 1, output: r.out, token: r.replay}
@@ -316,10 +313,10 @@ func (p *testPackage) search(r *testResult) {
 	// shrink shrinks a tape known to fail with sig and records the report for it.
 	shrink := func(tape []uint64, sig string, inputs int) {
 		shrunk, count := shrinkTape(func(tape []uint64) (bool, string, string) {
-			a := p.attempt(r, tape, seed)
+			a := p.attempt(r, "+"+tapeHex(tape), seed)
 			return a.failed && !a.timedOut, a.signature, a.output
 		}, cloneTape(tape), sig)
-		final := p.attempt(r, shrunk, seed)
+		final := p.attempt(r, "+"+tapeHex(shrunk), seed)
 		r.check = &checkFailure{inputs: inputs, shrunk: count, output: final.output, token: EncodeToken(seed, shrunk)}
 		r.failed, r.skip = true, false
 	}
@@ -336,23 +333,19 @@ func (p *testPackage) search(r *testResult) {
 		}
 		left := !hasDone // t.Skip has left out all inputs so far
 		for i := range inputs {
-			tape := searchTape(seed, i)
-			a := p.attempt(r, tape, seed)
+			a := p.attempt(r, "*"+tapeHex([]uint64{inputState(seed, i)}), seed)
 			if a.timedOut {
 				return // as r says
 			}
 			if a.failed {
-				if a.hasDone {
-					tape = a.draws
-				}
-				shrink(tape, a.signature, i+1)
+				shrink(a.draws, a.signature, i+1)
 				return
 			}
 			left = left && r.skip
 		}
 		skip = left || hasDone && skip
 	default: // it failed, or it panicked and never was done
-		if a := p.attempt(r, done.draws, seed); a.failed && !a.timedOut {
+		if a := p.attempt(r, "+"+tapeHex(done.draws), seed); a.failed && !a.timedOut {
 			shrink(done.draws, a.signature, 1)
 			return
 		}

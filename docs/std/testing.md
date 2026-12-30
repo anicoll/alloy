@@ -373,9 +373,11 @@ type Tape struct { /* unexported fields */ }
 ```
 
 Tape is the input source of one check run: a list of draws handed out in
-order. A draw past the end of the tape reads as 0, so removing draws from
-a tape is always a valid smaller check, and draw 0 gives the simplest
-value of every mapping below.
+order. In a search the draws are random, and now and then an edge: the least
+or most that was asked for, a number next to those, 0, 1 or -1. In a replay a
+draw past the end of the tape reads as 0, so removing draws from a tape is
+always a valid smaller check, and draw 0 gives the simplest value of every
+mapping below. A run has at most 65536 draws; all after them are 0.
 
 ```
 func (g mut Tape) Bool() bool

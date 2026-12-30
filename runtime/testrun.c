@@ -4,7 +4,8 @@
 //
 //	c 12 7 5 T  run test 12 in a copy of this process, as turn 7, with the task
 //	            order of seed 5, or of ALLOY_SCHED_SEED if it is 0. T is "-", or
-//	            "+" and the tape for one attempt of its property check
+//	            for one attempt of its property check "+" and the tape, or "*"
+//	            and where to start random draws
 //	g 12 7 5 T  the same in this process, and go on after it
 //	p 12 7 5 T  the same, but it is the only one, and what it leaves running is stopped
 //	B 7 0   it has begun a property check
@@ -182,7 +183,7 @@ static void begin(const order *o) {
   current = o->turn;
   if (rt_seeded_on) rt_sched_seed(o->seed ? o->seed : strtoull(getenv("ALLOY_SCHED_SEED"), NULL, 10));
   free(tape);
-  tape = *o->tape == '+' ? strdup(o->tape + 1) : NULL;
+  tape = *o->tape == '-' ? NULL : strdup(o->tape);
   report('S', getpid());  // before what it reports itself
   snprintf(s, sizeof s, "%s/%d.out", dir, o->test);
   int fd = open(s, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);

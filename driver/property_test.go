@@ -95,18 +95,26 @@ func TestShrinkToTwo(t *testing.T) {
 	}
 }
 
-func TestSearchTapeDeterministic(t *testing.T) {
-	a := searchTape(7, 0)
-	if len(a) != 64 {
-		t.Fatalf("tape has %d draws, want 64", len(a))
+func TestInputState(t *testing.T) {
+	// Each input draws from its state in steps of the splitmix64 increment, so
+	// inputs share draws only if their states are a few steps apart.
+	var states []uint64
+	for _, seed := range []uint64{0, 7, 8} {
+		for i := range 1000 {
+			states = append(states, inputState(seed, i))
+		}
 	}
-	if !slices.Equal(a, searchTape(7, 0)) {
-		t.Error("same seed and index gave different tapes")
+	gamma := uint64(0x9E3779B97F4A7C15)
+	seen := map[uint64]bool{}
+	for _, s := range states {
+		for k := range uint64(256) {
+			if seen[s+k*gamma] || seen[s-k*gamma] {
+				t.Fatalf("two inputs overlap within %d draws", k)
+			}
+		}
+		seen[s] = true
 	}
-	if slices.Equal(a, searchTape(7, 1)) {
-		t.Error("different input indexes gave the same tape")
-	}
-	if slices.Equal(a, searchTape(8, 0)) {
-		t.Error("different seeds gave the same tape")
+	if inputState(7, 3) != inputState(7, 3) {
+		t.Error("same seed and index gave different states")
 	}
 }

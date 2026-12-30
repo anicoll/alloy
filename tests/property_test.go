@@ -362,6 +362,82 @@ func TestKilled(t mut testing.T) {
 		}
 	})
 
+	t.Run("inputs differ and try the edges", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, `package main
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"testing"
+)
+
+func main() {}
+
+func TestDraws(t mut testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		line := ""
+		for i := 0; i < 100; i++ {
+			line += fmt.Sprintf("%d ", g.Int(0, 1000000000000))
+		}
+		line += fmt.Sprintf("| %d %d %d %d %d", g.Int(1, 65536), g.Int(math.MinInt, math.MaxInt), len(g.Bytes(40)), g.Int(-5, 5), g.Int(3, 3))
+		os.AppendFile("draws.txt", line+"\n").unwrap()
+	})
+}
+`)
+		out, code := run(dir, "-inputs", "300", ".")
+		if code != 0 {
+			t.Fatalf("exit %d:\n%s", code, out)
+		}
+		src, err := os.ReadFile(filepath.Join(dir, "draws.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(src)), "\n")[1:] // the first is all zeros
+		if len(lines) != 300 {
+			t.Fatalf("%d inputs, want 300", len(lines))
+		}
+		seen := map[string]int{}
+		late := false
+		var edges [5]map[string]bool
+		for i := range edges {
+			edges[i] = map[string]bool{}
+		}
+		for n, l := range lines {
+			head, tail, _ := strings.Cut(l, "|")
+			for i, v := range strings.Fields(head) {
+				if len(v) < 8 || v == "1000000000000" || v == "999999999999" {
+					continue // an edge
+				}
+				if m, ok := seen[v]; ok && m != n {
+					t.Fatalf("inputs %d and %d both drew %s", m, n, v)
+				}
+				seen[v] = n
+				late = late || i >= 64
+			}
+			for i, v := range strings.Fields(tail) {
+				edges[i][v] = true
+			}
+		}
+		if !late {
+			t.Error("the draws after the 64th are not random")
+		}
+		for i, want := range [][]string{
+			{"1", "2", "65535", "65536"},
+			{"-9223372036854775808", "-9223372036854775807", "9223372036854775806", "9223372036854775807", "0", "1", "-1"},
+			{"0", "1", "39", "40"},
+			{"-5", "-4", "-1", "0", "1", "4", "5"},
+			{"3"},
+		} {
+			for _, v := range want {
+				if !edges[i][v] {
+					t.Errorf("draw %d was never %s", i, v)
+				}
+			}
+		}
+	})
+
 	t.Run("token from another version is refused", func(t *testing.T) {
 		dir := write(t, repeatSrc)
 		v2 := "at1_" + base64.RawURLEncoding.EncodeToString([]byte{2, 0, 0})
