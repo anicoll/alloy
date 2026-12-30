@@ -39,6 +39,10 @@ type TestOptions struct {
 	Inputs int    // tapes to try for each property check; below 1 means 100
 	Replay string // token from a failing check; replay it instead of searching
 	Seed   uint64 // scheduler seed recorded in tokens, unless ALLOY_SCHED_SEED is set
+
+	// OptGiven keeps Options.Opt as it is. Without it a level of 0 is the
+	// default, and a package that calls t.MaxAllocs is built with -O1.
+	OptGiven bool
 }
 
 // TestDirs finds the directories at or under root that hold _test.alloy files.
@@ -443,6 +447,7 @@ func (p *testPackage) compile() error {
 	}
 	o := &p.o
 	o.Out, o.Emit, o.tests, o.countAllocs = filepath.Join(p.tmp, "tests"), "", true, true
+	o.raiseForAllocs = !p.t.OptGiven && o.Opt == 0
 	clock := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
 	prog, err := frontend(o, clock, stageAll)
 	if err != nil {
@@ -458,7 +463,8 @@ func (p *testPackage) compile() error {
 // of its check that failed.
 func (p *testPackage) again(r *testResult) string {
 	flags := ""
-	if p.o.Opt != 0 {
+	// A level that was raised for MaxAllocs is raised again without a flag.
+	if !p.o.raisedForAllocs && (p.o.Opt != 0 || p.t.OptGiven) {
 		flags += fmt.Sprintf(" -O%d", p.o.Opt)
 	}
 	if p.o.Sanitize != "" {

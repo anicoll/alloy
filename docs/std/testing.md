@@ -42,7 +42,8 @@ func BenchSum(b mut testing.B) {
 
 t.MaxAllocs(limit, f) runs f twice (once uncounted) and fails the test if
 the counted run allocates more than limit times; benchmarks print
-allocs/op and B/op. Only allocations Alloy code makes count.
+allocs/op and B/op. Only allocations Alloy code makes count. A package that
+calls MaxAllocs is tested at -O1 instead of -O0, unless -O is given.
 
 A property test calls t.Check once with a function that draws its inputs
 from a testing.Tape, and calls g.Fail(msg) when a rule breaks. "alloyc
@@ -331,6 +332,11 @@ when the counted run allocates more than limit times. Allocations by
 tasks f spawns count too (they run in this process); runtime-internal
 ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
 is not supported.
+
+The failure names the line of the first allocation over the limit, or for
+one inside std the line that called into std (on Linux). Unoptimised code
+allocates more, so "alloyc test" builds a package that calls MaxAllocs with
+-O1 unless -O says otherwise.
 
 Uses: stdio
 

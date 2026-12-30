@@ -678,7 +678,12 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   replay token holds the order along with the input.
 - `alloyc test -sanitize` and `-sanitize=thread` build the tests as `--sanitize` does
   a program. Each test gets a new process, so that leaks are laid to the right one.
-- Tests are built with `-O0`, which is quickest, unless `-O` is given.
+- Tests are built with `-O0`, which is quickest, unless `-O` is given. Without
+  `-O` a package whose tests call `t.MaxAllocs` is built with `-O1`, as `-O0`
+  keeps allocations that optimised code doesn't have. `t.MaxAllocs(limit, f)`
+  fails the test when `f` allocates more than `limit` times, and names the line
+  of the first allocation over it, or the line that called into std for one
+  there (on Linux).
 - Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
   timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
   `-O3` unless `-O` is given), one at a time, after the tests pass.

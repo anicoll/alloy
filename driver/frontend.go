@@ -555,6 +555,12 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	if upTo == stageCheck {
 		return nil, nil
 	}
+	// Unoptimised code allocates what -O1 removes, so a limit that holds in the
+	// program would fail its test. Only what is called is in p, so this sees
+	// calls from any package, and no method of the same name.
+	if o.raiseForAllocs && p.BySym["testing.T.MaxAllocs"] != nil {
+		o.Opt, o.raisedForAllocs = 1, true
+	}
 	if !o.NoMIROpt && o.Opt > 0 {
 		own.Improve(p)
 	}

@@ -39,7 +39,10 @@ static bool ct_over_set;  // under ct_over_lock
 static const char *ct_over_file;
 static int64_t ct_over_len, ct_over_line, ct_over_col;
 
-// First site past the limit wins, checked against the all-thread total.
+// First site past the limit wins, checked against the all-thread total. A site
+// in std says nothing to whoever wrote the test, so there the place is the
+// line that called into std, where the trace knows it: line is then 0, and
+// file holds file:line.
 static void ct_record_over(const char *file, int64_t len, int32_t line, int32_t col) {
   rt_spin_lock(&ct_over_lock);
   if (!ct_over_set) {
@@ -48,6 +51,15 @@ static void ct_record_over(const char *file, int64_t len, int32_t line, int32_t 
     ct_over_len = len;
     ct_over_line = line;
     ct_over_col = col;
+    if (len >= 4 && memcmp(file, "std/", 4) == 0) {
+      static char place[1024];  // under ct_over_lock
+      size_t n = rt_trace_user_place(place, sizeof place);
+      if (n > 0) {
+        ct_over_file = place;
+        ct_over_len = (int64_t)n;
+        ct_over_line = ct_over_col = 0;
+      }
+    }
   }
   rt_spin_unlock(&ct_over_lock);
 }

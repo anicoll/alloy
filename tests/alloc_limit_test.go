@@ -216,3 +216,81 @@ func TestTasksCount(t mut testing.T) {
 		t.Errorf("%.0f ns/op counted, %.0f uncounted:\n%s", counted, uncounted, out)
 	}
 }
+
+// Tests are built without optimisation, which keeps allocations that the
+// program doesn't have, so a package with a limit is built with -O1. An
+// allocation in std is named by the line that called into std.
+func TestAllocLimitLevel(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	dir := t.TempDir()
+	alloyc := filepath.Join(dir, "alloyc")
+	if out, err := exec.Command("go", "build", "-o", alloyc, "github.com/anicoll/alloy/cmd/alloyc").CombinedOutput(); err != nil {
+		t.Fatalf("building alloyc: %v\n%s", err, out)
+	}
+	src := `package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func words(s string) int {
+	n := 0
+	for _, w := range strings.Split(s, " ") {
+		n += len(w)
+	}
+	return n
+}
+
+func TestWords(t testing.T) {
+	s := "a b c d e"
+	atMost(t, 2, func() { testing.Keep(words(s)) })
+}
+
+func atMost(t testing.T, n int, f func()) {
+	t.MaxAllocs(n, f)
+}
+
+func TestOver(t testing.T) {
+	t.MaxAllocs(0, func() {
+		testing.Keep(strings.Repeat("ab", testing.Opaque(40)))
+	})
+}
+
+func TestProperty(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		g.Fail("always")
+	})
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "a_test.alloy"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		out, errOut, code := command(dir, "", time.Minute, alloyc, append(append([]string{"test", "-v"}, args...), ".")...)
+		if code != 1 {
+			t.Errorf("exit status %d, want 1", code)
+		}
+		return out + errOut
+	}
+	// TestOver's call of Repeat is on line 27.
+	out := run()
+	for _, want := range []string{"PASS: TestWords", "FAIL: TestOver", "a_test.alloy:27\n", "alloyc test -run TestProperty -replay"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "std/") {
+		t.Errorf("names a line in std:\n%s", out)
+	}
+	// A level that is given wins, also 0, and the command to see a failure
+	// again keeps it.
+	out = run("-O0")
+	for _, want := range []string{"FAIL: TestWords", "alloyc test -O0 -run TestProperty -replay"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("-O0: no %q in:\n%s", want, out)
+		}
+	}
+}
