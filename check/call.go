@@ -475,6 +475,9 @@ func (f *fn) preludeCall(pos ast.Pos, name string, args ...*opd) *opd {
 func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args []arg, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	c := f.c
 	name := fo.d.Name
+	if r := f.inConst(); r != nil {
+		return r
+	}
 	f.warnDeprecated(fo, pos)
 	c.noteFunc(fo, pos)
 	spread := len(args) > 0 && args[len(args)-1].spread
@@ -1058,6 +1061,9 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 func (f *fn) funcValue(fo *funcObj, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	f.c.noteFunc(fo, pos)
 	c := f.c
+	if r := f.inConst(); r != nil {
+		return r
+	}
 	if fo.d.Extern {
 		return f.bad(pos, "%s is a C function; wrap it in a func to use it as a value", fo.d.Name)
 	}
@@ -1380,6 +1386,9 @@ func (f *fn) runBody(params []ast.Param, lowered []*types.Type, body *ast.Block,
 	c.funcs = append(c.funcs, f.hf)
 }
 
+// maxPasses bounds checkBody. A test lowers it.
+var maxPasses = 200
+
 // checkBody checks a function until nothing new is learnt about what has to be
 // borrowed mutably (see info).
 func (c *checker) checkBody(in *inst) {
@@ -1393,13 +1402,19 @@ func (c *checker) checkBody(in *inst) {
 	}
 	inf := newInfo()
 	start := in.hf
-	for range 200 {
+	for pass := 1; ; pass++ {
 		inf.again = false
 		n, nf := len(c.d.Diags), len(c.funcs)
 		*start = hir.Func{Sym: start.Sym, Pos: d.Pos, Result: in.result, Detached: start.Detached, Lends: start.Lends, Clones: start.Clones}
 		f := &fn{c: c, tscope: tscope{pkg: in.obj.pkg, file: in.obj.file, env: in.env}, info: inf, hf: start, result: in.result, note: in.note}
 		f.runBody(params, in.params, d.Body, d)
 		if !inf.again {
+			break
+		}
+		if pass >= maxPasses {
+			// The last pass's result isn't settled, so it must not be built.
+			c.errf(d.Pos, "internal limit: checking %s didn't settle after %d passes", d.Name, pass).Help =
+				"this is a bug in the compiler; please report it, with this function"
 			break
 		}
 		c.dropFnDiags(n)
@@ -1500,7 +1515,7 @@ func (f *fn) goExpr(e *ast.Go) *opd {
 		if call, ok := o.x.(*hir.Call); ok {
 			h, args = f.once(call, e.Pos)
 		} else { // fmt.Println and the like
-			lit := &ast.FuncLit{Pos: e.Pos, Type: &ast.FuncType{Pos: e.Pos}, Body: &ast.Block{Pos: e.Pos, End: e.Pos, Stmts: []ast.Stmt{&ast.ExprStmt{X: e.Call}}}}
+			lit := f.synthLit(e, e.Pos, &ast.ExprStmt{X: e.Call})
 			h, args = f.lifted(lit, nil, true, false)
 		}
 	}
@@ -1620,7 +1635,7 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		if !isLit {
 			call = f.deferArgs(call)
 		}
-		lit = &ast.FuncLit{Pos: s.Pos, Type: &ast.FuncType{Pos: s.Pos}, Body: &ast.Block{Pos: s.Pos, End: s.Pos, Stmts: []ast.Stmt{&discard{call}}}}
+		lit = f.synthLit(s, s.Pos, &discard{call})
 	}
 	if home.defers != nil {
 		o := f.closure(lit, nil)
@@ -1643,6 +1658,19 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		return
 	}
 	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos})
+}
+
+// synthLit is the func literal that runs body for the go or defer statement at
+// key. Every pass gets the same one: what a pass learns about its captures is
+// recorded under it.
+func (f *fn) synthLit(key any, pos ast.Pos, body ast.Stmt) *ast.FuncLit {
+	lit := f.info.synth[key]
+	if lit == nil {
+		lit = &ast.FuncLit{Pos: pos, Type: &ast.FuncType{Pos: pos}}
+		f.info.synth[key] = lit
+	}
+	lit.Body = &ast.Block{Pos: pos, End: pos, Stmts: []ast.Stmt{body}}
+	return lit
 }
 
 // deferArgs evaluates a deferred call's arguments now, as Go does, for calls

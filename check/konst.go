@@ -309,7 +309,7 @@ func (c *checker) constValue(o *constObj, pos ast.Pos) *opd {
 		o.val = c.badOpd(pos)
 	case 0:
 		o.state = 1
-		f := &fn{c: c, tscope: tscope{pkg: o.pkg, file: o.file}, info: newInfo()}
+		f := c.constFn(tscope{pkg: o.pkg, file: o.file}, o.d.Pos, o.d.Name+" is not constant")
 		v := f.constDecl(o.d)
 		if o.state == 1 {
 			o.val, o.state = v, 2
@@ -318,8 +318,32 @@ func (c *checker) constValue(o *constObj, pos ast.Pos) *opd {
 	return o.val
 }
 
+// constFn is where a constant expression is checked. It is no function, but a
+// func literal or go written there needs one to hang from until it is refused.
+func (c *checker) constFn(s tscope, pos ast.Pos, refusal string) *fn {
+	return &fn{c: c, tscope: s, info: newInfo(), hf: &hir.Func{Sym: "const"}, konst: &konstExpr{pos, refusal}}
+}
+
+// konstExpr is where to say that a constant expression isn't one, and how.
+type konstExpr struct {
+	pos     ast.Pos
+	refusal string
+}
+
+// inConst refuses a function in a constant expression. The compiler doesn't run
+// one, and an array length is worked out before signatures are known.
+func (f *fn) inConst() *opd {
+	k := f.top().konst
+	if k == nil {
+		return nil
+	}
+	h := f.errf(k.pos, "%s", k.refusal)
+	h.Help = "a const is worked out by the compiler; make this a local variable, or a function that returns it"
+	return f.c.badOpd(k.pos)
+}
+
 func newInfo() *info {
-	return &info{mutBind: map[*ast.BindPat]bool{}, capMut: map[capKey]bool{}, localCaps: map[*ast.FuncLit][]capKey{}, wraps: map[capKey]*ast.FuncLit{}}
+	return &info{mutBind: map[*ast.BindPat]bool{}, capMut: map[capKey]bool{}, localCaps: map[*ast.FuncLit][]capKey{}, wraps: map[capKey]*ast.FuncLit{}, synth: map[any]*ast.FuncLit{}}
 }
 
 func (f *fn) constDecl(d *ast.ConstDecl) *opd {
