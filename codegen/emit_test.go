@@ -331,3 +331,60 @@ func TestPanic(t *testing.T) {
 	m.cur.Term = &mir.Panic{Msg: konst(sref, "bad"), Pos: pos}
 	expect(t, p.p, 2, `panic: bad t.alloy:7`)
 }
+
+// Dropping niche-enum members tests null at the member site (in dropMembers),
+// while a list of them goes through dropElems into the glue, whose own entry
+// test covers the nulls. Putting the test in dropAt instead splits blocks in
+// dropElems' loop and breaks its PHI nodes; this test must stay compilable.
+func TestDropNicheMembers(t *testing.T) {
+	p, m := start()
+	u, i := p.u, m.intT()
+	node := p.structT("Node", i)
+	boxNode := u.Box(node)
+	opt := p.enum("Option[*Node]", nil, []*types.Type{boxNode})
+	listT := u.List(opt)
+	holder := p.structT("Holder", opt, opt)
+
+	boxed := func(v int64) op {
+		raw := m.intr(u.RawPtr(node), hir.MemAlloc, []*types.Type{node}, m.n(1))
+		m.intr(m.void(), hir.PtrStore, nil, raw, m.n(v))
+		bx := m.let(boxNode, &mir.Cast{X: raw, To: boxNode})
+		return m.mv(bx)
+	}
+	some := func(bx op) id {
+		return m.let(opt, &mir.Aggregate{Type: opt, V: 1, Elems: []op{bx}})
+	}
+	none := func() id { return m.let(opt, &mir.Aggregate{Type: opt, V: 0}) }
+	payload := func(place mir.Place) op {
+		place.Proj = append(place.Proj, variant(1, 0, boxNode), deref(node), field(0, i))
+		return m.cp(place.Local, place.Proj...)
+	}
+
+	// []Option[*Node]{Some(11), None, Some(33)}, dropped as a whole.
+	arr := m.intr(u.RawPtr(opt), hir.MemAlloc, []*types.Type{opt}, m.n(3))
+	s1, s2, sn := some(boxed(11)), some(boxed(33)), none()
+	m.intr(m.void(), hir.PtrStore, nil, arr, m.mv(s1))
+	m.intr(m.void(), hir.PtrStore, nil, m.intr(u.RawPtr(opt), hir.PtrAdd, nil, arr, m.n(1)), m.cp(sn))
+	m.intr(m.void(), hir.PtrStore, nil, m.intr(u.RawPtr(opt), hir.PtrAdd, nil, arr, m.n(2)), m.mv(s2))
+	xs := m.local(listT)
+	m.set(mir.L(xs), &mir.Intrinsic{Op: hir.ListFromRaw, Args: []op{arr, m.n(3), m.n(3)}, Type: listT})
+	m.print(m.cp(m.let(i, &mir.Discr{Place: mir.L(xs).With(index(m.n(1), opt))})))
+	m.print(payload(mir.L(xs).With(index(m.n(2), opt))))
+	m.stmt(&mir.Drop{Place: mir.L(xs)})
+
+	// Struct members: (Some(44), None) and (None, Some(55)).
+	a, b := some(boxed(44)), none()
+	h1 := m.let(holder, &mir.Aggregate{Type: holder, Elems: []op{m.mv(a), m.mv(b)}})
+	m.print(payload(mir.L(h1).With(field(0, opt))))
+	m.stmt(&mir.Drop{Place: mir.L(h1)})
+	m.stmt(&mir.StorageDead{Local: h1})
+	c, d := none(), some(boxed(55))
+	h2 := m.let(holder, &mir.Aggregate{Type: holder, Elems: []op{m.mv(c), m.mv(d)}})
+	m.stmt(&mir.Drop{Place: mir.L(h2)})
+	m.stmt(&mir.StorageDead{Local: h2})
+
+	// A bare None still drops (a no-op) through the glue entry test.
+	m.stmt(&mir.Drop{Place: mir.L(none())})
+	m.ret()
+	expect(t, p.p, 0, `0 33 44 live 0`)
+}
