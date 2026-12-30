@@ -50,6 +50,9 @@ type Input struct {
 	// Uses is filled in when not nil, with what every dependency uses. Nothing
 	// is reported then for what Allow lacks.
 	Uses *[]Use
+	// FuncUses is filled in when not nil, with what each declared function
+	// was found to reach of the system, by where it is declared.
+	FuncUses *map[ast.Pos]FuncUse
 	// Keep asks for more functions than main needs. alloyc check reports the
 	// errors of moves and borrows only in what is kept.
 	Keep Keep
@@ -188,7 +191,12 @@ type checker struct {
 	deps    map[*hir.Func][]*hir.Func
 	owners  map[*hir.Func]owner // of functions with a source
 	boxed   map[*hir.Func][]boxing
-	insts   int
+	// indirect are the functions that call through a function value or an
+	// interface dispatch stub; funcUses can't see through those.
+	indirect map[*hir.Func]bool
+	// ifaceStubs is, for a dispatch stub, the interface it dispatches for.
+	ifaceStubs map[*hir.Func]*types.Type
+	insts      int
 
 	under      map[*types.Type]*types.Type // distinct type -> what it's made of
 	incomplete map[*types.Type]bool
@@ -237,6 +245,7 @@ type mutSite struct {
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{},
+		indirect: map[*hir.Func]bool{}, ifaceStubs: map[*hir.Func]*types.Type{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {
@@ -301,6 +310,15 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	for _, p := range c.pkgList {
 		if p.kind == pkgUser {
 			c.unusedImports(p)
+		}
+	}
+	if in.FuncUses != nil || in.Info != nil {
+		found := c.funcUses()
+		if in.FuncUses != nil {
+			*in.FuncUses = found
+		}
+		if in.Info != nil {
+			in.Info.FuncUses = found
 		}
 	}
 	if in.Uses != nil {

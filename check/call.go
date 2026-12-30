@@ -269,6 +269,9 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		return f.bad(pos, "%s takes %s, got %d", name, plural(len(t.Elems), "argument"), len(args))
 	}
 	call := &hir.Call{T: ht(t.Result, pos), Ptr: f.borrow(o, false)}
+	if f.c.indirect != nil {
+		f.c.indirect[f.hf] = true
+	}
 	for i := range args {
 		a := f.argOpd(&args[i], t.Elems[i])
 		call.Args = append(call.Args, f.use(a, t.Elems[i], "argument "+itoa(i+1)+" of "+name))

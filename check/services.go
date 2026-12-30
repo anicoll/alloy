@@ -146,19 +146,25 @@ func (c *checker) reached(roots []*hir.Func, imported map[*pkg]bool, found func(
 		if c.isConv(s.h) {
 			continue
 		}
-		for _, h := range c.deps[s.h] {
+		for _, h := range c.edges(s.h) {
 			visit(h, s)
 		}
-		for _, b := range c.boxed[s.h] {
-			for _, to := range c.convertible(b.iface) {
-				if i, ok := c.vtableIdx[vtableKey{to, b.t}]; ok {
-					for _, h := range c.vtables[i].Methods {
-						visit(h, s)
-					}
-				}
+	}
+}
+
+// edges are the functions h can run: what it calls, and the methods of the
+// types it boxes as an interface, for the interfaces those values can be
+// converted to as well.
+func (c *checker) edges(h *hir.Func) []*hir.Func {
+	out := append([]*hir.Func{}, c.deps[h]...)
+	for _, b := range c.boxed[h] {
+		for _, to := range c.convertible(b.iface) {
+			if i, ok := c.vtableIdx[vtableKey{to, b.t}]; ok {
+				out = append(out, c.vtables[i].Methods...)
 			}
 		}
 	}
+	return out
 }
 
 // convertible lists the interfaces that the program converts values of it to,

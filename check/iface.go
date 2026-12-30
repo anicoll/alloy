@@ -107,6 +107,12 @@ func (c *checker) dispatchStub(t *types.Type, k int, in *inst) {
 	// must not count as pointing into a temporary of this stub.
 	method := &hir.Intrinsic{T: ht(c.U.Ref(fnT), pos), Op: hir.IfaceMethod, Args: []hir.Expr{self, f.intConst(int64(k), pos)}}
 	call := &hir.Call{T: ht(in.result, pos), Ptr: method}
+	if c.indirect != nil {
+		c.indirect[hf] = true
+	}
+	if c.ifaceStubs != nil {
+		c.ifaceStubs[hf] = t
+	}
 	for _, l := range hf.Params[1:] {
 		var x hir.Expr
 		switch {
