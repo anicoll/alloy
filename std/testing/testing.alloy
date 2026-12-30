@@ -52,7 +52,9 @@
 //	alloyc test -run TestNoRepeat -replay at1_...
 //
 // Shrinking keeps to failures at the same line whose message differs only in
-// its values: numbers, quoted text and what is in brackets. A check that hangs
+// its values: numbers, quoted text and what is in brackets or braces. Put text in
+// a message with %q, or shrinking keeps to inputs that give the same text, and
+// likewise hexadecimal without a digit, such as ff. A check that hangs
 // is reported with a token too, without being shrunk, and shrinking takes no
 // longer than one test may.
 //

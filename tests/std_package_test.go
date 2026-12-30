@@ -131,3 +131,44 @@ func TestNamedAsStdPackage(t *testing.T) {
 		}
 	}
 }
+
+// The std tree of another checkout can't be tested by this compiler: its tests
+// import std packages, which are the ones inside alloyc.
+func TestOtherStdTree(t *testing.T) {
+	if _, err := exec.LookPath("clang"); err != nil {
+		t.Skip("clang is not installed")
+	}
+	tmp := t.TempDir()
+	build := func(name string, flags ...string) string {
+		alloyc := filepath.Join(tmp, name)
+		args := append(append([]string{"build"}, flags...), "-o", alloyc, "github.com/anicoll/alloy/cmd/alloyc")
+		if out, err := exec.Command("go", args...).CombinedOutput(); err != nil {
+			t.Fatalf("building alloyc: %v\n%s", err, out)
+		}
+		return alloyc
+	}
+	alloyc, release := build("alloyc"), build("release", "-trimpath")
+	other := filepath.Join(tmp, "std")
+	if err := os.CopyFS(other, os.DirFS(filepath.Join("..", "std"))); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.Abs(filepath.Join("..", "std"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(other, "sort"), filepath.Join(tmp, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][2]string{
+		{alloyc, filepath.Join(other, "sort")},
+		{alloyc, filepath.Join(other, "json")},
+		{alloyc, filepath.Join(other, "strconv")},
+		{alloyc, filepath.Join(tmp, "linked")},
+		{release, filepath.Join(real, "sort")},
+	} {
+		out, errOut, code := command(tmp, "", time.Minute, c[0], "test", c[1])
+		if code == 0 || !strings.Contains(out+errOut, "build alloyc from that tree") {
+			t.Errorf("%s test %s: exit status %d:\n%s%s", filepath.Base(c[0]), c[1], code, out, errOut)
+		}
+	}
+}

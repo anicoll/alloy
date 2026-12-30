@@ -64,6 +64,7 @@ func TestTokenRefusals(t *testing.T) {
 
 func TestStripValues(t *testing.T) {
 	for _, c := range [][2]string{
+		{`got 2bd at add 0x1f, ff`, `got # at add #, ff`},
 		{`x is 672624, not -5 or 1.5e+09`, `x is #, not # or #`},
 		{`got [1 2 [3]] want {a 1} ok false`, `got [] want {} ok #`},
 		{`bad "a \" 1" in x2, can't`, `bad "" in x2, can't`},

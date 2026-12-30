@@ -59,6 +59,7 @@ static _Atomic uint64_t noted[NOTED];
 static _Atomic bool failed;  // in any part
 static _Atomic bool waited;  // it has called rt_test_wait
 static char *tape;            // for t.Check, or NULL
+static rt_spin reporting;     // tasks report one at a time
 static _Atomic bool checked;  // it has called t.Check
 static _Atomic bool checking; // and the check has not returned
 static _Atomic bool told;     // where the check first failed
@@ -90,7 +91,20 @@ static void send_all(const void *b, size_t n) {
   }
 }
 
-static void report_over(int64_t outcome) { report('R', outcome + (rt_sched_chose() ? 4 : 0)); }
+// say sends a report of the test that runs, of one or two parts, with nothing of
+// another task in between.
+static void say(const void *a, size_t n, const void *b, size_t m) {
+  rt_spin_lock(&reporting);
+  send_all(a, n);
+  if (m) send_all(b, m);
+  rt_spin_unlock(&reporting);
+}
+
+static void report_over(int64_t outcome) {
+  rt_spin_lock(&reporting);
+  report('R', outcome + (rt_sched_chose() ? 4 : 0));
+  rt_spin_unlock(&reporting);
+}
 
 typedef struct {
   char how;
@@ -318,18 +332,17 @@ void rt_test_end(bool has_failed) {
 }
 
 // rt_check_fail tells alloyc where the check failed and with what message, so
-// that it shrinks toward the same failure. One write, as other tasks report too.
+// that it shrinks toward the same failure. All of the message: cut off, it could
+// differ from that of a smaller input in more than its values.
 void rt_check_fail(const uint8_t *msg, int64_t n) {
   if (!running || !checking || atomic_exchange(&told, true)) return;
-  char place[1024], s[64 + sizeof place + 2048];
+  char place[1024], head[64 + sizeof place];
   size_t at = rt_trace_place(place, sizeof place);
-  size_t len = n > 2048 ? 2048 : (size_t)n;
-  size_t k = (size_t)snprintf(s, 64, "\nF %d %zu\n", current, at + 1 + len);
-  memcpy(s + k, place, at);
+  size_t k = (size_t)snprintf(head, 64, "\nF %d %zu\n", current, at + 1 + (size_t)n);
+  memcpy(head + k, place, at);
   k += at;
-  s[k++] = 0;
-  if (len) memcpy(s + k, msg, len);
-  send_all(s, k + len);
+  head[k++] = 0;
+  say(head, k, msg, (size_t)n);
 }
 
 // rt_test_fail notes that the test has failed, whatever becomes of the part that
@@ -360,7 +373,7 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
   if (n > MAX_NAMES) rt_panic_msg("t.Lock: the names are too long");
   memcpy(s + k, names, (size_t)n);
   k += (int)n;
-  if (write(reports, s, (size_t)k) != k) fail("the test program can't reach alloyc");
+  say(s, (size_t)k, NULL, 0);
   order o;
   rt_before_block();
   while (next_order(&o) && o.how != '!') {}
@@ -372,7 +385,9 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
 // rt_test_tape returns the tape that t.Check is to use, or a length of -1.
 const uint8_t *rt_test_tape(int64_t *n) {
   if (atomic_exchange(&checked, true)) rt_panic_msg("testing: alloyc test supports one Check per test");
+  rt_spin_lock(&reporting);
   report('B', 0);
+  rt_spin_unlock(&reporting);
   checking = true;
   *n = tape ? (int64_t)strlen(tape) : -1;
   return (const uint8_t *)tape;
@@ -383,7 +398,7 @@ const uint8_t *rt_test_tape(int64_t *n) {
 void rt_check_draw(uint64_t v) {
   if (!running) return;
   char s[64];
-  send_all(s, (size_t)snprintf(s, sizeof s, "\nD %d %llu\n", current, (unsigned long long)v));
+  say(s, (size_t)snprintf(s, sizeof s, "\nD %d %llu\n", current, (unsigned long long)v), NULL, 0);
 }
 
 // rt_check_done says that the check has returned. n is the length of the message
@@ -391,6 +406,7 @@ void rt_check_draw(uint64_t v) {
 void rt_check_done(const uint8_t *msg, int64_t n) {
   if (!running) return;
   checking = false;
-  report('V', (long)n);
-  if (n > 0) send_all(msg, (size_t)n);
+  char s[64];
+  int k = snprintf(s, sizeof s, "\nV %d %ld\n", current, (long)n);
+  say(s, (size_t)k, msg, n > 0 ? (size_t)n : 0);
 }

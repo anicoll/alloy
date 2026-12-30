@@ -132,6 +132,36 @@ func (l *loader) resolveStdImport(dir, pkg string) (string, bool) {
 	return "", false
 }
 
+// otherStdTree reports the std tree that dir is the directory of std package pkg
+// in, if it is one, also one without Go files to build a compiler from. A std
+// tree is known by its prelude and embed.go.
+func (l *loader) otherStdTree(dir, pkg string) (string, bool) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+	paths := []string{abs}
+	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
+		paths = append(paths, real)
+	}
+	for _, imp := range slices.Sorted(maps.Keys(l.in.StdNames)) {
+		if path.Base(imp) != pkg {
+			continue
+		}
+		for _, p := range paths {
+			root, ok := strings.CutSuffix(p, string(filepath.Separator)+filepath.FromSlash(imp))
+			if !ok {
+				continue
+			}
+			prelude, _ := filepath.Glob(filepath.Join(root, "prelude", "*.alloy"))
+			if _, err := os.Stat(filepath.Join(root, "embed.go")); err == nil && len(prelude) > 0 {
+				return root, true
+			}
+		}
+	}
+	return "", false
+}
+
 // partitionStdSiblings splits a test run's input directory by declared
 // package. Files declaring main stay in the user load. Files declaring
 // one other package P move into Std under P's import path, library and
@@ -139,7 +169,7 @@ func (l *loader) resolveStdImport(dir, pkg string) (string, bool) {
 // from disk at std privilege instead of the embedded copy. When P does
 // not resolve, every file stays in the user load merged as before, so
 // a non-std package's white-box tests keep working.
-func (l *loader) partitionStdSiblings(dir string, files []*ast.File) []*ast.File {
+func (l *loader) partitionStdSiblings(dir string, files []*ast.File) ([]*ast.File, error) {
 	pkg := ""
 	for _, f := range files {
 		if f == nil || f.Package == "" || f.Package == "main" {
@@ -148,15 +178,20 @@ func (l *loader) partitionStdSiblings(dir string, files []*ast.File) []*ast.File
 		if pkg == "" {
 			pkg = f.Package
 		} else if pkg != f.Package {
-			return files // more than one other package: leave merged
+			return files, nil // more than one other package: leave merged
 		}
 	}
 	if pkg == "" {
-		return files
+		return files, nil
 	}
 	imp, ok := l.resolveStdImport(dir, pkg)
 	if !ok {
-		return files
+		// Merged as the program's own, tests that import the package would get
+		// the one inside alloyc and pass without running these files.
+		if root, ok := l.otherStdTree(dir, pkg); ok {
+			return nil, fmt.Errorf("%s: package %s of the std tree %s, which this alloyc was not built from, so it can't test these files: build alloyc from that tree (go run ./cmd/alloyc test in its checkout)", dir, pkg, root)
+		}
+		return files, nil
 	}
 	kept := make([]*ast.File, 0, len(files))
 	for _, f := range files {
@@ -167,7 +202,7 @@ func (l *loader) partitionStdSiblings(dir string, files []*ast.File) []*ast.File
 		kept = append(kept, f)
 	}
 	l.stdImp, l.stdPkg = imp, pkg
-	return kept
+	return kept, nil
 }
 
 // stdImport reports whether an import path names a std package: a plain
@@ -333,7 +368,9 @@ func (l *loader) user(input string) error {
 		if l.tests {
 			// Files declaring a std package load from disk at std
 			// privilege; package main files stay as user code.
-			main = l.partitionStdSiblings(input, main)
+			if main, err = l.partitionStdSiblings(input, main); err != nil {
+				return err
+			}
 		}
 		if len(main) == 0 && l.stdImp == "" {
 			return fmt.Errorf("%s: no .alloy files", input)

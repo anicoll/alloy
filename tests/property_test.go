@@ -642,6 +642,44 @@ func TestOther(t mut testing.T) {
 		want(t, out, "the test came to none")
 	})
 
+	t.Run("long messages and t.Error on the first input", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, `package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+func main() {}
+
+func TestLong(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		xs := g.List(2000, func(g mut testing.Tape) int { return g.Int(0, 1000000) })
+		if len(xs) > 3 {
+			g.Fail(fmt.Sprintf("too big in %v, so there", xs))
+		}
+	})
+}
+
+func TestFirst(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		if g.Int(0, 9) < 5 {
+			t.Error("small")
+		}
+	})
+}
+`)
+		out, code := run(dir, ".")
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		want(t, out, "too big in [0 0 0 0], so there\n", "FAIL: TestFirst (after 1 inputs")
+		if n := len(replayToken.FindAllString(out, -1)); n != 2 {
+			t.Errorf("%d tokens, want 2:\n%.2000s", n, out)
+		}
+	})
+
 	t.Run("token from another version is refused", func(t *testing.T) {
 		dir := write(t, repeatSrc)
 		v2 := "at1_" + base64.RawURLEncoding.EncodeToString([]byte{3, 0, 0})

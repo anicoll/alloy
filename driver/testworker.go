@@ -292,6 +292,7 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 			if _, err = io.ReadFull(w.reports, b); err != nil {
 				break
 			}
+			r.seen.failedIn = true
 			r.seen.place, r.seen.said, _ = strings.Cut(string(b), "\x00")
 		case 'V':
 			msg := make([]byte, max(x, 0))

@@ -639,7 +639,9 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - In the std tree that `alloyc` was built from, `alloyc test` loads the files of a
   std package from disk, with what only std may use. Anywhere else a package is
   the program's own, whatever its name, also in a copy of std. A release binary
-  knows no std tree: to test std, build `alloyc` from it.
+  knows no std tree: to test std, build `alloyc` from it. The directory of a std
+  package in another std tree (one with `prelude` and `embed.go`) is an error,
+  since its tests would run the std inside `alloyc`.
 - `t.Skip(why)` and `t.Skipf` end a test that can't be run here; `alloyc test` says
   how many there were, and why with `-v`. `t.TempDir()` makes a directory that is
   removed with the test.

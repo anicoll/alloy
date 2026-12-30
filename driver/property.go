@@ -219,7 +219,8 @@ type checkRun struct {
 	began, done, fail bool
 	msg               string // of g.Fail
 	draws             []uint64
-	place, said       string // of what first failed it
+	failedIn          bool   // something in the check has failed it, t.Error too
+	place, said       string // of what first did
 }
 
 // stripValues takes the values out of a message: numbers, bools, quoted text and
@@ -265,7 +266,10 @@ func stripValues(s string) string {
 			for j < len(s) && word(s[j]) {
 				j++
 			}
-			if w := s[i:j]; w == "true" || w == "false" {
+			// A word of hexadecimal digits with a digit in it is a number too.
+			w := s[i:j]
+			hex := strings.Trim(w, "0123456789abcdefABCDEF") == "" && strings.ContainsAny(w, "0123456789")
+			if w == "true" || w == "false" || hex {
 				b.WriteByte('#')
 			} else {
 				b.WriteString(w)
@@ -440,7 +444,8 @@ func (p *testPackage) search(r *testResult) {
 		return true
 	}
 	switch {
-	case done.done && !done.fail, skip:
+	// A t.Error in the check fails it too, though the check itself says nothing.
+	case done.done && !done.fail && !done.failedIn, skip:
 		if failed {
 			return // outside the check
 		}
