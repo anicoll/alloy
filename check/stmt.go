@@ -607,12 +607,22 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 				"clone where it is declared, so that it owns its value: " + v.name + " := .. .clone()"
 			return
 		case !v.t.Mut || isRef && o.t.Mut && v.param < 0:
+			if v.param < 0 && f.top().through[v.local] {
+				f.cantRepoint(v, p.pos)
+				return
+			}
 			if x := f.use(o, v.t, "variable "+v.name); x.Type() != c.bad {
 				f.emit(&hir.Assign{Place: p.x, Value: x, Pos: pos})
 			}
 			return
 		}
 		p = f.deref(p)
+	}
+	if v != nil && v.param < 0 && v.t.Kind == types.Box && !p.box && f.top().through[v.local] {
+		if _, whole := lhs.(*ast.Ident); whole {
+			f.cantRepoint(v, p.pos)
+			return
+		}
 	}
 	if !f.canMutate(p, "assign to") {
 		return
@@ -632,6 +642,10 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 	if x.Type() != c.bad {
 		f.emit(&hir.Assign{Place: p.x, Value: x, Pos: pos})
 	}
+}
+
+func (f *fn) cantRepoint(v *variable, pos ast.Pos) {
+	f.errf(pos, "can't point %s elsewhere: a deferred call above uses what it points to", v.name)
 }
 
 func (f *fn) emitOK(pos ast.Pos, o *opd) {

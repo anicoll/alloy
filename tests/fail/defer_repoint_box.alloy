@@ -1,0 +1,11 @@
+// error: can't point p elsewhere: a deferred call above uses what it points to
+package main
+
+type N struct{ v int }
+
+func main() {
+	p := box(N{1})
+	defer replace(p.v, 10)
+	p = box(N{2})
+	_ = p.v
+}

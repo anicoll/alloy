@@ -37,9 +37,10 @@ type fn struct {
 	inGo    bool // checking the callee and arguments of a go statement
 	inScope int  // depth of scope { } blocks
 	inLoop  int
-	noLend  int  // inside the arguments of go or defer
-	defers  *opd // the hidden list, when there are defers in loops
-	nclo    int  // closures so far, on the outermost function
+	noLend  int                 // inside the arguments of go or defer
+	defers  *opd                // the hidden list, when there are defers in loops
+	nclo    int                 // closures so far, on the outermost function
+	through map[*hir.Local]bool // see deferThrough, on the outermost function
 	iota    *int
 	named   *localFunc // f is the body of a local function
 	defines []string   // the names on the left of the declaration being checked
