@@ -12,11 +12,11 @@ Int is a value, not a pointer: it holds a sign and its magnitude as
 little-endian uint64 limbs, with no trailing zero limbs, and zero is
 always unsigned with no limbs. The zero value is ready to use.
 
-The arithmetic methods overwrite the receiver and take no result back:
-z.Add(x, y) leaves the sum in z, and x and y are read, never changed.
-Unlike in Go, the receiver can't also be an operand: the compiler
-refuses z.Add(z, z) and sum.Add(sum, x). Pass a copy, as in
-sum.Add(sum.clone(), x).
+The arithmetic methods return their result and change no operand, as
+in sum = sum.Add(x), and z := x.Mul(x) squares x. Go writes into the
+receiver to reuse its memory; here each result has memory of its own.
+Only the Set methods, and Float's Copy and Parse, change the receiver.
+
 Division by zero, a negative exponent, a non-positive modulus and the
 other damaged inputs panic, as in Go; Int's SetString returns an Err
 for text it can't read, and Rat's reports failure with false.
@@ -24,7 +24,10 @@ for text it can't read, and Rat's reports failure with false.
 Int, Rat and Float are here. Rat's Num and Denom return
 copies, so a caller can change them without touching the Rat.
 Float is fixed-precision floating point with Go's six rounding
-modes and accuracy reporting. Arithmetic is schoolbook,
+modes and accuracy reporting. The result of x.Add(y), Sub, Mul or
+Quo has the larger precision of x and y and the rounding mode of x.
+AddRound, SubRound, MulRound and QuoRound take both instead.
+Arithmetic is schoolbook,
 which is fast enough for a 2048-bit modular exponentiation, and the
 loops are variable-time: that is fine for public-key work with a
 given key, but prime generation and any future private-key work must
@@ -63,13 +66,6 @@ const MinExp int = -2147483648
 MinExp is the smallest supported Float exponent, as in Go.
 
 ## Functions
-
-```
-func ModInverse(x Int, m Int) Option[Int]
-```
-
-ModInverse returns x^-1 mod m, in [0, m), or None if no inverse
-exists. It panics if m <= 0.
 
 ```
 func New(x int64) Int
@@ -137,10 +133,10 @@ its sign (+0, -0); infinities keep theirs. The zero value is ready to
 use: precision 0, mode ToNearestEven, value +0.
 
 ```
-func (z mut Float) Abs(x Float)
+func (x Float) Abs() Float
 ```
 
-Abs sets z to |x|.
+Abs returns |x|, with x's precision and mode, and Acc Exact.
 
 ```
 func (x Float) Acc() Accuracy
@@ -150,12 +146,20 @@ Acc returns the accuracy of the most recent operation that
 generated x.
 
 ```
-func (z mut Float) Add(x Float, y Float)
+func (x Float) Add(y Float) Float
 ```
 
-Add sets z to x+y, rounded to z's precision (adopting the larger
-operand precision if z.prec is 0). It panics on addition of
-infinities with opposite signs, as in Go.
+Add returns x+y, with the larger precision of x and y and the
+rounding mode of x; AddRound takes others. The result's Acc reports
+the rounding. It panics on addition of infinities with opposite signs,
+as in Go.
+
+```
+func (x Float) AddRound(y Float, prec int, mode RoundingMode) Float
+```
+
+AddRound is Add rounded once to prec bits under mode. A prec of 0 is
+the larger precision of x and y. It panics if prec < 0.
 
 ```
 func (x Float) AppendText(b []byte) []byte
@@ -233,18 +237,23 @@ func (x Float) Mode() RoundingMode
 Mode returns the rounding mode of x.
 
 ```
-func (z mut Float) Mul(x Float, y Float)
+func (x Float) Mul(y Float) Float
 ```
 
-Mul sets z to x*y, rounded to z's precision (adopting the larger
-operand precision if z.prec is 0). It panics on multiplication of
-zero with infinity, as in Go.
+Mul returns x*y, with precision, mode and Acc as for Add. It panics
+on multiplication of zero with infinity, as in Go.
 
 ```
-func (z mut Float) Neg(x Float)
+func (x Float) MulRound(y Float, prec int, mode RoundingMode) Float
 ```
 
-Neg sets z to -x.
+MulRound is Mul rounded as AddRound is.
+
+```
+func (x Float) Neg() Float
+```
+
+Neg returns -x, with x's precision and mode, and Acc Exact.
 
 ```
 func (z mut Float) Parse(s string, base int) Result[Float]
@@ -262,13 +271,18 @@ Prec returns the mantissa precision of x in bits. It may be 0 for
 zero or infinity values.
 
 ```
-func (z mut Float) Quo(x Float, y Float)
+func (x Float) Quo(y Float) Float
 ```
 
-Quo sets z to x/y, rounded to z's precision (adopting the larger
-operand precision if z.prec is 0). Division by zero yields an
-infinity, as in Go; it panics on zero by zero or infinity by
-infinity.
+Quo returns x/y, with precision, mode and Acc as for Add. Division by
+zero yields an infinity, as in Go; it panics on zero by zero or
+infinity by infinity.
+
+```
+func (x Float) QuoRound(y Float, prec int, mode RoundingMode) Float
+```
+
+QuoRound is Quo rounded as AddRound is.
 
 ```
 func (z mut Float) Set(x Float)
@@ -361,12 +375,17 @@ func (x Float) String() string
 String returns x like Text('g', 10), as in Go.
 
 ```
-func (z mut Float) Sub(x Float, y Float)
+func (x Float) Sub(y Float) Float
 ```
 
-Sub sets z to x-y, rounded to z's precision (adopting the larger
-operand precision if z.prec is 0). It panics on subtraction of
-infinities with equal signs, as in Go.
+Sub returns x-y, with precision, mode and Acc as for Add. It panics
+on subtraction of infinities with equal signs, as in Go.
+
+```
+func (x Float) SubRound(y Float, prec int, mode RoundingMode) Float
+```
+
+SubRound is Sub rounded as AddRound is.
 
 ```
 func (x Float) Text(format byte, prec int) string
@@ -397,16 +416,16 @@ type Int struct { /* unexported fields */ }
 Int is an arbitrary-precision integer.
 
 ```
-func (z mut Int) Abs(x Int)
+func (x Int) Abs() Int
 ```
 
-Abs sets z to |x|.
+Abs returns |x|.
 
 ```
-func (z mut Int) Add(x Int, y Int)
+func (x Int) Add(y Int) Int
 ```
 
-Add sets z to x+y.
+Add returns x+y.
 
 ```
 func (x Int) BitLen() int
@@ -428,30 +447,37 @@ func (x Int) Cmp(y Int) int
 Cmp reports -1, 0 or 1 as x is less than, equal to or greater than y.
 
 ```
-func (z mut Int) Div(x Int, y Int)
+func (x Int) Div(y Int) Int
 ```
 
-Div sets z to the quotient of x/y in Euclidean division: the
-remainder Mod(x, y) is never negative. It panics if y is zero.
+Div returns the quotient of x/y in Euclidean division: the remainder
+x.Mod(y) is never negative. It panics if y is zero.
 
 ```
-func (z mut Int) Exp(x Int, y Int)
+func (x Int) DivMod(y Int) (Int, Int)
 ```
 
-Exp sets z to x^y, with 0^0 = 1. It panics if y is negative.
+DivMod returns x.Div(y) and x.Mod(y) from one division. It panics if
+y is zero.
 
 ```
-func (z mut Int) ExpMod(x Int, y Int, m Int)
+func (x Int) Exp(n Int) Int
 ```
 
-ExpMod sets z to x^y mod m, with m positive. It panics if y or m is
-negative, or if m is zero.
+Exp returns x^n, with 0^0 = 1. It panics if n is negative.
 
 ```
-func (z mut Int) GCD(x Int, y Int)
+func (x Int) ExpMod(n Int, m Int) Int
 ```
 
-GCD sets z to the greatest common divisor of x and y, never negative.
+ExpMod returns x^n mod m, in [0, m). It panics if n is negative, or if
+m is not positive.
+
+```
+func (x Int) GCD(y Int) Int
+```
+
+GCD returns the greatest common divisor of x and y, never negative.
 
 ```
 func (x Int) Int64() (int64, bool)
@@ -466,34 +492,48 @@ func (x Int) IsZero() bool
 IsZero reports whether x is zero.
 
 ```
-func (z mut Int) Mod(x Int, y Int)
+func (x Int) Mod(y Int) Int
 ```
 
-Mod sets z to x - Div(x, y)*y, always in [0, |y|). It panics if y is zero.
+Mod returns x - x.Div(y)*y, always in [0, |y|). It panics if y is zero.
 
 ```
-func (z mut Int) Mul(x Int, y Int)
+func (x Int) ModInverse(m Int) Option[Int]
 ```
 
-Mul sets z to x*y.
+ModInverse returns x^-1 mod m, in [0, m), or None if no inverse
+exists. It panics if m <= 0.
 
 ```
-func (z mut Int) Neg(x Int)
+func (x Int) Mul(y Int) Int
 ```
 
-Neg sets z to -x.
+Mul returns x*y.
 
 ```
-func (z mut Int) Quo(x Int, y Int)
+func (x Int) Neg() Int
 ```
 
-Quo sets z to x/y, truncated toward zero, as in Go. It panics if y is zero.
+Neg returns -x.
 
 ```
-func (z mut Int) Rem(x Int, y Int)
+func (x Int) Quo(y Int) Int
 ```
 
-Rem sets z to x - (x/y)*y for Quo, with the sign of x. It panics if y is zero.
+Quo returns x/y, truncated toward zero, as in Go. It panics if y is zero.
+
+```
+func (x Int) QuoRem(y Int) (Int, Int)
+```
+
+QuoRem returns x.Quo(y) and x.Rem(y) from one division. It panics if
+y is zero.
+
+```
+func (x Int) Rem(y Int) Int
+```
+
+Rem returns x - x.Quo(y)*y, with the sign of x. It panics if y is zero.
 
 ```
 func (z mut Int) SetInt64(x int64)
@@ -520,10 +560,10 @@ func (x Int) String() string
 String returns x in decimal.
 
 ```
-func (z mut Int) Sub(x Int, y Int)
+func (x Int) Sub(y Int) Int
 ```
 
-Sub sets z to x-y.
+Sub returns x-y.
 
 ```
 func (x Int) Text(base int) string
@@ -550,16 +590,16 @@ positive, and the two have no common factor. The zero value is 0/1
 and is ready to use.
 
 ```
-func (z mut Rat) Abs(x Rat)
+func (x Rat) Abs() Rat
 ```
 
-Abs sets z to |x|.
+Abs returns |x|.
 
 ```
-func (z mut Rat) Add(x Rat, y Rat)
+func (x Rat) Add(y Rat) Rat
 ```
 
-Add sets z to x+y.
+Add returns x+y.
 
 ```
 func (x Rat) Cmp(y Rat) int
@@ -598,10 +638,10 @@ denominator factored as q*2^p2*5^p5, the count is the larger of p2
 and p5, and the expansion is exact only when q is 1.
 
 ```
-func (z mut Rat) Inv(x Rat)
+func (x Rat) Inv() Rat
 ```
 
-Inv sets z to 1/x. It panics if x is zero.
+Inv returns 1/x. It panics if x is zero.
 
 ```
 func (x Rat) IsInt() bool
@@ -610,16 +650,16 @@ func (x Rat) IsInt() bool
 IsInt reports whether x is a whole number.
 
 ```
-func (z mut Rat) Mul(x Rat, y Rat)
+func (x Rat) Mul(y Rat) Rat
 ```
 
-Mul sets z to x*y.
+Mul returns x*y.
 
 ```
-func (z mut Rat) Neg(x Rat)
+func (x Rat) Neg() Rat
 ```
 
-Neg sets z to -x.
+Neg returns -x.
 
 ```
 func (x Rat) Num() Int
@@ -628,10 +668,10 @@ func (x Rat) Num() Int
 Num returns the numerator of x, as a copy that may be changed freely.
 
 ```
-func (z mut Rat) Quo(x Rat, y Rat)
+func (x Rat) Quo(y Rat) Rat
 ```
 
-Quo sets z to x/y. It panics if y is zero.
+Quo returns x/y. It panics if y is zero.
 
 ```
 func (x Rat) RatString() string
@@ -699,10 +739,10 @@ func (x Rat) String() string
 String returns x as "a/b", even when b is 1.
 
 ```
-func (z mut Rat) Sub(x Rat, y Rat)
+func (x Rat) Sub(y Rat) Rat
 ```
 
-Sub sets z to x-y.
+Sub returns x-y.
 
 ### RoundingMode
 

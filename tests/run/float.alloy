@@ -19,17 +19,15 @@ func main() {
 	// Arithmetic at 53 bits, the float64 precision.
 	a := parse("1.5", 53)
 	b := parse("0.25", 53)
-	var z big.Float
-	z.SetPrec(53)
-	z.Add(a.clone(), b.clone())
+	z := a.Add(b)
 	fmt.Println(z.String(), int(z.Acc()))
-	z.Sub(a.clone(), b.clone())
+	z = a.Sub(b)
 	fmt.Println(z.String(), int(z.Acc()))
-	z.Mul(a.clone(), b.clone())
+	z = a.Mul(b)
 	fmt.Println(z.String(), int(z.Acc()))
-	z.Quo(a.clone(), b.clone())
+	z = a.Quo(b)
 	fmt.Println(z.String(), int(z.Acc()))
-	z.Quo(b.clone(), a.clone())
+	z = b.Quo(a)
 	fmt.Println(z.String(), int(z.Acc()))
 
 	// Rounding modes at precision 3: 1.5 + 0.125.
@@ -38,18 +36,14 @@ func main() {
 		x.SetMode(m)
 		y := parse("0.125", 3)
 		y.SetMode(m)
-		var r big.Float
-		r.SetPrec(3)
-		r.SetMode(m)
-		r.Add(x.clone(), y.clone())
+		r := x.Add(y)
 		fmt.Println(r.String(), int(r.Acc()))
 	}
 
 	// Precision 0 adopts the larger operand precision.
 	x := parse("1.5", 10)
 	y := parse("2.25", 20)
-	var r big.Float
-	r.Add(x.clone(), y.clone())
+	r := x.Add(y)
 	fmt.Println(r.Prec(), r.String())
 
 	// SetInt, SetInt64, SetFloat64, and conversion back.
@@ -104,8 +98,34 @@ func main() {
 	one.SetPrec(53)
 	one.SetInt64(1)
 	var zero big.Float
-	var div big.Float
-	div.SetPrec(53)
-	div.Quo(one.clone(), zero.clone())
+	div := one.Quo(zero)
 	fmt.Println(div.String(), div.IsInf())
+
+	// A running total, and a value used as both operands.
+	sum := parse("0", 53)
+	for i := 0; i < 10; i++ {
+		sum = sum.Add(a)
+	}
+	sum = sum.Add(sum)
+	fmt.Println(sum.String())
+
+	// The result has the larger precision and the receiver's mode,
+	// unless a Round method says otherwise.
+	lo := parse("1", 2)
+	lo.SetMode(big.RoundingMode.AwayFromZero)
+	hi := parse("0.001", 53)
+	d := lo.Add(hi)
+	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.AwayFromZero, d.Text('g', -1), int(d.Acc()))
+	d = hi.Add(lo)
+	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.ToNearestEven)
+	d = lo.AddRound(hi, 4, big.RoundingMode.ToZero)
+	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.ToZero, d.String(), int(d.Acc()))
+	d = lo.SubRound(hi, 4, big.RoundingMode.ToZero)
+	fmt.Println(d.String(), int(d.Acc()))
+	d = hi.MulRound(hi, 4, big.RoundingMode.AwayFromZero)
+	fmt.Println(d.String(), int(d.Acc()))
+	d = lo.QuoRound(hi, 0, big.RoundingMode.ToZero)
+	fmt.Println(d.Prec(), d.String(), int(d.Acc()))
+	d = d.Neg()
+	fmt.Println(d.String(), d.Abs().String(), int(d.Acc()))
 }
