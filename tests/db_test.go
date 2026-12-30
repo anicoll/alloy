@@ -136,3 +136,46 @@ func TestSQLiteDriverNeedsAllowC(t *testing.T) {
 	})
 	r.run(app, 1, args("check ."), "calls C", "add to alloy.mod:  allow-c github.com/anicoll/sqlite")
 }
+
+// sqliteProgram is a module that uses the driver, with main as its only file.
+func sqliteProgram(t *testing.T, main string) string {
+	t.Helper()
+	app := t.TempDir()
+	writeTree(t, app, map[string]string{
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/sqlite\n",
+		"main.alloy": "package main\n\nimport (\n\t\"fmt\"\n\t\"github.com/anicoll/sqlite\"\n)\n\n" + main,
+	})
+	return app
+}
+
+// TestSQLiteTxMisuse: programs that use a Tx where it could go wrong are
+// refused by the compiler. check needs no C library.
+func TestSQLiteTxMisuse(t *testing.T) {
+	r := newRunner(t)
+	moduleCache(t)
+	for name, c := range map[string]struct{ main, want string }{
+		"tx_outlives_db": {`func begin() Result[sqlite.Tx] {
+	db := sqlite.Open(":memory:")?
+	return db.Begin()
+}
+
+func main() Result[void] {
+	stale := begin()?
+	fmt.Println(stale.Exec("insert into t values (1)"))
+	return Ok()
+}
+`, `cannot return a reference to local variable "db"`},
+		"tx_after_close": {`func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	tx := db.Begin()?
+	db.Close()
+	fmt.Println(tx.QueryRow("select 1"))
+	return Ok()
+}
+`, `cannot change "db" while "tx" still refers to it`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r.run(sqliteProgram(t, c.main), 1, args("check ."), c.want)
+		})
+	}
+}

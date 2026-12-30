@@ -5,11 +5,9 @@
 // same DB handle, and Commit or Rollback ends it. A transaction that
 // goes out of scope without either is rolled back when it is dropped.
 //
-// A Tx is a value over the same single-task DB handle: do not copy it,
-// and do not use it from two tasks at once. Closing the DB while a Tx
-// lives ends the C transaction underneath, and dropping that Tx
-// afterwards is the same use-after-close hazard a copied DB already
-// has.
+// A Tx borrows its DB, so the DB can't be closed, moved or dropped
+// while the Tx is still going to be used or dropped. Don't use a Tx from
+// two tasks at once.
 package sqlite
 
 import (
@@ -21,7 +19,7 @@ import (
 // roll it back before it goes out of scope: dropping an uncommitted Tx
 // rolls it back.
 type Tx struct {
-	d    db     // the database handle, shared with the DB that began t
+	d    &DB    // the database that began t
 	sp   string // savepoint name; empty for a top-level transaction
 	next int    // counter for naming nested savepoints
 	done bool
@@ -37,7 +35,7 @@ func __ended() error {
 // already in a transaction, as SQLite refuses a second BEGIN.
 func (d DB) Begin() Result[Tx] {
 	_ = d.Exec("BEGIN")?
-	return Ok(Tx{d: d.d})
+	return Ok(Tx{d: d})
 }
 
 // Begin starts a nested transaction inside t: a savepoint. Committing
@@ -59,8 +57,8 @@ func (t Tx) Exec(sql string, params ...Value) Result[CommandTag] {
 	if t.done {
 		return Err(__ended())
 	}
-	s := __prepare(t.d, sql, params)?
-	r := __exec_step(t.d, s)
+	s := __prepare(t.d.d, sql, params)?
+	r := __exec_step(t.d.d, s)
 	_ = sqlite3_finalize(s)
 	return r
 }
@@ -71,8 +69,8 @@ func (t Tx) Query(sql string, params ...Value) Result[Rows] {
 	if t.done {
 		return Err(__ended())
 	}
-	s := __prepare(t.d, sql, params)?
-	r := __query_step(t.d, s)
+	s := __prepare(t.d.d, sql, params)?
+	r := __query_step(t.d.d, s)
 	_ = sqlite3_finalize(s)
 	return r
 }
