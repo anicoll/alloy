@@ -300,14 +300,19 @@ without its fields is an error (§4). A loop may still assign its fields.
 Each round binds `f.name` to the variant name and `f.tag` to the empty string.
 `f.value` has the payload type for one payload.
 It has a tuple type for several payloads and the empty tuple type for none.
-No round assigns to `f.value`.
+A tuple's elements are what a `match` binds: a payload that isn't copy is a
+borrow, so that of `One(string, int)` is `(&string, int)`.
+The empty tuple has no storage. It can be bound to a name, printed, as `()`,
+matched by type, where it is none, and passed to a generic function.
+Nothing changes `v` through `f.value`: it can't be assigned to, moved out of or
+passed to a `mut` parameter.
 Rounds borrow from `v`, as a `match` on a place borrows (§6).
 
 A `match` arm may name a concrete type (§4.1).
 It matches when that type is the subject type at instantiation.
 This holds when the subject type is an enclosing type argument.
-It also holds when the subject is `f.value` in a fields round, whose type
-is concrete in that round.
+It also holds when the subject is `f.value` in a `fields` or `variants` round,
+whose type is concrete in that round.
 The same holds when that subject type is an interface: an arm for a type the
 interface can never hold is dropped, and the other arms test the value's type
 when it runs, as usual.

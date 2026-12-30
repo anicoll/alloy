@@ -193,6 +193,14 @@ func (f *fn) touch(o *opd, pos ast.Pos) {
 func (f *fn) let(name string, x hir.Expr, o *opd, pos ast.Pos) {
 	c := f.c
 	t := x.Type()
+	// The empty tuple, such as f.value of an empty variant, is a value with no
+	// storage.
+	if t.Kind == types.Void && o.name != "" && isUnit(x) {
+		if name != "_" {
+			f.declare(name, t, pos).noUse = true
+		}
+		return
+	}
 	if t.Kind == types.Void || t.Kind == types.Never {
 		if o.noValue != nil {
 			f.errf(*o.noValue, armNoValue)
