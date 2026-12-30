@@ -32,7 +32,7 @@ const sqliteApp = `package main
 
 import (
 	"fmt"
-	"github.com/anicoll/sqlite"
+	"github.com/anicoll/alloy/drivers/sqlite"
 )
 
 func work(name string) Result[void] {
@@ -94,7 +94,7 @@ func TestSQLiteDriver(t *testing.T) {
 	moduleCache(t)
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
-		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/sqlite\n",
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/alloy/drivers/sqlite v1.0.0\nreplace github.com/anicoll/alloy/drivers/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/alloy/drivers/sqlite\n",
 		"main.alloy": sqliteApp,
 	})
 	if err := os.WriteFile(filepath.Join(app, "bad.db"), []byte("this is not a database at all, just text"), 0o644); err != nil {
@@ -131,10 +131,10 @@ func TestSQLiteDriverNeedsAllowC(t *testing.T) {
 	moduleCache(t)
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
-		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\n",
-		"main.alloy": "package main\n\nimport \"github.com/anicoll/sqlite\"\n\nfunc main() {\n\t_, _ = sqlite.Open(\":memory:\")\n}\n",
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/alloy/drivers/sqlite v1.0.0\nreplace github.com/anicoll/alloy/drivers/sqlite => " + driverDir(t) + "\n",
+		"main.alloy": "package main\n\nimport \"github.com/anicoll/alloy/drivers/sqlite\"\n\nfunc main() {\n\t_, _ = sqlite.Open(\":memory:\")\n}\n",
 	})
-	r.run(app, 1, args("check ."), "calls C", "add to alloy.mod:  allow-c github.com/anicoll/sqlite")
+	r.run(app, 1, args("check ."), "calls C", "add to alloy.mod:  allow-c github.com/anicoll/alloy/drivers/sqlite")
 }
 
 // sqliteProgram is a module that uses the driver, with main as its only file.
@@ -142,8 +142,8 @@ func sqliteProgram(t *testing.T, main string) string {
 	t.Helper()
 	app := t.TempDir()
 	writeTree(t, app, map[string]string{
-		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/sqlite v1.0.0\nreplace github.com/anicoll/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/sqlite\n",
-		"main.alloy": "package main\n\nimport (\n\t\"fmt\"\n\t\"github.com/anicoll/sqlite\"\n)\n\n" + main,
+		"alloy.mod":  "module example.com/ann/app\n\nrequire github.com/anicoll/alloy/drivers/sqlite v1.0.0\nreplace github.com/anicoll/alloy/drivers/sqlite => " + driverDir(t) + "\nallow-c github.com/anicoll/alloy/drivers/sqlite\n",
+		"main.alloy": "package main\n\nimport (\n\t\"fmt\"\n\t\"github.com/anicoll/alloy/drivers/sqlite\"\n)\n\n" + main,
 	})
 	return app
 }
