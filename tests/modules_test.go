@@ -928,7 +928,7 @@ func TestModulesMirror(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused := moduleCache(t)
-	r.run(app2, 1, args("mod download"), "checksum mismatch")
+	r.run(app2, 1, args("mod download"), "checksum mismatch: the mirror's copy")
 	if _, err := os.Stat(filepath.Join(refused, "example.com/c/shared@v1.1.0")); err == nil {
 		t.Error("a download that differs from alloy.sum was kept")
 	}
