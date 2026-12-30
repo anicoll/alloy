@@ -893,7 +893,139 @@ func (v *versioner) rangeTest(op string, k []linearTerm, right linear, checks []
 	if least > 0 {
 		v.branch(">=", v.binary("-", last, first), *v.k(least * max(v.step, -v.step)), 0)
 	}
-	for _, c := range checks {
+	// Scale-1 checks against one list share a pair of guards. With every
+	// term operand >= 0, first plus the smallest terms and last plus the
+	// largest terms imply each member's own guards: constants take their
+	// min and max, an operand its smallest and largest coefficient over
+	// the members (0 when absent from one), so an operand in every member
+	// with one sign keeps that sign in both extremes. The extremes may
+	// reject what each member would pass; the slow loop keeps the order.
+	groupOf := map[int][]int{} // first member -> all members
+	grouped := map[int]bool{}  // members after the first
+	{
+		byLen := map[string][]int{}
+		var keys []string
+		for idx, c := range checks {
+			if c.at.scale == nil || !isOne(c.at.scale) || c.end || c.n.Kind == mir.OpConst || len(c.n.Place.Proj) != 0 {
+				continue
+			}
+			kn := "at:" + key(c.n.Place)
+			if ln, ok := v.h.src[c.n.Place.Local].(*mir.Len); ok && v.h.assigned[c.n.Place.Local] {
+				kn = "len:" + key(v.h.resolve(ln.Place))
+			}
+			ok := true
+			for _, t := range c.at.terms {
+				if t.o.Kind == mir.OpConst {
+					if _, isInt := t.o.Const.(int64); !isInt {
+						ok = false
+					}
+				}
+			}
+			if !ok {
+				continue
+			}
+			if _, seen := byLen[kn]; !seen {
+				keys = append(keys, kn)
+			}
+			byLen[kn] = append(byLen[kn], idx)
+		}
+		for _, kn := range keys {
+			if m := byLen[kn]; len(m) > 1 {
+				groupOf[m[0]] = m
+				for _, idx := range m[1:] {
+					grouped[idx] = true
+				}
+			}
+		}
+	}
+	for idx, c := range checks {
+		if grouped[idx] {
+			continue
+		}
+		if m, isGroup := groupOf[idx]; isGroup {
+			type span struct{ lo, hi int }
+			constLo, constHi := int64(0), int64(0)
+			per := make([]map[string]int, len(m))
+			reps := map[string]mir.Operand{}
+			var order []string
+			anyTerms := false
+			for n, mi := range m {
+				mc := checks[mi]
+				anyTerms = anyTerms || len(mc.at.terms) > 0
+				sum, have := int64(0), map[string]int{}
+				for _, t := range mc.at.terms {
+					if t.o.Kind == mir.OpConst {
+						if t.neg {
+							sum -= t.o.Const.(int64)
+						} else {
+							sum += t.o.Const.(int64)
+						}
+						continue
+					}
+					kk := key(t.o.Place)
+					if _, ok := reps[kk]; !ok {
+						reps[kk] = t.o
+						order = append(order, kk)
+					}
+					if t.neg {
+						have[kk]--
+					} else {
+						have[kk]++
+					}
+				}
+				per[n] = have
+				if n == 0 || sum < constLo {
+					constLo = sum
+				}
+				if n == 0 || sum > constHi {
+					constHi = sum
+				}
+			}
+			spans := map[string]span{}
+			for _, kk := range order {
+				lo, hi := per[0][kk], per[0][kk]
+				for _, have := range per[1:] {
+					lo = min(lo, have[kk])
+					hi = max(hi, have[kk])
+				}
+				spans[kk] = span{lo, hi}
+				if lo != 0 || hi != 0 {
+					v.guard(">=", v.value(reps[kk]), *v.k(0), 1)
+				}
+			}
+			extreme := func(lo bool) []linearTerm {
+				var ts []linearTerm
+				cn := constHi
+				if lo {
+					cn = constLo
+				}
+				if cn != 0 {
+					neg := cn < 0
+					if neg {
+						cn = -cn
+					}
+					ts = append(ts, linearTerm{neg: neg, o: *v.k(cn)})
+				}
+				for _, kk := range order {
+					cf := spans[kk].hi
+					if lo {
+						cf = spans[kk].lo
+					}
+					for ; cf > 0; cf-- {
+						ts = append(ts, linearTerm{o: reps[kk]})
+					}
+					for ; cf < 0; cf++ {
+						ts = append(ts, linearTerm{neg: true, o: reps[kk]})
+					}
+				}
+				return ts
+			}
+			if anyTerms {
+				v.guard(">=", v.sum(first, extreme(true), false), *v.k(0), 1)
+			}
+			v.guard("<", v.unsigned(v.sum(last, extreme(false), false)), v.unsigned(v.value(checks[m[0]].n)), 1)
+			continue
+		}
 		lo, hi := *v.k(0), *v.k(0)
 		if s := c.at.scale; s != nil {
 			lo, hi = first, last
