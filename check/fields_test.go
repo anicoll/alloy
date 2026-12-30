@@ -607,3 +607,15 @@ func main() { fmt.Println(Index("0123456789abcdefghij", "hij")) }`))
 		t.Error("user-defined Index folded to the std result 17")
 	}
 }
+
+// Borrowing the operand mutably takes a second pass, and the errors of a
+// function must survive it.
+func TestFieldsOperandErrorsKept(t *testing.T) {
+	fieldsRejects(t, `type U struct { A string }
+func main() {
+	x := 3
+	for f := range fields(x) { _ = f.name }
+	b := &U{}
+	for f := range fields(b) { f.value = "z" }
+}`, "fields needs a struct value, not int")
+}

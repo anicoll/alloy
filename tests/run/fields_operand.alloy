@@ -1,0 +1,99 @@
+// The operand of a fields loop is evaluated once, before the first round.
+package main
+
+import "fmt"
+
+type In struct { N int; S string }
+type U struct { A string; B string; C int; In In }
+type D struct { A string }
+func (d mut D) drop() { fmt.Println("drop", d.A) }
+type H struct { xs []U }
+
+func next(c mut int) int { c++; return c - 1 }
+func mk() U { fmt.Println("mk"); return U{A: "a", B: "b", C: 1} }
+
+func bump[T any](v mut T) {
+	match v {
+		s string => { s += "!" },
+		n int => { n += 1 },
+		_ => {}
+	}
+}
+
+func inParam(xs mut []U, i mut int) {
+	for f := range fields(xs[next(i)]) { bump(f.value) }
+}
+
+func whole(v mut U) {
+	for f := range fields(v) { bump(f.value) }
+}
+
+func inH(h mut H) {
+	for f := range fields(h.xs[0].In) { bump(f.value) }
+}
+
+func first(xs []U, c mut int) string {
+	for f := range fields(xs[next(c)]) {
+		if f.name == "B" {
+			match f.value {
+				s string => { return s.clone() },
+				_ => {}
+			}
+		}
+	}
+	return ""
+}
+
+func main() {
+	xs := []U{U{A: "x", B: "y"}, U{A: "z", B: "w"}}
+	c := 0
+	inParam(xs, c)
+	fmt.Println(c, xs[0].A, xs[1].A)
+	whole(xs[1])
+	fmt.Println(xs[1].A, xs[1].C)
+	h := H{xs: []U{U{In: In{S: "q"}}}}
+	inH(h)
+	fmt.Println(h.xs[0].In.N, h.xs[0].In.S)
+	c = 1
+	fmt.Println(first(xs, c), c)
+	for f := range fields(mk()) { fmt.Println(f.value) }
+	m := map[string]U{"k": U{A: "m"}}
+	c = 0
+	match m["k"] {
+		Some(u) => { for f := range fields(u) { fmt.Println("MAP", f.name, f.value) } },
+		None => {}
+	}
+	l := [2]U{U{A: "arr0"}, U{A: "arr1"}}
+	for f := range fields(l[next(c)]) { bump(f.value) }
+	fmt.Println(l[0].A, l[1].A, c)
+	bx := &U{A: "box"}
+	for f := range fields(bx) { bump(f.value) }
+	for f := range fields(bx) { fmt.Println(f.value) }
+	p := &xs[0]
+	for f := range fields(p) { fmt.Println(f.value) }
+	sh := shared(U{A: "sh"})
+	for f := range fields(sh.get()) { fmt.Println(f.value) }
+	i := 0
+	for f := range fields(xs[i]) {
+		i++
+		for g := range fields(xs[i-1].In) { fmt.Println(f.name, g.name, g.value) }
+		if f.name == "B" { break }
+	}
+	for f := range fields(xs[0].In) {
+		bump(f.value)
+	}
+	xs.append(U{})
+	fmt.Println(xs[0].In.N, xs[0].In.S, len(xs))
+	for f := range fields(xs[0]) {
+		match f.value {
+			in In => { for g := range fields(in) { bump(g.value) } },
+			_ => {}
+		}
+	}
+	ds := []D{D{A: "d0"}}
+	for f := range fields(ds[0]) { fmt.Println(f.value) }
+	for f := range fields(D{A: "tmp"}) { fmt.Println(f.value) }
+	none := []U{}
+	for f := range fields(none[next(c)]) { fmt.Println("read", f.name) }
+	fmt.Println("not reached")
+}

@@ -2,6 +2,7 @@ package check
 
 import (
 	"math"
+	"slices"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/hir"
@@ -301,6 +302,9 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		quiet()
 		return
 	}
+	if !recv.place && recv.cv == nil {
+		recv = f.hidden("v", recv)
+	}
 	place := recv
 	for place.t != nil && (place.t.Kind == types.Ref || place.t.Kind == types.Box) {
 		place = f.deref(place)
@@ -317,9 +321,6 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		f.errf(pos, "%s needs %s value, not %s", kind, an(want), c.ts(base))
 		quiet()
 		return
-	}
-	if !place.place && place.cv == nil {
-		place = f.hidden("v", place)
 	}
 	var whole *variable
 	if id, ok := call.Args[0].(*ast.Ident); ok {
@@ -342,6 +343,7 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		f.constructCheck(pos, base, visible)
 	}
 
+	place = f.operandOnce(place, pos)
 	n := len(visible)
 	if kind == "variants" {
 		n = len(base.Named.Variants)
@@ -369,6 +371,78 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		f.fieldsBodyOnce(s, varName, pos, vt)
 	}
 	f.unrollLoop(s, pos, n, round, burn)
+}
+
+// operandOnce is the operand of a fields or variants loop, evaluated once
+// before the first round. A variable and its fields are named again in each
+// round, which is free and finds the same place. Anything else (an element,
+// what a box, a borrow or a shared value holds) is borrowed here, mutably if
+// a round changes it.
+func (f *fn) operandOnce(place *opd, pos ast.Pos) *opd {
+	if f.stablePlace(place.x) {
+		return place
+	}
+	c := f.c
+	b := f.loopBind(pos, -1, 0)
+	mut := f.info.mutBind[b] && place.ro == ""
+	name := place.name
+	if name == "" {
+		name = "the operand of the loop"
+	}
+	t := c.U.Ref(place.t)
+	if mut {
+		t = c.U.RefMut(place.t)
+		if place.up != nil {
+			place.up() // on every pass, as in bindPattern
+		}
+	}
+	l := &hir.Local{Name: name, Type: t, Pos: place.pos}
+	f.emit(&hir.Let{Local: l, Init: f.borrow(place, mut), Pos: place.pos, Extend: true})
+	// The variable stands for the place, as a mut parameter stands for the
+	// caller's.
+	v := &variable{name: name, pos: place.pos, t: place.t, fn: f, local: l, byRef: true, param: -1, used: true, ro: place.ro}
+	// Once it is borrowed mutably there is no more to ask for: asking on
+	// every pass would never let the passes end.
+	if place.ro == "" && !mut {
+		up := place.up
+		v.up = func() {
+			f.info.mutBind[b] = true
+			f.info.again = true
+			if up != nil {
+				up()
+			}
+		}
+	}
+	return f.varOpd(v, place.pos)
+}
+
+// stablePlace reports whether x is a variable, or a field of one, so that
+// reading x again evaluates nothing and finds the same place.
+func (f *fn) stablePlace(x hir.Expr) bool {
+	switch x := x.(type) {
+	case *hir.Var:
+		return true
+	case *hir.Field:
+		return f.stablePlace(x.X)
+	case *hir.Deref:
+		// A capture, or a parameter that is a borrow: the variable can't be
+		// made to refer to anything else.
+		id, ok := x.X.(*hir.Var)
+		if !ok {
+			return false
+		}
+		for g := f; g != nil; g = g.parent {
+			if id.Local.Type.Kind == types.Ref && g.hf != nil && slices.Contains(g.hf.Params, id.Local) {
+				return true
+			}
+			for _, v := range g.caps {
+				if v.local == id.Local {
+					return v.byRef
+				}
+			}
+		}
+	}
+	return false
 }
 
 // constructCheck reports a construction loop whose receiver or a skipped

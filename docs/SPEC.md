@@ -267,6 +267,9 @@ In each round `f.name` and `f.tag` are string constants.
 `f.value` has the field type.
 A receiver of any other type is an error at the call naming the type.
 The receiver may be a value, a borrow, or a box of a struct or enum type.
+It is evaluated once, before the first round, as a `range` operand is.
+An operand other than a variable or a field of one, such as an element or what
+a box holds, stays borrowed for the loop, mutably if a round changes it.
 Rounds bind the fields of the pointed-to value.
 Type parameters are concrete at instantiation.
 The rounds are the fields of the instantiated type.
