@@ -10,9 +10,24 @@ import (
 	"testing"
 )
 
+// edgeInt returns a signed number of 1 to n limbs, most of them 0, 1,
+// 2^63-1, 2^63 or 2^64-1: the values that reach the corrections in long
+// division and the carries, which uniformly random limbs almost never do.
+func edgeInt(rng *rand.Rand, n int) *big.Int {
+	v := new(big.Int)
+	for i := rng.Intn(n); i >= 0; i-- {
+		limb := []uint64{0, 1, 1<<63 - 1, 1 << 63, 1<<64 - 1, rng.Uint64()}[rng.Intn(6)]
+		v.Lsh(v, 64).Or(v, new(big.Int).SetUint64(limb))
+	}
+	if rng.Intn(2) == 0 {
+		v.Neg(v)
+	}
+	return v
+}
+
 // math/big agrees with Go's math/big on random inputs of every bit
-// length from 1 to 256, in both signs, and on the edge cases where a
-// limb boundary is crossed. The Alloy program takes x y pairs as
+// length from 1 to 256, in both signs, on numbers built from edge limbs,
+// and on the edge cases where a limb boundary is crossed. The Alloy program takes x y pairs as
 // arguments and prints each operation on one line.
 func TestBigAgainstGo(t *testing.T) {
 	bin := buildAlloy(t, `package main
@@ -119,6 +134,16 @@ func main() Result[void] {
 		y := mk()
 		for y.Sign() == 0 {
 			y = mk()
+		}
+		pair(x, y)
+	}
+	hex := func(s string) *big.Int { v, _ := new(big.Int).SetString(s, 16); return v }
+	// The estimated quotient digit is 2^64 or more here.
+	pair(hex("800000000000000080000000000000000000000000000000"), hex("8000000000000000ffffffffffffffff"))
+	for i := 0; i < 400; i++ {
+		x, y := edgeInt(rng, 6), edgeInt(rng, 4)
+		for y.Sign() == 0 {
+			y = edgeInt(rng, 4)
 		}
 		pair(x, y)
 	}
@@ -323,6 +348,16 @@ func main() Result[void] {
 			xd.Mul(xd, f)
 		}
 		pair(xn, xd, yn, yd)
+	}
+	nonZero := func() *big.Int {
+		v := edgeInt(rng, 4)
+		for v.Sign() == 0 {
+			v = edgeInt(rng, 4)
+		}
+		return v
+	}
+	for i := 0; i < 200; i++ {
+		pair(edgeInt(rng, 6), nonZero(), edgeInt(rng, 4), nonZero())
 	}
 	out, err := exec.Command(bin, args...).Output()
 	if err != nil {

@@ -2133,7 +2133,7 @@ func __divModMag(u []uint64, v []uint64) ([]uint64, []uint64) {
 			// The estimate was 2^64 or more: cap it, and credit the
 			// divisor back to rhat, as the estimate's remainder lost it.
 			qhat = ^uint64(0)
-			rhat += vv[n-1]
+			rhat = uu[j+n-1] + vv[n-1]
 			// If rhat wrapped, the loop below is skipped: the
 			// product check surely passes.
 		}
