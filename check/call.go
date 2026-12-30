@@ -473,6 +473,9 @@ func (f *fn) preludeCall(pos ast.Pos, name string, args ...*opd) *opd {
 func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args []arg, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	c := f.c
 	name := fo.d.Name
+	if r := f.inConst(); r != nil {
+		return r
+	}
 	f.warnDeprecated(fo, pos)
 	c.noteFunc(fo, pos)
 	spread := len(args) > 0 && args[len(args)-1].spread
@@ -1046,6 +1049,9 @@ func (f *fn) infer(fo *funcObj, env map[string]*types.Type, args []arg, want *ty
 func (f *fn) funcValue(fo *funcObj, targs []*types.Type, want *types.Type, pos ast.Pos) *opd {
 	f.c.noteFunc(fo, pos)
 	c := f.c
+	if r := f.inConst(); r != nil {
+		return r
+	}
 	if fo.d.Extern {
 		return f.bad(pos, "%s is a C function; wrap it in a func to use it as a value", fo.d.Name)
 	}

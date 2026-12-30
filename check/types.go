@@ -1339,7 +1339,7 @@ func paramName(fo *funcObj, i int) string {
 }
 
 func (c *checker) constInt(s *tscope, e ast.Expr) (int64, bool) {
-	f := &fn{c: c, tscope: *s, info: newInfo()}
+	f := c.constFn(*s, e.Position(), "array length must be a constant")
 	o := f.expr(e, nil)
 	if o.isBad(c) {
 		return 0, false

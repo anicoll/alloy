@@ -44,6 +44,7 @@ type fn struct {
 	named   *localFunc // f is the body of a local function
 	defines []string   // the names on the left of the declaration being checked
 	infers  bool       // the first return decides the result type
+	konst   *konstExpr // set when this is no function but a constant expression
 }
 
 // info is what one pass over a function learns for the next one. The first pass

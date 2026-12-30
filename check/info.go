@@ -136,7 +136,7 @@ func (c *checker) noteField(t *types.Type, i int, pos ast.Pos) {
 }
 
 func (c *checker) noteVariant(t *types.Type, i int, pos ast.Pos) {
-	if c.ix == nil || t == nil || t.Named == nil || i >= len(t.Named.Variants) {
+	if c.ix == nil || t == nil || t.Named == nil || i < 0 || i >= len(t.Named.Variants) {
 		return
 	}
 	o := origin(t)
