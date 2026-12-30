@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -187,7 +188,6 @@ func TestTx(t mut testing.T) {
 	if __count(db) != 2 {
 		t.Error("outer rollback kept a row from a committed savepoint")
 	}
-
 }
 
 // __values is the column n of t, in order, as text.
@@ -262,4 +262,112 @@ func TestNested(t mut testing.T) {
 			}
 		}
 	}
+}
+
+// __ends_it runs sql in a new transaction, or in a savepoint of one, which
+// ends the transaction. Everything on either Tx is then an error, and
+// nothing more is written.
+func __ends_it(t mut testing.T, db DB, nested bool, sql string) {
+	tx := db.Begin().unwrap()
+	__insert(tx, 2)
+	if nested {
+		inner := tx.Begin().unwrap()
+		_ = inner.Exec(sql)
+		__dead(t, sql, inner)
+	} else {
+		_ = tx.Exec(sql)
+	}
+	__dead(t, sql, move(tx))
+}
+
+func __dead(t mut testing.T, sql string, tx own Tx) {
+	if Ok(_) := tx.Exec("insert into t values (3)") {
+		t.Errorf("%s: Exec gave no error", sql)
+	}
+	if Ok(_) := tx.Query("select 1") {
+		t.Errorf("%s: Query gave no error", sql)
+	}
+	if Ok(_) := tx.QueryRow("select 1") {
+		t.Errorf("%s: QueryRow gave no error", sql)
+	}
+	if Ok(_) := tx.Begin() {
+		t.Errorf("%s: Begin gave no error", sql)
+	}
+	// It would begin a transaction of its own.
+	if Ok(_) := tx.Exec("savepoint s") {
+		t.Errorf("%s: savepoint gave no error", sql)
+	}
+	if Ok(_) := tx.Commit() {
+		t.Errorf("%s: Commit gave no error", sql)
+	}
+}
+
+func TestEndedBySQLite(t mut testing.T) {
+	ends := []string{"insert or rollback into t values (1)", "commit", "end", "rollback", "-- done\ncommit;"}
+	for _, sql := range ends {
+		for i := range 2 {
+			db := __open(t)
+			__exec(t, db, "create table t (n integer primary key)")
+			__exec(t, db, "insert into t values (1)")
+			__ends_it(t, db, i == 1, sql)
+			// The statement itself commits what was there, or undoes it.
+			want, rows := "1", 1
+			if strings.Contains(sql, "commit") || sql == "end" {
+				want, rows = "1 2", 2
+			}
+			if got := __values(db); got != want {
+				t.Errorf("%s: rows %s, want %s", sql, got, want)
+			}
+			next := db.Begin().unwrap()
+			__insert(next, 4)
+			next.Commit().unwrap()
+			if __count(db) != rows+1 {
+				t.Errorf("%s: the next transaction was lost", sql)
+			}
+		}
+	}
+}
+
+// TestSavepointGone: a savepoint released by the program's own SQL can't
+// be rolled back alone, so the whole transaction is, rather than keeping
+// what should be undone.
+func TestSavepointGone(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer)")
+	tx := db.Begin().unwrap()
+	__insert(tx, 1)
+	{
+		inner := tx.Begin().unwrap()
+		__insert(inner, 2)
+		_ = inner.Exec("release alloy_tx_1").unwrap()
+		if Ok(_) := inner.Rollback() {
+			t.Error("rollback of a released savepoint gave no error")
+		}
+	}
+	if Ok(_) := tx.Commit() {
+		t.Error("commit after it gave no error")
+	}
+	if __count(db) != 0 {
+		t.Errorf("%d rows were kept", __count(db))
+	}
+}
+
+// TestCommitFails: a Commit that SQLite refuses rolls back.
+func TestCommitFails(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "pragma foreign_keys=on")
+	__exec(t, db, "create table p (id integer primary key)")
+	__exec(t, db, "create table t (n integer references p deferrable initially deferred)")
+	{
+		tx := db.Begin().unwrap()
+		__insert(tx, 7)
+		if Ok(_) := tx.Commit() {
+			t.Error("commit of a dangling reference gave no error")
+		}
+	}
+	if __count(db) != 0 {
+		t.Error("the row was kept")
+	}
+	next := db.Begin().unwrap()
+	next.Commit().unwrap()
 }

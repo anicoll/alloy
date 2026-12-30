@@ -120,7 +120,7 @@ func TestSQLiteDriver(t *testing.T) {
 func TestSQLiteDriverAlloyTests(t *testing.T) {
 	r := newRunner(t)
 	sqliteProbe(t)
-	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "TestTx", "TestNested", "ok")
+	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "TestTx", "TestNested", "TestEndedBySQLite", "TestSavepointGone", "TestCommitFails", "ok")
 }
 
 // TestSQLiteDriverNeedsAllowC: the shipped driver calls C, so a program
@@ -190,7 +190,7 @@ func main() Result[void] {
 	fmt.Println(child.Commit())
 	return Ok()
 }
-`, `cannot use "tx" while "child" has exclusive access to it`},
+`, `cannot change "tx" while "child" still refers to it`},
 		"two_children": {`func main() Result[void] {
 	db := sqlite.Open(":memory:")?
 	tx := db.Begin()?

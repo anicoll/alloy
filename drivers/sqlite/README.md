@@ -93,6 +93,14 @@ A `Tx` borrows what began it, and the compiler holds you to that:
   it is live. Commit, roll back or drop the nested one first. Only one
   nested `Tx` of a `Tx` is live at a time.
 
+SQLite can end a transaction by itself: `insert or rollback` does, and a
+full disk or an I/O error can. So can your own `commit` or `rollback`
+statement. The `Tx` notices, and from then on everything on it is an
+error, `Commit` included. Don't use SQL text to release or roll back the
+savepoints behind nested `Tx`s, which are named `alloy_tx_1`,
+`alloy_tx_2` and so on: the next rollback of such a `Tx` rolls back the
+whole transaction.
+
 ## Limits
 
 - **One statement per call**, and parameters are `?` placeholders only.

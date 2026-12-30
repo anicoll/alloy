@@ -68,6 +68,7 @@ extern func sqlite3_errmsg(d db) ffi.Ptr
 extern func sqlite3_total_changes(d db) int32
 extern func sqlite3_last_insert_rowid(d db) int
 extern func sqlite3_busy_timeout(d db, ms int) int32
+extern func sqlite3_get_autocommit(d db) int32
 
 // DB is an open database. Dropping it closes it.
 type DB struct {

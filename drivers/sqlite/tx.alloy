@@ -21,6 +21,10 @@ import (
 //
 // A Tx begun inside another one borrows it: the outer Tx can't be used,
 // committed or rolled back until the inner one has ended.
+//
+// SQLite can end a transaction by itself, as "insert or rollback" does,
+// or a full disk, and a statement of the program can end it too. The Tx
+// then ends: everything on it is an error.
 type Tx struct {
 	d     &DB         // the database that began t
 	up    Option[&Tx] // only here to borrow the outer Tx
@@ -45,9 +49,6 @@ func (d DB) Begin() Result[Tx] {
 // the nested Tx releases the savepoint into t, and rolling it back
 // undoes only what the nested Tx did. It is an error if t has ended.
 func (t mut Tx) Begin() Result[Tx] {
-	if t.done {
-		return Err(__ended())
-	}
 	_ = t.Exec("SAVEPOINT " + __savepoint(t.depth+1))?
 	return Ok(Tx{d: t.d, up: Some(t), depth: t.depth + 1, done: false})
 }
@@ -58,50 +59,56 @@ func __savepoint(depth int) string {
 	return "alloy_tx_" + strconv.Itoa(depth)
 }
 
-// Exec runs one statement inside t, binding params to its ?
-// placeholders, as DB.Exec does. It is an error if t has ended.
-func (t Tx) Exec(sql string, params ...Value) Result[CommandTag] {
+// __live is an error if t has ended. SQLite is in autocommit mode
+// exactly when no transaction is open, so then t's has ended under it.
+func (t mut Tx) __live() Result[void] {
+	t.__observe()
 	if t.done {
 		return Err(__ended())
 	}
-	s := __prepare(t.d.d, sql, params)?
-	r := __exec_step(t.d.d, s)
-	_ = sqlite3_finalize(s)
+	return Ok()
+}
+
+// __observe marks t ended if its transaction is gone. It runs after each
+// statement of t, before anything can begin another transaction.
+func (t mut Tx) __observe() {
+	if sqlite3_get_autocommit(t.d.d) != 0 {
+		t.done = true
+	}
+}
+
+// Exec runs one statement inside t, binding params to its ?
+// placeholders, as DB.Exec does. It is an error if t has ended.
+func (t mut Tx) Exec(sql string, params ...Value) Result[CommandTag] {
+	t.__live()?
+	r := t.d.Exec(sql, params...)
+	t.__observe()
 	return r
 }
 
 // Query runs one statement inside t and reads all of its rows, as
 // DB.Query does. It is an error if t has ended.
-func (t Tx) Query(sql string, params ...Value) Result[Rows] {
-	if t.done {
-		return Err(__ended())
-	}
-	s := __prepare(t.d.d, sql, params)?
-	r := __query_step(t.d.d, s)
-	_ = sqlite3_finalize(s)
+func (t mut Tx) Query(sql string, params ...Value) Result[Rows] {
+	t.__live()?
+	r := t.d.Query(sql, params...)
+	t.__observe()
 	return r
 }
 
 // QueryRow runs one statement inside t and gives its first row, as
 // DB.QueryRow does. It is an error if t has ended.
-func (t Tx) QueryRow(sql string, params ...Value) Result[Row] {
-	if t.done {
-		return Err(__ended())
-	}
-	rows := t.Query(sql, params...)?
-	if rows.Next() {
-		return rows.Row()
-	}
-	return Err(NoRows{})
+func (t mut Tx) QueryRow(sql string, params ...Value) Result[Row] {
+	t.__live()?
+	r := t.d.QueryRow(sql, params...)
+	t.__observe()
+	return r
 }
 
 // Commit ends t, keeping everything it did. A nested t releases its
 // savepoint into the outer transaction instead of committing to the
 // database. It takes t: if the commit fails, t is rolled back.
 func (t own Tx) Commit() Result[void] {
-	if t.done {
-		return Err(__ended())
-	}
+	t.__live()?
 	if t.depth == 0 {
 		_ = t.Exec("COMMIT")?
 	} else {
@@ -115,9 +122,7 @@ func (t own Tx) Commit() Result[void] {
 // its savepoint and releases it, leaving the outer transaction live.
 // It takes t.
 func (t own Tx) Rollback() Result[void] {
-	if t.done {
-		return Err(__ended())
-	}
+	t.__live()?
 	return t.__rollback()
 }
 
