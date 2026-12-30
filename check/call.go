@@ -275,7 +275,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		argOps[i] = a
 		call.Args = append(call.Args, f.use(a, t.Elems[i], "argument "+itoa(i+1)+" of "+name))
 	}
-	if pi, ok := f.paramIndex(o); ok {
+	if pi, ok := f.sourceIndex(o); ok {
 		// Calling a func value that is exactly a parameter: the unknown
 		// is explained by that parameter, so a caller that supplied a
 		// literal for it does not inherit it (see funcUses).
@@ -293,7 +293,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		p := pendCall{from: f.hf, local: loc, lit: make([]bool, len(args)), litFn: make([]*hir.Func, len(args)), param: make([]int, len(args))}
 		for i, a := range argOps {
 			p.param[i] = -1
-			if pj, ok := f.paramIndex(a); ok {
+			if pj, ok := f.sourceIndex(a); ok {
 				p.param[i] = pj
 				if typeMayCall(a.t) {
 					p.anyParamCall = true
@@ -314,7 +314,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		// A literal-ish func value we cannot resolve (a capture): a
 		// forwarded caller parameter escapes recording here.
 		for _, a := range argOps {
-			if _, ok := f.paramIndex(a); ok && typeMayCall(a.t) {
+			if _, ok := f.sourceIndex(a); ok && typeMayCall(a.t) {
 				f.c.seedIndirectRest(f.hf)
 				break
 			}
@@ -560,7 +560,7 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 			// edge. A non-terminal callee that calls a func value it
 			// was given is opaque itself, which reaches this
 			// function through the call edge without a seed here.
-			if pi, ok := f.paramIndex(o); ok {
+			if pi, ok := f.sourceIndex(o); ok {
 				c.seedIndirectParam(f.hf, pi)
 			} else if !f.isLiteralFunc(o) {
 				c.seedIndirectRest(f.hf)
@@ -633,11 +633,14 @@ func calleeTerminal(fo *funcObj) bool {
 	return ok
 }
 
-// isParamArg reports whether o is exactly one of f's parameters, borrowed
-// or not.
-func (f *fn) isParamArg(o *opd) bool {
-	_, ok := f.paramIndex(o)
-	return ok
+// sourceIndex is paramIndex, and for a capture its index numbered after the
+// parameters: what a closure does with it is explained by where the closure was
+// made.
+func (f *fn) sourceIndex(o *opd) (int, bool) {
+	if o == nil || f.hf == nil {
+		return 0, false
+	}
+	return sourceOf(f.hf, o.x)
 }
 
 // paramIndex returns the index in f.hf.Params of the parameter o is exactly,
@@ -827,7 +830,7 @@ func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
 	if lit {
 		litFn = f.directTarget(o)
 	}
-	pi, isParam := f.paramIndex(o)
+	pi, isParam := f.sourceIndex(o)
 	if !isParam {
 		pi = -1
 	}
@@ -889,6 +892,13 @@ func mayCall(t *types.Type, seen map[*types.Type]bool) bool {
 		for _, fd := range t.Named.Fields {
 			if mayCall(fd.Type, seen) {
 				return true
+			}
+		}
+		for _, v := range t.Named.Variants {
+			for _, e := range v.Types {
+				if mayCall(e, seen) {
+					return true
+				}
 			}
 		}
 	}
