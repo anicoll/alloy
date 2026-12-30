@@ -18,11 +18,28 @@ program (the library alone is enough for a prebuilt binary):
 - macOS: `brew install sqlite`
 - Debian/Ubuntu: `sudo apt-get install libsqlite3-dev`
 
-Then require the module and allow it to call C:
+Then add the module to your program. In the directory of its `alloy.mod`
+(`alloyc mod init example.com/you/app` writes one):
+
+```sh
+alloyc get github.com/anicoll/alloy/drivers/sqlite
+```
+
+The driver calls C, so `alloyc get` asks you to add this line to
+`alloy.mod` yourself:
 
 ```
-require github.com/anicoll/sqlite v1.0.0
-allow-c github.com/anicoll/sqlite
+allow-c github.com/anicoll/alloy/drivers/sqlite
+```
+
+To build against a clone of the repository instead, without `alloyc get`,
+write these three lines in `alloy.mod`, with the path of your clone. The
+version is not read, but the `require` line has to be there:
+
+```
+require github.com/anicoll/alloy/drivers/sqlite v0.0.0
+replace github.com/anicoll/alloy/drivers/sqlite => ../alloy/drivers/sqlite
+allow-c github.com/anicoll/alloy/drivers/sqlite
 ```
 
 `link sqlite3` is in this module's `alloy.mod`. On macOS, if the linker
@@ -30,13 +47,21 @@ does not find Homebrew's libraries, set `LIBRARY_PATH` to
 `/opt/homebrew/lib`.
 
 ```alloy
-import "github.com/anicoll/sqlite"
+package main
 
-db := sqlite.Open("app.db")?
-_ = db.Exec("create table if not exists t (n integer, name text)")?
-_ = db.Exec("insert into t values (?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"))?
-row := db.QueryRow("select name from t where n = ?", sqlite.Value.Int(1))?
-fmt.Println(row.Text(0)?)
+import (
+	"fmt"
+	"github.com/anicoll/alloy/drivers/sqlite"
+)
+
+func main() Result[void] {
+	db := sqlite.Open("app.db")?
+	_ = db.Exec("create table if not exists t (n integer, name text)")?
+	_ = db.Exec("insert into t values (?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"))?
+	row := db.QueryRow("select name from t where n = ?", sqlite.Value.Int(1))?
+	fmt.Println(row.Text(0)?)
+	return Ok()
+}
 ```
 
 ## API
