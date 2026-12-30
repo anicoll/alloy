@@ -236,6 +236,56 @@ func TestAfterwards(t mut testing.T) {
 		}
 	})
 
+	t.Run("t in a check", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, `package main
+
+import "testing"
+
+func main() {}
+
+func TestError(t testing.T) {
+	t.Lock("a", "b")
+	t.Check(func(g mut testing.Tape) {
+		if g.Int(0, 9) > 4 {
+			t.Error("too big")
+		}
+	})
+}
+
+func TestFatal(t testing.T) {
+	t.Alone()
+	t.Check(func(g mut testing.Tape) {
+		if g.Int(0, 9) > 4 {
+			t.Fatal("far too big")
+		}
+	})
+}
+
+func TestSkip(t testing.T) {
+	t.Lock("a")
+	t.Check(func(g mut testing.Tape) {
+		if g.Int(0, 9) < 9 {
+			t.Skip("not this")
+		}
+		g.Fail("it is nine")
+	})
+}
+
+func TestSkipAll(t testing.T) {
+	t.Check(func(g mut testing.Tape) { t.Skip("none") })
+}
+
+func TestTwice(t testing.T) {
+	t.Check(func(g mut testing.Tape) {})
+	t.Run("part", func(t testing.T) { t.Check(func(g mut testing.Tape) {}) })
+}
+`)
+		out, _ := run(dir, "-v", ".")
+		want(t, out, "FAIL: TestError (after", "    too big\n", "FAIL: TestFatal (after", "    far too big\n",
+			"FAIL: TestSkip (after", "    it is nine\n", "SKIP: TestSkipAll", "supports one Check per test")
+	})
+
 	t.Run("token from another version is refused", func(t *testing.T) {
 		dir := write(t, repeatSrc)
 		v2 := "at1_" + base64.RawURLEncoding.EncodeToString([]byte{2, 0, 0})

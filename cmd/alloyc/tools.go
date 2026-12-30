@@ -330,7 +330,7 @@ const helloTest = `package main
 
 import "testing"
 
-func TestGreeting(t mut testing.T) {
+func TestGreeting(t testing.T) {
 	got := greeting("Ann", false)
 	if got != "Hello, Ann!" {
 		t.Errorf("greeting = %q", got)

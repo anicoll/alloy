@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -151,7 +152,7 @@ func (p *testPackage) run(r *testResult) {
 // runOnce runs a test, or the attempt of its check that r holds.
 func (p *testPackage) runOnce(r *testResult) {
 	began := time.Now()
-	r.failed, r.stopped, r.why = false, false, ""
+	r.failed, r.skip, r.stopped, r.why, r.waited = false, false, false, "", 0
 	kind := pool{how: r.apart}
 	if r.attempt != nil {
 		if kind.how == inGroup { // it ends in the middle of the test
@@ -166,7 +167,7 @@ func (p *testPackage) runOnce(r *testResult) {
 			r.failed, r.why = true, err.Error()
 			return
 		}
-		started := w.run(r, kind.how, p.t.Timeout)
+		started := w.run(r, kind.how, p.t.Timeout, p.places)
 		if !w.broken && kind.how != inProcess {
 			p.mu.Lock()
 			p.idle[kind] = append(p.idle[kind], w)
@@ -177,7 +178,7 @@ func (p *testPackage) runOnce(r *testResult) {
 		}
 		// The test before it has broken the worker.
 	}
-	r.took += time.Since(began)
+	r.took += time.Since(began) - r.waited
 	out, _ := os.ReadFile(p.file(r, ".out"))
 	r.out = string(out)
 	removeAll(p.file(r, ""))
@@ -199,7 +200,7 @@ func removeAll(dir string) {
 
 // run has the worker run a test and waits for what becomes of it. It says whether
 // the worker has begun to.
-func (w *worker) run(r *testResult, how apart, limit time.Duration) (started bool) {
+func (w *worker) run(r *testResult, how apart, limit time.Duration, places *places) (started bool) {
 	letter := map[apart]rune{inCopy: 'c', inProcess: 'p', inGroup: 'g'}[how]
 	tape := "-"
 	if r.attempt != nil {
@@ -208,7 +209,7 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration) (started boo
 	w.turn++
 	var status syscall.WaitStatus
 	var stop *stopper
-	returned, ended, left := false, false, false
+	returned, ended, left, waited := false, false, false, false
 	_, err := fmt.Fprintf(w.orders, "%c %d %d %s\n", letter, r.number, w.turn, tape)
 	for err == nil && !ended {
 		var line string
@@ -226,7 +227,31 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration) (started boo
 				stop = stopAfter(x, limit)
 			}
 		case 'R':
-			returned, r.failed = true, x != 0
+			returned, r.failed, r.skip = true, x == 1, x == 2
+		case 'W':
+			if stop == nil || waited || x < 0 || x > 4000 {
+				continue // not from us
+			}
+			waited = true
+			names := make([]byte, x)
+			if _, err = io.ReadFull(w.reports, names); err != nil {
+				break
+			}
+			h := &hold{names: strings.Split(string(names), "\x00"), alone: x == 0}
+			h.names = h.names[:len(h.names)-1] // each has a zero byte after it
+			// It may hold them from another attempt.
+			if before := r.hold; before == nil || h.alone != before.alone || !slices.Equal(h.names, before.names) {
+				began := time.Now()
+				stop.pause()
+				goOn := make(chan struct{})
+				h.goOn = func() { close(goOn) }
+				r.hold = h
+				places.wait(h, before)
+				<-goOn
+				stop.goOn()
+				r.waited = time.Since(began)
+			}
+			io.WriteString(w.orders, "! 0 0 -\n") // if the test has ended meanwhile, what follows says so
 		case 'E', 'L':
 			ended, left, status = true, what == 'L', waitStatus(x)
 		}
@@ -280,6 +305,8 @@ type stopper struct {
 	mu          sync.Mutex
 	pid         int
 	timer       *time.Timer
+	since       time.Time
+	left        time.Duration // of the limit, at since
 	fired, over bool
 }
 
@@ -287,7 +314,7 @@ type stopper struct {
 // doesn't, it is killed, and what it started with it.
 func stopAfter(pid int, d time.Duration) *stopper {
 	groups.add(pid)
-	s := &stopper{pid: pid}
+	s := &stopper{pid: pid, since: time.Now(), left: d}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.timer = time.AfterFunc(d, func() {
@@ -304,6 +331,25 @@ func stopAfter(pid int, d time.Duration) *stopper {
 		}
 	})
 	return s
+}
+
+// pause stops the clock while the test waits for others.
+func (s *stopper) pause() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.fired {
+		s.timer.Stop()
+		s.left -= time.Since(s.since)
+	}
+}
+
+func (s *stopper) goOn() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.fired {
+		s.since = time.Now()
+		s.timer.Reset(max(s.left, 0))
+	}
 }
 
 // done is called when the process has ended, and says whether it was stopped.

@@ -7,14 +7,19 @@
 //	g 12 7 T  run test 12 in this process, and go on after it
 //	p 12 7 T  the same, but it is the only one, and what it leaves running is stopped
 //	S 7 P   turn 7 runs in process P, which leads a process group
-//	R 7 F   the test returned; F is 1 if it reported a failure
+//	R 7 O   the test is over: O is 0 if it returned and all is well, 1 if it has
+//	        failed, 2 if it was skipped
+//	W 7 N   it waits for the names in the N bytes that follow, each with a zero
+//	        byte after it, or until no other test runs if N is 0. A line on
+//	        descriptor 3 that begins with "!" says that it may go on
 //	E 7 W   it has ended; W is what waitpid gave. L in place of E: programs that
 //	        it started were still running, and have been stopped
 //
-// The turns are there because a daemon that a test in C made may still report when
-// the next test runs. The copy is made with fork before the runtime has started a thread, so it is
-// as good as a new process and is there at once. A test that takes the process
-// with it leaves the E out, and alloyc sees the end of the worker instead.
+// The turns are there because a daemon that a test in C made may still report
+// when the next test runs. The copy is made with fork before the runtime has
+// started a thread, so it is as good as a new process and is there at once. A
+// test that takes the process with it leaves the E out, and alloyc sees the end
+// of the worker instead.
 #include "rt_internal.h"
 #include <dirent.h>
 #include <errno.h>
@@ -33,13 +38,17 @@
 #include <libproc.h>
 #endif
 
+enum { MAX_NAMES = 4000 };
 static int orders = 3, reports = 4;
 
 static const char *dir;  // of the run: N.out is what test N prints, N its files
 static int current;      // the turn, which all reports name
 static char mode;        // how the test runs now: c, g or p
-static bool running;
-static char *tape;  // for t.Check, or NULL
+static _Atomic bool running;
+static _Atomic bool failed;  // in any part
+static _Atomic bool waited;  // it has called rt_test_wait
+static char *tape;            // for t.Check, or NULL
+static _Atomic bool checked;  // it has called t.Check
 
 // fail ends a process that can't go on. The test it was to run has failed.
 static _Noreturn void fail(const char *what) {
@@ -128,6 +137,7 @@ static void begin(const order *o) {
   // What the test leaves in its temporary directory is removed with it.
   snprintf(s, sizeof s, "%s/%d", dir, o->test);
   if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) fail(s);
+  failed = waited = checked = false;
   running = true;
 }
 
@@ -213,6 +223,7 @@ int64_t rt_test_next(void) {
   if (!dir) start();
   order o;
   while (next_order(&o)) {
+    if (o.how == '!') continue;  // for a test that ended while it waited
     if (o.how != 'c') {
       begin(&o);
       return o.test;
@@ -235,24 +246,49 @@ int64_t rt_test_next(void) {
 }
 
 // rt_test_end is called when a test has returned.
-void rt_test_end(bool failed) {
+void rt_test_end(bool has_failed) {
   flush();
   running = false;
-  report('R', failed);
+  report('R', has_failed || failed);
   if (mode == 'c') _exit(0);
   report(mode == 'p' && see_off(0) ? 'L' : 'E', 0);
 }
 
-// rt_test_fatal ends the test here.
-_Noreturn void rt_test_fatal(void) {
+// rt_test_fail notes that the test has failed, whatever becomes of the part that
+// says so.
+void rt_test_fail(void) { failed = true; }
+
+// rt_test_leave ends the test here, with an outcome as in R.
+_Noreturn void rt_test_leave(int64_t outcome) {
   flush();
-  running = false;
-  report('R', 1);
+  if (!atomic_exchange(&running, false)) {
+    for (;;) pause();  // another task was first, and ends the process
+  }
+  report('R', failed ? 1 : outcome);
   _exit(1);
+}
+
+// rt_test_wait waits as W says. It returns false if the test has waited before.
+bool rt_test_wait(const uint8_t *names, int64_t n) {
+  if (!running) return true;
+  if (atomic_exchange(&waited, true)) return false;
+  // One write, or a report of another task could come in between.
+  char s[MAX_NAMES + 64];
+  int k = snprintf(s, 64, "\nW %d %ld\n", current, (long)n);
+  if (n > MAX_NAMES) rt_panic_msg("t.Lock: the names are too long");
+  memcpy(s + k, names, (size_t)n);
+  k += (int)n;
+  if (write(reports, s, (size_t)k) != k) fail("the test program can't reach alloyc");
+  order o;
+  rt_before_block();
+  while (next_order(&o) && o.how != '!') {}
+  rt_after_block();
+  return true;
 }
 
 // rt_test_tape returns the tape that t.Check is to use, or a length of -1.
 const uint8_t *rt_test_tape(int64_t *n) {
+  if (atomic_exchange(&checked, true)) rt_panic_msg("testing: alloyc test supports one Check per test");
   *n = tape ? (int64_t)strlen(tape) : -1;
   return (const uint8_t *)tape;
 }

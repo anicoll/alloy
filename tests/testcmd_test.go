@@ -312,6 +312,185 @@ func TestJLeavesAndHangs(t mut testing.T) {
 	}
 }
 
+// What a test can do with its t.
+func TestTestMethods(t *testing.T) {
+	run := testCommand(t)
+	src := `package main
+
+import (
+	"os"
+	"testing"
+)
+
+func main() {}
+
+func check(t testing.T, n int) {
+	if n > 2 {
+		t.Errorf("%d is too much", n)
+	}
+}
+
+func TestAShared(t testing.T) {
+	scope {
+		go check(t, 1)
+		go check(t, 3)
+	}
+	if !t.Failed() { t.Log("not told") }
+}
+
+func TestBParts(t testing.T) {
+	parallel([]int{1, 5}, func(n) {
+		passed := t.Run(fmt.Sprintf("part %d", n), func(t) {
+			t.Run("inner", func(t) { check(t, n) })
+			if t.Failed() != (n == 5) { t.Error("wrong") }
+		})
+		if passed != (n == 1) { t.Error("wrong") }
+	})
+	t.Logf("failed: %v", t.Failed())
+}
+
+func TestCPartsPass(t testing.T) {
+	if t.Run("fine", func(t) { t.Log("so far") }) { t.Log("passed") }
+}
+
+func TestDSkip(t testing.T) { t.Skipf("no %s here", "net") }
+
+func TestESkipFailed(t testing.T) {
+	t.Error("before")
+	t.Skip("why")
+}
+
+func TestESkipPartFailed(t testing.T) {
+	t.Error("before")
+	t.Run("part", func(t) { t.Skip("why") })
+}
+
+func TestFSkipPart(t testing.T) {
+	t.Run("part", func(t) { t.Skip("none") })
+	t.Error("went on")
+}
+
+func TestGFatalInTask(t testing.T) {
+	c := make(chan int)
+	scope {
+		for _ := range 8 {
+			go t.Run("task", func(t) { t.Fatalf("stop") })
+		}
+		_ = <-c
+	}
+}
+
+func old(t mut testing.T) { t.Fail() }
+
+func TestHOld(t mut testing.T) { old(t) }
+
+func TestITempDir(t testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	if a == b || !os.Exists(a) || !os.Exists(b) { t.Error("no two directories") }
+	os.WriteTextFile(a+"/x", "x").unwrap()
+}
+
+func TestJTwoLocks(t testing.T) {
+	t.Lock("a")
+	t.Lock("b")
+}
+`
+	src = strings.Replace(src, "import (", "import (\n\t\"fmt\"", 1)
+	for _, group := range []string{"-group=false", "-group"} {
+		out, code := run(map[string]string{"a_test.alloy": src}, group, "-v", "-timeout", "20s")
+		if code != 1 {
+			t.Errorf("%s: exit status %d", group, code)
+		}
+		if s, ok := inOrder(out, "--- FAIL: TestAShared", "\n    3 is too much\n===",
+			"--- FAIL: TestBParts", "\n    part 5: inner: 5 is too much\n    failed: true\n===",
+			"\n    fine: so far\n    passed\n--- PASS: TestCPartsPass",
+			"\n    no net here\n--- SKIP: TestDSkip",
+			"--- FAIL: TestESkipFailed", "\n    before\n    why\n===",
+			"--- FAIL: TestESkipPartFailed", "\n    before\n    part: why\n===",
+			"\n    part: none\n--- SKIP: TestFSkipPart",
+			"--- FAIL: TestGFatalInTask", "    task: stop\n",
+			"--- FAIL: TestHOld", "--- PASS: TestITempDir",
+			"--- FAIL: TestJTwoLocks", "give all names to one t.Lock",
+			"FAIL\t", " [2 skipped]\n"); !ok {
+			t.Errorf("%s: no %q in its place in:\n%s", group, s, out)
+		}
+	}
+}
+
+// Tests that ask for the same name, or to be alone, are kept apart, in all
+// packages, and those that don't are not.
+func TestTestLocks(t *testing.T) {
+	run := testCommand(t)
+	src := `package main
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func main() {}
+
+func use(t testing.T, name string) {
+	path := os.Getenv("MEET").unwrap() + "/" + name
+	if os.Exists(path) { t.Error("in use") }
+	os.WriteTextFile(path, "").unwrap()
+	time.Sleep(300 * time.Millisecond)
+	os.Remove(path).unwrap()
+}
+
+func TestUseA(t testing.T) {
+	t.Lock("a", "b")
+	use(t, "a")
+	use(t, "b")
+}
+
+func TestUseB(t testing.T) {
+	t.Lock("b")
+	use(t, "b")
+}
+
+func TestUseC(t testing.T) {
+	t.Lock("a")
+	use(t, "a")
+}
+
+func TestUseLeaves(t testing.T) {
+	t.Lock("a")
+	t.Fatal("stop")
+}
+
+func TestMeetA(t testing.T) { meet(t, "PKGa", "PKGb") }
+
+func TestMeetB(t testing.T) { meet(t, "PKGb", "PKGa") }
+
+func meet(t testing.T, mine string, other string) {
+	t.Lock(mine.clone())
+	dir := os.Getenv("MEET").unwrap()
+	os.WriteTextFile(dir+"/"+mine, "").unwrap()
+	for !os.Exists(dir + "/" + other) { time.Sleep(10 * time.Millisecond) }
+}
+
+func TestUseZAlone(t testing.T) {
+	t.Alone()
+	use(t, "a")
+	use(t, "b")
+}
+`
+	files := map[string]string{}
+	for _, p := range []string{"x", "y"} {
+		files[p+"/a_test.alloy"] = strings.ReplaceAll(src, "PKG", p)
+	}
+	for _, args := range [][]string{{"-group=false"}, {"-group"}, {"-run", "Use", "-parallel", "1"}} {
+		t.Setenv("MEET", t.TempDir())
+		// The six that use a or b need more than 3 s in all, so waiting can't count.
+		out, code := run(files, append([]string{"-parallel", "8", "-timeout", "2500ms", "./..."}, args...)...)
+		if code != 1 || strings.Count(out, "--- FAIL: ") != 2 || strings.Count(out, "--- FAIL: TestUseLeaves") != 2 {
+			t.Errorf("%v: exit status %d:\n%s", args, code, out)
+		}
+	}
+}
+
 // A test that is stopped shows where its tasks wait.
 func TestTestWaits(t *testing.T) {
 	if runtime.GOOS != "linux" {

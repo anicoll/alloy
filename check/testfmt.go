@@ -6,7 +6,7 @@ import "github.com/anicoll/alloy/ast"
 // plain ones.
 // Like the fmt functions they are expanded here, because the language has no
 // way to write them.
-var testingFormat = map[string]string{"Errorf": "Error", "Fatalf": "Fatal", "Logf": "Log"}
+var testingFormat = map[string]string{"Errorf": "Error", "Fatalf": "Fatal", "Logf": "Log", "Skipf": "Skip"}
 
 // testingCall expands t.Errorf(format, args...) into t.Error of the formatted
 // text. ok is false when the call is something else.

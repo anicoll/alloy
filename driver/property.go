@@ -320,15 +320,13 @@ func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt
 	a.output, a.timedOut = r.out, r.stopped
 	var done doneLine
 	done, a.hasDone = parseDone(a.output)
-	if a.hasDone {
-		a.draws = done.draws
-		a.failed = done.fail
-	} else {
-		a.failed = r.failed && !a.timedOut
-	}
+	a.draws = done.draws
+	a.failed = r.failed && !a.timedOut // by t too
 	if a.failed {
-		if r.why != "" {
-			a.output += "    " + r.why + "\n"
+		for _, why := range []string{done.msg, r.why} {
+			if why != "" {
+				a.output += "    " + why + "\n"
+			}
 		}
 		a.signature = attemptSignature(a.output, done, a.hasDone)
 	}
@@ -368,7 +366,7 @@ func (p *testPackage) replay(r *testResult) {
 // search goes on after the first run of a test, which has called t.Check: it
 // tries many tapes, one attempt at a time, and shrinks one that fails.
 func (p *testPackage) search(r *testResult) {
-	first, failed, why := r.out, r.failed, r.why
+	first, failed, skip, why := r.out, r.failed, r.skip, r.why
 	seed := seedForAttempts(p.t)
 	// shrink shrinks a tape known to fail with sig and records the report for it.
 	shrink := func(tape []uint64, sig string, inputs int) {
@@ -381,7 +379,7 @@ func (p *testPackage) search(r *testResult) {
 	}
 	done, hasDone := parseDone(first)
 	switch {
-	case hasDone && !done.fail:
+	case hasDone && !done.fail, skip:
 		if failed {
 			return // outside the check
 		}
@@ -389,6 +387,7 @@ func (p *testPackage) search(r *testResult) {
 		if inputs < 1 {
 			inputs = 100
 		}
+		left := !hasDone // t.Skip has left out all inputs so far
 		for i := range inputs {
 			tape := searchTape(seed, i)
 			a := p.attempt(r, tape, seed)
@@ -402,7 +401,9 @@ func (p *testPackage) search(r *testResult) {
 				shrink(tape, a.signature, i+1)
 				return
 			}
+			left = left && r.skip
 		}
+		skip = left || hasDone && skip
 	default: // it failed, or it panicked and never was done
 		if a := p.attempt(r, done.draws, seed); a.failed && !a.timedOut {
 			shrink(done.draws, a.signature, 1)
@@ -413,7 +414,7 @@ func (p *testPackage) search(r *testResult) {
 			why = fmt.Sprintf("note: did not reproduce under ALLOY_SCHED_SEED=%d", seed)
 		}
 	}
-	r.out, r.failed, r.why, r.stopped = first, failed, why, false
+	r.out, r.failed, r.why, r.skip, r.stopped = first, failed, why, skip, false
 }
 
 // seedForAttempts is the seed attempts run under: the option, overridden
