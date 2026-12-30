@@ -70,15 +70,15 @@ type repository struct {
 }
 
 type fetcher struct {
-	tmp       string
-	ctx       context.Context
-	cancel    context.CancelCauseFunc
-	stops     []func()
-	repos     map[string]*repository // by URL
-	fails     map[string]error
-	mirror    string    // base URL of a mirror to ask first, or empty
-	mirrorEnd time.Time // when to stop asking it
-	log       io.Writer // for what the person should know though it works
+	tmp        string
+	ctx        context.Context
+	cancel     context.CancelCauseFunc
+	stops      []func()
+	repos      map[string]*repository // by URL
+	fails      map[string]error
+	mirror     string        // base URL of a mirror to ask first, or empty
+	mirrorLeft time.Duration // how long it may still take
+	log        io.Writer     // for what the person should know though it works
 }
 
 func newFetcher(log io.Writer) (*fetcher, error) {
@@ -90,7 +90,7 @@ func newFetcher(log io.Writer) (*fetcher, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &fetcher{tmp: tmp, repos: map[string]*repository{}, fails: map[string]error{}, mirror: mirror, mirrorEnd: time.Now().Add(fetchTime / 2), log: log}
+	g := &fetcher{tmp: tmp, repos: map[string]*repository{}, fails: map[string]error{}, mirror: mirror, mirrorLeft: fetchTime / 2, log: log}
 	// An interrupt stops git and lets the caller remove what it wrote. A
 	// second one ends alloyc at once.
 	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}

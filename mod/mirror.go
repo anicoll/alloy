@@ -69,7 +69,7 @@ var mirrorClient = &http.Client{CheckRedirect: func(to *http.Request, via []*htt
 	}
 	from := via[len(via)-1].URL
 	if !safeScheme(to.URL) || from.Scheme == "https" && to.URL.Scheme != "https" {
-		return fmt.Errorf("it redirects to %s on %s, which is not https", to.URL.Scheme, to.URL.Host)
+		return fmt.Errorf("it redirects to %s://%s, which is not https", to.URL.Scheme, to.URL.Host)
 	}
 	return nil
 }}
@@ -88,7 +88,7 @@ var errNotFound = errors.New("not found")
 
 // errUnreachable is that a mirror didn't answer, or not to the end. It isn't
 // asked again by the same command.
-var errUnreachable = errors.New("the mirror can't be used")
+var errUnreachable = errors.New("no answer")
 
 // mirrorFile reads the file at where. The time limit starts again with every
 // mirrorBytes, so that a large module on a slow line still arrives, and covers
@@ -101,10 +101,14 @@ func (g *fetcher) mirrorFile(where string) ([]byte, error) {
 		cancel(fmt.Errorf("it sent less than %d bytes in %s", mirrorBytes, mirrorTime))
 	})
 	defer slow.Stop()
-	late := time.AfterFunc(time.Until(g.mirrorEnd), func() {
-		cancel(fmt.Errorf("it took more than %s", fetchTime/2))
+	late := time.AfterFunc(g.mirrorLeft, func() {
+		cancel(fmt.Errorf("it took more than %s in all", fetchTime/2))
 	})
-	defer late.Stop()
+	start := time.Now()
+	defer func() {
+		late.Stop()
+		g.mirrorLeft -= time.Since(start)
+	}()
 	unreachable := func(err error) error {
 		if cause := context.Cause(ctx); cause != nil {
 			err = cause

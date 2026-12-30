@@ -176,7 +176,7 @@ func TestMirrorSlow(t *testing.T) {
 	for _, c := range []struct {
 		all      time.Duration
 		mirrored bool
-	}{{time.Minute, true}, {time.Second, false}} {
+	}{{time.Minute, true}, {2 * time.Second, false}} {
 		data, fetchTime = whole, c.all
 		var log bytes.Buffer
 		g, err := newFetcher(&log)
@@ -188,5 +188,25 @@ func TestMirrorSlow(t *testing.T) {
 		if err != nil || m.mirrored != c.mirrored {
 			t.Errorf("in %s: %v, %v; log %q", c.all, m, err, log.String())
 		}
+	}
+}
+
+// The mirror's share of the time is what it took itself.
+func TestMirrorShare(t *testing.T) {
+	data := moduleZip(t, "github.com/bob/tables")
+	old := fetchTime
+	fetchTime = 2 * time.Second
+	defer func() { fetchTime = old }()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write(data) }))
+	defer s.Close()
+	t.Setenv("ALLOY_MIRROR", s.URL)
+	g, err := newFetcher(io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	time.Sleep(1100 * time.Millisecond) // as slow repositories would take
+	if _, err := g.fromMirror(g.mirror, "github.com/bob/tables", "v1.0.0"); err != nil {
+		t.Error(err)
 	}
 }
