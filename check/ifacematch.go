@@ -166,6 +166,9 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 			if f.shape(te) != nil {
 				return m.fail(alt, "a shape pattern needs an arm of its own")
 			}
+			if why := f.badShape(te); why != "" {
+				return m.fail(alt, "%s", why)
+			}
 			ct := c.resolve(&f.tscope, te)
 			if ct == c.bad {
 				m.bad = true
@@ -208,6 +211,9 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 	if te != nil {
 		if fits := f.shape(te); fits != nil {
 			return m.shapeArm(a, p, b, fits)
+		}
+		if why := f.badShape(te); why != "" {
+			return m.fail(p, "%s", why)
 		}
 		if ct = c.resolve(&f.tscope, te); ct == c.bad {
 			m.bad = true

@@ -192,14 +192,16 @@ result, channel element and `own` parameter:
   the arm is chosen at compile time, at no cost.
 - A **shape pattern** asks which form that type has: `s struct`, `xs []_`,
   `m map[_]_`, or a generic type with `_` for each argument, as `o Option[_]`.
-  It takes a type parameter's value or `f.value` (§4.3), nothing else. The
-  binding has the subject's type, so an arm that doesn't fit is **not checked**:
+  Those are the only places `_` stands for a type, and `Shared[_]` is an
+  error: a match looks through a shared value to what it holds. It takes a
+  type parameter's value or `f.value` (§4.3), nothing else. The binding has
+  the subject's type, so an arm that doesn't fit is **not checked**:
   `s struct => { for f := range fields(s) { .. } }` can stand beside
   `n int => ..` in one function. A name used only in such an arm still counts
   as used. `struct` fits a struct that a `fields` loop there goes over: one
-  with a field visible to the package, or with none at all. A `map`, or another
-  package's opaque type, isn't one. A shape pattern is an arm of its own, not an
-  alternative of `|`.
+  with a field visible to the package, or with none at all. A `map`, or
+  another package's opaque type, isn't one. A shape pattern is an arm of its
+  own, not an alternative of `|`.
 - A match on such a type with no arm for it is an error at the call, outside
   generic code, that chose the type. When a `fields` loop led there, the error
   names the field.

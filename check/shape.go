@@ -2,6 +2,7 @@ package check
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/types"
@@ -14,10 +15,6 @@ import (
 
 // shape returns the test a shape pattern makes, nil if te names a type.
 func (f *fn) shape(te ast.TypeExpr) func(*types.Type) bool {
-	wild := func(te ast.TypeExpr) bool {
-		n, ok := te.(*ast.NamedType)
-		return ok && n.Pkg == "" && n.Name == "_" && n.Args == nil
-	}
 	switch te := te.(type) {
 	case *ast.ListType:
 		if wild(te.Elem) {
@@ -40,10 +37,65 @@ func (f *fn) shape(te ast.TypeExpr) func(*types.Type) bool {
 			}
 		}
 		if o, ok := f.c.lookupType(&f.tscope, te, true).(*typeObj); ok && len(o.d.TypeParams) == len(te.Args) {
+			if o == f.c.prelude.objs["Shared"] {
+				return nil
+			}
 			return func(t *types.Type) bool { return origin(t) == o }
 		}
 	}
 	return nil
+}
+
+// wild reports whether te is the "_" of a shape pattern.
+func wild(te ast.TypeExpr) bool {
+	n, ok := te.(*ast.NamedType)
+	return ok && n.Pkg == "" && n.Name == "_" && n.Args == nil
+}
+
+// badShape says what is wrong with te, a pattern's type that is no shape, if
+// it is meant to be one. "" leaves it to be read as a type.
+func (f *fn) badShape(te ast.TypeExpr) string {
+	if n, ok := te.(*ast.NamedType); ok && len(n.Args) == 1 && wild(n.Args[0]) {
+		if o, ok := f.c.lookupType(&f.tscope, n, true).(*typeObj); ok && o == f.c.prelude.objs["Shared"] {
+			return "Shared[_] never matches: a match looks through a shared value to what it holds"
+		}
+	}
+	if n, ok := te.(*ast.NamedType); ok && len(n.Args) > 0 && !slices.ContainsFunc(n.Args, func(a ast.TypeExpr) bool { return !wild(a) }) {
+		return "" // Name[_, _] of the wrong arity, or of no generic type
+	}
+	if !hasWild(reflect.ValueOf(te)) {
+		return ""
+	}
+	return "_ only stands for a type in a shape pattern: struct, []_, map[_]_, or a generic type with _ for every argument"
+}
+
+func hasWild(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		if v.IsNil() {
+			return false
+		}
+		if te, ok := v.Interface().(ast.TypeExpr); ok && wild(te) {
+			return true
+		}
+		if id, ok := v.Interface().(*ast.Ident); ok {
+			return id.Name == "_" // the length in [_]_
+		}
+		return hasWild(v.Elem())
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if v.Type().Field(i).IsExported() && hasWild(v.Field(i)) {
+				return true
+			}
+		}
+	case reflect.Slice:
+		for i := range v.Len() {
+			if hasWild(v.Index(i)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hasShownFields reports whether t is a struct that a fields loop here goes

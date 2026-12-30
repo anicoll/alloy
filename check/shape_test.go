@@ -126,3 +126,17 @@ func TestShapePatternUses(t *testing.T) {
 		})
 	}
 }
+
+func TestShapePatternWildcard(t *testing.T) {
+	const forms = "_ only stands for a type in a shape pattern: struct, []_, map[_]_, or a generic type with _ for every argument"
+	src := func(pat string) string {
+		return "type G[T any, U any] struct { V T; W U }\n" +
+			"func f[T any](v T) { match v { " + pat + " => {}, _ => {} } }\nfunc main() { f(1) }"
+	}
+	for _, pat := range []string{"x [][]_", "x []*_", "x map[string]_", "x map[_]int", "x *_", "x [2]_", "x [_]_",
+		"x G[_, int]", "x G[G[_]]", "x []G[_]", "x chan _", "x _"} {
+		t.Run(pat, func(t *testing.T) { fieldsRejects(t, src(pat), forms) })
+	}
+	fieldsRejects(t, src("x Shared[_]"), "Shared[_] never matches: a match looks through a shared value")
+	fieldsRejects(t, src("x G[_]"), "G needs 2 type arguments, got 1")
+}
