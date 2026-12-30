@@ -146,19 +146,25 @@ func (c *checker) reached(roots []*hir.Func, imported map[*pkg]bool, found func(
 		if c.isConv(s.h) {
 			continue
 		}
-		for _, h := range c.deps[s.h] {
+		for _, h := range c.edges(s.h) {
 			visit(h, s)
 		}
-		for _, b := range c.boxed[s.h] {
-			for _, to := range c.convertible(b.iface) {
-				if i, ok := c.vtableIdx[vtableKey{to, b.t}]; ok {
-					for _, h := range c.vtables[i].Methods {
-						visit(h, s)
-					}
-				}
+	}
+}
+
+// edges are the functions h can run: what it calls, and the methods of the
+// types it boxes as an interface, for the interfaces those values can be
+// converted to as well.
+func (c *checker) edges(h *hir.Func) []*hir.Func {
+	out := append([]*hir.Func{}, c.deps[h]...)
+	for _, b := range c.boxed[h] {
+		for _, to := range c.convertible(b.iface) {
+			if i, ok := c.vtableIdx[vtableKey{to, b.t}]; ok {
+				out = append(out, c.vtables[i].Methods...)
 			}
 		}
 	}
+	return out
 }
 
 // convertible lists the interfaces that the program converts values of it to,
@@ -177,6 +183,20 @@ func (c *checker) convertible(it *types.Type) []*types.Type {
 	return queue[1:]
 }
 
+// pkgName is how o's package is called in messages. The root package of the
+// program is collected under the name "main" whatever its files declare, so
+// for it the declared name is the one to use.
+func (o owner) pkgName() string {
+	if o.pkg != nil && o.pkg.kind == pkgUser && o.pkg.path == "" {
+		for _, f := range o.pkg.files {
+			if f.ast != nil && f.ast.Package != "" {
+				return f.ast.Package
+			}
+		}
+	}
+	return o.pkg.name
+}
+
 // name is how a function is called in messages, "os.Open" or "csv.Reader.Read".
 // The compiler calls rt_out_write itself where the whole text is known.
 func (o owner) name() string {
@@ -186,17 +206,23 @@ func (o owner) name() string {
 	case o.pkg.kind == pkgPrelude && (strings.HasPrefix(o.decl.Name, "__fmt_std") || o.decl.Name == "rt_out_write"):
 		return "fmt.Println or the like"
 	case strings.HasPrefix(o.decl.Name, "__"):
-		return o.pkg.name + ", internally"
+		return o.pkgName() + ", internally"
 	}
 	name := o.decl.Name
 	if o.decl.Recv != nil {
-		t, _, _ := strings.Cut(typeString(o.decl.Recv.Type), "[")
-		name = t + "." + name
+		if _, named := o.decl.Recv.Type.(*ast.NamedType); named {
+			t, _, _ := strings.Cut(typeString(o.decl.Recv.Type), "[")
+			name = t + "." + name
+		} else {
+			// A receiver that is not a named type, []T.contains: there is
+			// no package to put in front, and cutting at "[" left ".".
+			return typeString(o.decl.Recv.Type) + "." + name
+		}
 	}
 	if o.pkg.kind == pkgPrelude {
 		return name
 	}
-	return o.pkg.name + "." + name
+	return o.pkgName() + "." + name
 }
 
 // isConv reports whether h finds the methods of an interface value for another

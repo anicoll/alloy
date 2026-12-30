@@ -532,6 +532,10 @@ func (f *fn) place(e ast.Expr) *opd {
 			}
 			return c.badOpd(id.Pos)
 		}
+		if v.fields != nil {
+			f.errf(id.Pos, "can't assign to %s: it is a compile-time loop variable", id.Name)
+			return c.badOpd(id.Pos)
+		}
 		o := f.varOpd(v, id.Pos)
 		if v.t == c.bad {
 			return c.badOpd(id.Pos)
@@ -886,7 +890,18 @@ func (f *fn) branch(s *ast.BranchStmt) bool {
 			continue
 		}
 		if s.Tok == "continue" {
-			f.emit(&hir.Continue{Label: j.hl})
+			// An unrolled round continues to its own block end, even for
+			// a labelled continue naming the unrolled loop itself: the
+			// nearest round jump sharing the matched jump's label is the
+			// current round.
+			lab := j.hl
+			for k := len(f.jumps) - 1; k >= i; k-- {
+				if cj := f.jumps[k]; cj.cont != nil && cj.hl == j.hl {
+					lab = cj.cont
+					break
+				}
+			}
+			f.emit(&hir.Continue{Label: lab})
 		} else {
 			j.broken = true
 			f.emit(&hir.Break{Label: j.hl})
@@ -1020,6 +1035,10 @@ func (f *fn) rangeStmt(s *ast.RangeStmt) {
 		s = rangePatterns(s)
 	}
 	b := f.block(func() {
+		if kind, call, ok := f.fieldsCall(s.X); ok {
+			f.fieldsLoop(s, kind, call)
+			return
+		}
 		o := f.expr(s.X, nil)
 		if o.isBad(c) {
 			f.quietly(func() { // names in the body still count as used

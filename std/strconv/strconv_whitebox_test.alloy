@@ -1,0 +1,16 @@
+package strconv
+
+import "testing"
+
+// White-box proof for #335: this file declares the package under test, so
+// it can call unexported helpers directly. It loads from disk at std
+// privilege alongside the black-box strconv_test.alloy (package main).
+// Uses: stdio, process
+func TestWhiteBoxDigit(t mut testing.T) {
+	if __digit('0') != 0 || __digit('9') != 9 || __digit('a') != 10 || __digit('z') != 35 || __digit('-') != 99 {
+		t.Fatal("__digit behavior changed")
+	}
+	if Itoa(-42) != "-42" || Atoi("42").unwrap() != 42 {
+		t.Fatal("exported calls from the white-box package failed")
+	}
+}

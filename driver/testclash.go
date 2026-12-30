@@ -223,9 +223,16 @@ func tryAlone(w io.Writer, pkgs []*testPackage) {
 		if apart == inGroup {
 			apart = ownProcess()
 		}
-		again := &testResult{name: f.r.name, number: f.r.number, apart: apart, order: f.r.order, done: make(chan struct{})}
+		again := &testResult{name: f.r.name, number: f.r.number, apart: apart, order: f.r.order, replay: f.r.replay, done: make(chan struct{})}
+		if f.r.check != nil {
+			again.replay = f.r.check.token
+		}
 		f.p.places.enter(test, func() {
-			f.p.runOnce(again)
+			if again.replay != "" {
+				f.p.replay(again)
+			} else {
+				f.p.runOnce(again)
+			}
 			f.p.places.leave(again.hold)
 			close(again.done)
 		})

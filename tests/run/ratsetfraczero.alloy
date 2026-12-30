@@ -1,0 +1,10 @@
+package main
+import "fmt"
+import "math/big"
+func main() {
+	var z big.Rat
+	z.SetInt64(1)
+	fmt.Println(z.String())
+	z.SetFrac(big.New(3), big.New(0))
+	fmt.Println(z.String())
+}

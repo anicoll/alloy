@@ -245,7 +245,7 @@ func unique(list []string) (out []string) {
 }
 
 func testCmd(args []string, stdout, stderr io.Writer) int {
-	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-group] [-orders n] [-sanitize] [-bench name] [dir | dir/...]")
+	f := flags("test", "alloyc test [-v] [-run name] [-parallel n] [-group] [-orders n] [-sanitize] [-bench name] [-inputs n] [-replay token] [-seed n] [dir | dir/...]")
 	verbose := f.Bool("v", false, "print every test and what it logs")
 	only := f.String("run", "", "only tests whose name contains this")
 	timeout := f.Duration("timeout", time.Minute, "time limit of one test")
@@ -256,10 +256,23 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	f.Var(&sanitize, "sanitize", "find memory errors and leaks; -sanitize=thread finds data races")
 	bench := f.String("bench", "", "also time the benchmarks whose name contains this (. for all)")
 	benchtime := f.Duration("benchtime", time.Second, "how long to time each benchmark")
+	inputs := f.Int("inputs", 100, "inputs to try for each property check")
+	replay := f.String("replay", "", "replay token from a failing property check")
+	seed := f.Uint64("seed", 0, "scheduler seed for property checks (ALLOY_SCHED_SEED in the environment wins)")
 	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 0, or 3 with -bench)")
 	paths, code := parseArgs(f, joinedLevels(args))
 	if code >= 0 {
 		return code
+	}
+	if *inputs < 1 {
+		fmt.Fprintln(stderr, "alloyc: -inputs must be at least 1")
+		return 1
+	}
+	if *replay != "" {
+		if _, _, err := driver.DecodeToken(*replay); err != nil {
+			fmt.Fprintln(stderr, "alloyc:", err)
+			return 1
+		}
 	}
 	if *opt < 0 {
 		*opt = 0
@@ -303,7 +316,8 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	dirs = unique(dirs)
 	o := driver.Options{Opt: *opt, CPU: "native", Sanitize: string(sanitize), Debug: sanitize != "", Stdout: stdout, Stderr: stderr}
 	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout, Group: *group, Orders: *orders,
-		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime}) {
+		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime,
+		Inputs: *inputs, Replay: *replay, Seed: *seed}) {
 		return 1
 	}
 	return 0

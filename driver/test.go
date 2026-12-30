@@ -2,12 +2,14 @@ package driver
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -33,6 +35,10 @@ type TestOptions struct {
 	Parallel  int           // how many builds and tests may run at once
 	Bench     string        // run the benchmarks whose name contains this; "." is all, "" none
 	BenchTime time.Duration // how long to time each benchmark
+
+	Inputs int    // tapes to try for each property check; below 1 means 100
+	Replay string // token from a failing check; replay it instead of searching
+	Seed   uint64 // scheduler seed recorded in tokens, unless ALLOY_SCHED_SEED is set
 }
 
 // TestDirs finds the directories at or under root that hold _test.alloy files.
@@ -62,6 +68,9 @@ func TestDirs(root string) ([]string, error) {
 // by its first argument. The program's own main is kept under another name, so
 // that what only it uses stays used. Each test is called from a small function
 // of its own: the borrow checker's time grows faster than a function's size.
+// Tests of a std package loaded from disk (a white-box _test.alloy beside its
+// sources) run qualified, as P.TestX. A test name declared in both packages
+// produces a duplicate function.
 func (l *loader) testMain(input string) (names, benches []string, err error) {
 	for _, f := range l.in.User[""] {
 		if f == nil {
@@ -85,6 +94,31 @@ func (l *loader) testMain(input string) (names, benches []string, err error) {
 			}
 		}
 	}
+	var wbNames, wbBenches []string
+	if l.stdImp != "" {
+		for _, f := range l.in.Std[l.stdImp] {
+			if f == nil || !testSource(f.Path) {
+				continue
+			}
+			for _, d := range f.Decls {
+				fn, ok := d.(*ast.FuncDecl)
+				if !ok || fn.Recv != nil || len(fn.Params) != 1 || len(fn.TypeParams) != 0 {
+					continue
+				}
+				if isTestName(fn.Name, "Test") {
+					wbNames = append(wbNames, fn.Name)
+				} else if isTestName(fn.Name, "Bench") {
+					wbBenches = append(wbBenches, fn.Name)
+				}
+			}
+		}
+	}
+	qualified := map[string]string{} // the calls of white-box tests
+	for _, n := range append(slices.Clone(wbNames), wbBenches...) {
+		qualified[n] = l.stdPkg + "." + n
+	}
+	call := func(n string) string { return cmp.Or(qualified[n], n) }
+	names, benches = append(names, wbNames...), append(benches, wbBenches...)
 	sort.Strings(names)
 	sort.Strings(benches)
 	// A worker gets two arguments, its own name and a directory, and is told what to
@@ -92,14 +126,24 @@ func (l *loader) testMain(input string) (names, benches []string, err error) {
 	var tests, benchCases, runs strings.Builder
 	for i, n := range names {
 		fmt.Fprintf(&tests, "\t\tcase %d:\n\t\t\t__run_%s()\n", i, n)
-		fmt.Fprintf(&runs, "\nfunc __run_%s() {\n\tt := testing.RunBegin()\n\t%s(t)\n\ttesting.RunEnd(t)\n}\n", n, n)
+		fmt.Fprintf(&runs, "\nfunc __run_%s() {\n\tt := testing.RunBegin()\n\t%s(t)\n\ttesting.RunEnd(t)\n}\n", n, call(n))
 	}
 	for _, n := range benches {
-		fmt.Fprintf(&benchCases, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s)\n", n, n)
+		fmt.Fprintf(&benchCases, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s)\n", n, call(n))
 	}
 	src := "package main\n\nfunc main() {}\n"
 	if len(names)+len(benches) > 0 {
-		src = "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc main() {\n\targs := os.Args()\n" +
+		imports := "\t\"os\"\n\t\"testing\"\n"
+		// The white-box package, when it has tests to call. "os" and "testing" are
+		// imported already under their own names.
+		if len(qualified) > 0 && l.stdImp != "os" && l.stdImp != "testing" {
+			name := ""
+			if path.Base(l.stdImp) != l.stdPkg {
+				name = l.stdPkg + " "
+			}
+			imports += fmt.Sprintf("\t%s%q\n", name, l.stdImp)
+		}
+		src = "package main\n\nimport (\n" + imports + ")\n\nfunc main() {\n\targs := os.Args()\n" +
 			"\tfor len(args) == 2 {\n\t\tn := testing.RunNext()\n\t\tif n < 0 {\n\t\t\treturn\n\t\t}\n\t\tswitch n {\n" + tests.String() + "\t\t}\n\t}\n" +
 			"\tswitch args[1] {\n" + benchCases.String() + "\t}\n}\n" + runs.String()
 	}
@@ -121,6 +165,12 @@ func isTestName(name, prefix string) bool {
 // others are still being compiled. The reports come in the order of dirs. Test
 // reports whether nothing failed.
 func Test(dirs []string, o Options, t TestOptions) bool {
+	if t.Replay != "" {
+		if _, _, err := DecodeToken(t.Replay); err != nil {
+			fmt.Fprintln(o.Stderr, "alloyc:", err)
+			return false
+		}
+	}
 	tmp, err := os.MkdirTemp("", "alloyc")
 	if err != nil {
 		fmt.Fprintln(o.Stderr, "alloyc:", err)
@@ -130,7 +180,7 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 	places := &places{free: t.Parallel, held: map[string]bool{}}
 	pkgs := make([]*testPackage, len(dirs))
 	for i, dir := range dirs {
-		p := &testPackage{o: o, t: t, places: places, tmp: filepath.Join(tmp, fmt.Sprint(i)), built: make(chan struct{}), done: make(chan struct{})}
+		p := &testPackage{o: o, t: t, places: places, tmp: filepath.Join(tmp, fmt.Sprint(i)), idle: map[pool][]*worker{}, built: make(chan struct{}), done: make(chan struct{})}
 		p.o.Input, p.o.Stdout, p.o.Stderr = dir, &p.errs, &p.errs
 		pkgs[i] = p
 		places.enter(build, func() { p.build(); places.leave(nil) })
@@ -304,7 +354,7 @@ type testPackage struct {
 	left    atomic.Int32  // how many haven't finished
 	loners  map[string]bool
 	mu      sync.Mutex
-	idle    [inGroup + 1][]*worker
+	idle    map[pool][]*worker
 	began   time.Time
 	took    time.Duration
 	done    chan struct{} // closed when nothing of it runs any more
@@ -314,14 +364,17 @@ type testResult struct {
 	name    string
 	number  int
 	apart   apart
-	out     []byte
+	out     string
 	hold    *hold // what it has asked for
 	failed  bool
-	why     string // if the test didn't say
-	stopped bool   // by the time limit
 	skip    bool
-	order   int  // the seed of its task order, from 1; 0 if none was asked for
-	choice  bool // its tasks could have run in another order
+	why     string        // if the test didn't say
+	stopped bool          // by the time limit
+	replay  string        // the token of the attempt of its property check to run
+	attempt *attempt      // that runs now
+	check   *checkFailure // how that failed
+	order   int           // the seed of its task order, from 1; 0 if none was asked for
+	choice  bool          // its tasks could have run in another order
 	took    time.Duration
 	waited  time.Duration // for what it holds, not in took
 	done    chan struct{}
@@ -335,7 +388,7 @@ func (p *testPackage) build() {
 			if !strings.Contains(name, p.t.Run) {
 				continue
 			}
-			r := &testResult{name: name, number: i, apart: ownProcess(), done: make(chan struct{})}
+			r := &testResult{name: name, number: i, apart: ownProcess(), replay: p.t.Replay, done: make(chan struct{})}
 			if p.t.Group && !p.loners[name] {
 				r.apart = inGroup
 			}
@@ -381,7 +434,7 @@ func (p *testPackage) compile() error {
 		return err
 	}
 	o := &p.o
-	o.Out, o.Emit, o.tests = filepath.Join(p.tmp, "tests"), "", true
+	o.Out, o.Emit, o.tests, o.countAllocs = filepath.Join(p.tmp, "tests"), "", true, true
 	clock := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
 	prog, err := frontend(o, clock, stageAll)
 	if err != nil {
@@ -393,7 +446,8 @@ func (p *testPackage) compile() error {
 	return backend(o, clock, prog)
 }
 
-// again is the command that runs a test in the same order of tasks.
+// again is the command that runs a test in the same order of tasks, or the attempt
+// of its check that failed.
 func (p *testPackage) again(r *testResult) string {
 	flags := ""
 	if p.o.Opt != 0 {
@@ -407,6 +461,9 @@ func (p *testPackage) again(r *testResult) string {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("/._-+", r)
 	}) {
 		dir = "'" + strings.ReplaceAll(dir, "'", `'\''`) + "'" // for a shell
+	}
+	if r.check != nil {
+		return fmt.Sprintf("alloyc test%s -run %s -replay %s %s", flags, r.name, r.check.token, dir)
 	}
 	return fmt.Sprintf("ALLOY_SCHED_SEED=%d alloyc test%s -run %s %s", r.order, flags, r.name, dir)
 }
@@ -431,6 +488,9 @@ func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
 		}
 		<-r.done
 		switch {
+		case r.check != nil:
+			ok = false
+			r.check.report(stdout, r.name, p.again(r))
 		case r.failed:
 			ok = false
 			fmt.Fprintf(stdout, "--- FAIL: %s (%.2fs)\n%s", r.name, r.took.Seconds(), r.out)

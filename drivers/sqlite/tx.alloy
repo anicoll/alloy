@@ -1,0 +1,144 @@
+// Transactions over a DB.
+//
+// A Tx is a transaction begun with DB.Begin, or a savepoint begun with
+// Tx.Begin nested inside one. It runs Exec, Query and QueryRow on the
+// same DB handle, and Commit or Rollback ends it. A transaction that
+// goes out of scope without either is rolled back when it is dropped.
+//
+// A Tx is a value over the same single-task DB handle: do not copy it,
+// and do not use it from two tasks at once. Closing the DB while a Tx
+// lives ends the C transaction underneath, and dropping that Tx
+// afterwards is the same use-after-close hazard a copied DB already
+// has.
+package sqlite
+
+import (
+	"errors"
+	"strconv"
+)
+
+// Tx is a transaction on a DB, or a savepoint inside one. Commit it or
+// roll it back before it goes out of scope: dropping an uncommitted Tx
+// rolls it back.
+type Tx struct {
+	d    db     // the database handle, shared with the DB that began t
+	sp   string // savepoint name; empty for a top-level transaction
+	next int    // counter for naming nested savepoints
+	done bool
+}
+
+// __ended is the error of every operation on a Tx that has ended.
+func __ended() error {
+	return errors.New("sqlite: transaction already ended")
+}
+
+// Begin starts a transaction on d: everything done through the Tx it
+// returns is held until Commit. It is an error if the database is
+// already in a transaction, as SQLite refuses a second BEGIN.
+func (d DB) Begin() Result[Tx] {
+	_ = d.Exec("BEGIN")?
+	return Ok(Tx{d: d.d})
+}
+
+// Begin starts a nested transaction inside t: a savepoint. Committing
+// the nested Tx releases the savepoint into t, and rolling it back
+// undoes only what the nested Tx did. It is an error if t has ended.
+func (t mut Tx) Begin() Result[Tx] {
+	if t.done {
+		return Err(__ended())
+	}
+	name := "alloy_tx_" + strconv.Itoa(t.next)
+	_ = t.Exec("SAVEPOINT " + name)?
+	t.next++
+	return Ok(Tx{d: t.d, sp: name, next: 0})
+}
+
+// Exec runs one statement inside t, binding params to its ?
+// placeholders, as DB.Exec does. It is an error if t has ended.
+func (t Tx) Exec(sql string, params ...Value) Result[CommandTag] {
+	if t.done {
+		return Err(__ended())
+	}
+	s := __prepare(t.d, sql, params)?
+	r := __exec_step(t.d, s)
+	_ = sqlite3_finalize(s)
+	return r
+}
+
+// Query runs one statement inside t and reads all of its rows, as
+// DB.Query does. It is an error if t has ended.
+func (t Tx) Query(sql string, params ...Value) Result[Rows] {
+	if t.done {
+		return Err(__ended())
+	}
+	s := __prepare(t.d, sql, params)?
+	r := __query_step(t.d, s)
+	_ = sqlite3_finalize(s)
+	return r
+}
+
+// QueryRow runs one statement inside t and gives its first row, as
+// DB.QueryRow does. It is an error if t has ended.
+func (t Tx) QueryRow(sql string, params ...Value) Result[Row] {
+	if t.done {
+		return Err(__ended())
+	}
+	rows := t.Query(sql, params...)?
+	if rows.Next() {
+		return rows.Row()
+	}
+	return Err(NoRows{})
+}
+
+// Commit ends t, keeping everything it did. A nested t releases its
+// savepoint into the outer transaction instead of committing to the
+// database. It is an error if t has already ended. If the commit
+// itself fails, t is still live, and dropping it rolls back.
+func (t mut Tx) Commit() Result[void] {
+	if t.done {
+		return Err(__ended())
+	}
+	if t.sp == "" {
+		_ = t.Exec("COMMIT")?
+	} else {
+		_ = t.Exec("RELEASE " + t.sp)?
+	}
+	t.done = true
+	return Ok()
+}
+
+// Rollback ends t, undoing everything it did. A nested t rolls back to
+// its savepoint and releases it, leaving the outer transaction live.
+// It is an error if t has already ended.
+func (t mut Tx) Rollback() Result[void] {
+	if t.done {
+		return Err(__ended())
+	}
+	return t.__rollback()
+}
+
+// __rollback runs t's rollback and marks t ended. A nested t whose
+// rollback to the savepoint succeeds is ended even if releasing the
+// savepoint then fails, and that failure is the error returned.
+func (t mut Tx) __rollback() Result[void] {
+	if t.sp == "" {
+		_ = t.Exec("ROLLBACK")?
+		t.done = true
+		return Ok()
+	}
+	_ = t.Exec("ROLLBACK TO " + t.sp)?
+	r := t.Exec("RELEASE " + t.sp)
+	t.done = true
+	if Err(e) := move(r) {
+		return Err(e)
+	}
+	return Ok()
+}
+
+// drop rolls back a transaction that was neither committed nor rolled
+// back. It cannot report an error.
+func (t mut Tx) drop() {
+	if !t.done {
+		_ = t.__rollback()
+	}
+}

@@ -67,7 +67,8 @@ func (e *fn) ifaceMake(s *mir.Assign, r *mir.Intrinsic) {
 	if !isVoid(c) {
 		size = g.size(c)
 	}
-	p := e.val("call ptr %s(i64 %d)", g.rt("rt_alloc"), size)
+	f, extra := e.allocCall("rt_alloc", s.Pos)
+	p := e.val("call ptr %s(i64 %d%s)", f, size, extra)
 	if !isVoid(c) {
 		e.storeOperand(r.Args[0], p)
 	}

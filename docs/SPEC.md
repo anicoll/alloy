@@ -254,6 +254,87 @@ if b BadLine := e { fmt.Println("fix line", b.Line) }
   can be cloned and can't be compared. It is one pointer, so that `Result[void]`
   is one too.
 
+### 4.3 Compile-time fields
+
+`for f := range fields(v)` iterates the fields of a struct value `v`.
+`for f := range variants(v)` iterates the variants of an enum value `v`.
+A `fields` or `variants` call appears only in a range head.
+The checker unrolls one round per field or variant at instantiation time.
+It checks the body once per round, as it checks a generic body once per
+instantiation (§4).
+In each round `f.name` and `f.tag` are string constants.
+`f.tag` is the full tag as written, empty when the field has none.
+`f.value` has the field type.
+A receiver of any other type is an error at the call naming the type.
+The receiver may be a value, a borrow, or a box of a struct or enum type.
+Rounds bind the fields of the pointed-to value.
+Type parameters are concrete at instantiation.
+The rounds are the fields of the instantiated type.
+
+The package that writes the loop computes the visible set.
+The package that declares the type sees every declared field.
+Any other package sees exported named fields only (§3).
+A field outside the set has no round and is skipped silently on reads.
+The set holds declared fields only in v1.
+An embedded field is one field of its type (§4), with no promoted rounds in v1.
+A nested struct is reached through its field type.
+A generic helper ranging over `fields(f.value)` does this.
+
+Reading `f.value` follows the ordinary field access rules (§5).
+Moving a field out follows the ordinary move rules (§5 rule 11).
+A type with a `drop` method exposes its fields by borrow only.
+It cannot have fields moved out (§5, §6).
+Assigning to `f.value` needs a mutable place.
+It follows the ordinary assignment rules (§5).
+Construction is a zero value plus assignment in the loop over a mutable value.
+Construction of a receiver type with no zero value is an error at the call (§4).
+A skipped field with no zero value is an error at the call when the loop assigns
+fields. This mirrors `Decode` (§7).
+
+`variants(v)` is read only in v1.
+Each round binds `f.name` to the variant name and `f.tag` to the empty string.
+`f.value` has the payload type for one payload.
+It has a tuple type for several payloads and the empty tuple type for none.
+No round assigns to `f.value`.
+Rounds borrow from `v`, as a `match` on a place borrows (§6).
+
+A `match` arm may name a concrete type (§4.1).
+It matches when that type is the subject type at instantiation.
+This holds when the subject type is an enclosing type argument.
+It also holds when the subject is `f.value` in a fields round, whose type
+is concrete in that round.
+An arm for another type is still type-checked in that instantiation.
+The checker drops it from the compiled body and keeps no dependency on it.
+Exhaustiveness is judged on the live arms of that instantiation.
+A generic helper called on `f.value` branches on the field type this way too,
+but a helper call is not required: the round itself may branch on the type.
+`switch` has no type arms (§6.1).
+
+Instantiating a helper on a field type can reach the same instantiation again.
+This happens through a reference to the enclosing type.
+The checker records a new instance, keyed by its type arguments, before it
+checks the body.
+A later call for the same type arguments returns that instance.
+A self-referential type therefore stops at the recorded instance.
+
+```go
+func writeUser(w mut Writer, u User) {
+    for f := range fields(u) {
+        _ = w.Write([]byte(f.name))
+        writeValue(w, f.value)
+    }
+}
+```
+
+`json.Encode`, `EncodeIndent` and `Decode` stay compiler-generated in v1.
+Moving them to `fields` loops is a later step.
+The gate is parity on the `jsonparse` benchmark.
+`bench/run.sh jsonparse` builds the compiler and prints the best time of its runs.
+Run it on the current compiler, then repeat after the migration.
+Accept no slowdown beyond the spread of repeated runs of the same build.
+`jsonparse` hand-parses today and does not call `json`.
+The migration step adds an encode and decode timing check beside it.
+
 ## 5. Ownership
 
 1. Every value has one owner. When the owner goes out of scope, it is freed.
@@ -451,7 +532,7 @@ These are left out on purpose.
 | `for i = range` with old variables | `for i := range` |
 | range over a function | `gen(..)` |
 | complex numbers | nothing |
-| struct tags | only `json` tags are read (§7) |
+| struct tags | only `json` and compile-time fields loops read tags (§4.3, §7) |
 | `int \| float64` and `~T` in interfaces | `number`, `ordered`, `comparable` |
 | dot and blank imports | the package's name |
 | aliases with type parameters, methods on local types | a declared type |
@@ -535,7 +616,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   missing ones leave the zero value, and are an error for a field without one.
   Maps are written in key order. `<`, `>`, `&`, U+2028 and U+2029 are escaped as
   in Go. A NaN or infinite float panics. `null` leaves a zero value. A
-  struct field may be followed by a tag string; only `json` reads it.
+  struct field may be followed by a tag string; only `json` and compile-time
+  fields loops read it (§4.3).
 - Spellings kept from Go: `os.Args`, `os.Stdin`, `os.Stdout`, `os.Stderr` used
   as values call the function of that name. `m[k].append(v)` and
   `m[k] = append(m[k], v)` on a map of lists start from an empty list. The
