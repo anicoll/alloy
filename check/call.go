@@ -714,6 +714,8 @@ func (f *fn) directTarget(o *opd) *hir.Func {
 			x = e.Place
 		case *hir.Deref:
 			x = e.X
+		case *hir.Temp:
+			x = e.X
 		case *hir.BlockExpr:
 			if len(e.Block.Stmts) > 0 || e.Value == nil {
 				return nil
@@ -730,7 +732,9 @@ func (f *fn) directTarget(o *opd) *hir.Func {
 	return nil
 }
 
-// varLocal returns the local o is exactly, through borrows and derefs.
+// varLocal returns the local o is exactly, through borrows, derefs, copies,
+// moves and temps: a capture read by copy of a borrowed func value is still
+// exactly that local (see funcUses' resolvePendings seeding).
 func varLocal(o *opd) *hir.Local {
 	if o == nil {
 		return nil
@@ -741,6 +745,12 @@ func varLocal(o *opd) *hir.Local {
 		case *hir.Borrow:
 			x = e.Place
 		case *hir.Deref:
+			x = e.X
+		case *hir.Copy:
+			x = e.Place
+		case *hir.Move:
+			x = e.Place
+		case *hir.Temp:
 			x = e.X
 		default:
 			if v, ok := x.(*hir.Var); ok {

@@ -1457,3 +1457,194 @@ func main() { _ = BoxEvil() }
 		t.Errorf("DispatchDirect = %+v, want [files] and known", fu)
 	}
 }
+
+// TestFuncUsesPendingSeeding: an unresolved indirect call through a local
+// seeds unknown when the local's value may have come from outside internal
+// definitions (a parameter or capture, a field, an index, a match binding,
+// an assignment from such a value elsewhere in the body, or a local handed
+// to a call that may overwrite it through a mut borrow). Locals of internal
+// origin — literals and named functions, however reassigned or aliased
+// among themselves, and call results the dep walk credits — stay known.
+func TestFuncUsesPendingSeeding(t *testing.T) {
+	unknown := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, names ...string) {
+		t.Helper()
+		for _, name := range names {
+			fu, ok := found[funcPos(t, f, name)]
+			if !ok {
+				t.Fatalf("%s has no entry", name)
+			}
+			if !fu.Unknown {
+				t.Errorf("%s = %+v, want unknown", name, fu)
+			}
+		}
+	}
+
+	t.Run("parameter alias with no or plain arguments", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+func AliasZero(f func()) { h := f; h() }
+
+func AliasInt(f func(int)) { h := f; h(1) }
+
+func TwoStepParam(f func()) { a := f; b := a; b() }
+
+func main() {}
+`)
+		unknown(t, found, f, "AliasZero", "AliasInt", "TwoStepParam")
+	})
+
+	t.Run("field, index and match binding aliases", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+type S struct { f func() }
+
+type Holder struct { run func() }
+
+func FieldInit(s S) { h := s.f; h() }
+
+func IndexInit(xs []func()) { h := xs[0]; h() }
+
+func MatchBound(h Holder) int {
+	match h {
+		Holder{run: r} => r(),
+	}
+	return 0
+}
+
+func main() {}
+`)
+		unknown(t, found, f, "FieldInit", "IndexInit", "MatchBound")
+	})
+
+	t.Run("capture of a parameter through a local", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+func CapAlias(f func()) { h := f; lit := func() { h() }; lit() }
+
+func CapLocal(g func()) { lit := func() { g() }; lit() }
+
+func Immediate(g func()) { func() { g() }() }
+
+func main() {}
+`)
+		unknown(t, found, f, "CapAlias", "CapLocal", "Immediate")
+	})
+
+	t.Run("shadowed alias in a branch", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+func Pure() {}
+
+func ShadowInner(f func(), b bool) {
+	h := Pure
+	if b {
+		h := f
+		h()
+	}
+	h()
+}
+
+func main() {}
+`)
+		unknown(t, found, f, "ShadowInner")
+	})
+
+	t.Run("reassignment from a parameter", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+func Pure() {}
+
+func ReassignParam(f own func()) { h := Pure; h = f; h() }
+
+func main() {}
+`)
+		unknown(t, found, f, "ReassignParam")
+	})
+
+	t.Run("local handed to a call by mut borrow", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+func Pure() {}
+
+func Poison(p mut func(), g own func()) { p = g }
+
+func MutPoison(f own func()) {
+	h := Pure
+	Poison(h, f)
+	h()
+}
+
+func main() { MutPoison(Pure) }
+`)
+		unknown(t, found, f, "MutPoison")
+	})
+
+	t.Run("internal reassignments stay known", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func Pure() {}
+
+func Evil() { _ = os.Getenv("X") }
+
+func Reassigned() { f := Pure; f = Evil; f() }
+
+func TwoStep() { a := Evil; b := a; b() }
+
+func LoopAssign(n int) {
+	f := Pure
+	for i := 0; i < n; i++ {
+		f = Evil
+	}
+	f()
+}
+
+func BranchAssign(b bool) {
+	f := Pure
+	if b {
+		f = Evil
+	}
+	f()
+}
+
+func main() {}
+`)
+		for _, name := range []string{"Reassigned", "TwoStep", "LoopAssign", "BranchAssign"} {
+			fu, ok := found[funcPos(t, f, name)]
+			if !ok {
+				t.Fatalf("%s has no entry", name)
+			}
+			if fu.Unknown || !slices.Contains(fu.Services, "env") {
+				t.Errorf("%s = %+v, want env and known", name, fu)
+			}
+		}
+	})
+
+	t.Run("call-returned closure stays known", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func Evil() { _ = os.Getenv("X") }
+
+func Pick(b bool) func() {
+	if b {
+		return Evil
+	}
+	return func() { _ = 1 }
+}
+
+func ViaCall(b bool) { h := Pick(b); h() }
+
+func main() {}
+`)
+		fu, ok := found[funcPos(t, f, "ViaCall")]
+		if !ok {
+			t.Fatal("ViaCall has no entry")
+		}
+		if fu.Unknown || !slices.Contains(fu.Services, "env") {
+			t.Errorf("ViaCall = %+v, want env and known", fu)
+		}
+	})
+}

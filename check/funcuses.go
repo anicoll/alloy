@@ -506,8 +506,14 @@ func bodyLocals(h *hir.Func) (locals, moved map[*hir.Local]bool) {
 
 // resolvePendings records indirect calls through local func values whose
 // targets are known only now that bodies are complete: a local whose sole
-// definition is a Let of a FuncRef or Closure. Calls that do not resolve
-// seed unknown on the caller when they forward a may-call parameter.
+// definition is a Let of a FuncRef or Closure. A call that does not resolve
+// to a known target seeds unknown on the caller when the local's value may
+// have come from outside the function (see localInfo.external): an alias of
+// a parameter, capture, field, index or match binding, an assignment from
+// such a value, or a local handed to any call (a mut borrow may overwrite
+// it). A local of internal origin the walk could not resolve — a call
+// result whose callee the dep walk already credits, or a reassignment among
+// internal values — seeds nothing and is credited through those dep edges.
 // Returns the callers seeded that way.
 func (c *checker) resolvePendings() map[*hir.Func]bool {
 	lateRest := map[*hir.Func]bool{}
@@ -526,12 +532,27 @@ func (c *checker) resolvePendings() map[*hir.Func]bool {
 		collectLocalFuncs(reflect.ValueOf(h.Body), m, t)
 		return m
 	}
+	infos := map[*hir.Func]*localInfo{}
+	infoOf := func(h *hir.Func) *localInfo {
+		if in, ok := infos[h]; ok {
+			return in
+		}
+		in := collectLocalInfo(h)
+		infos[h] = in
+		return in
+	}
 	for _, p := range c.pend {
+		ext := infoOf(p.from).external(p.local, map[*hir.Local]bool{})
 		tgt := targets(p.from)[p.local]
-		if tgt == nil || tainted[p.from][p.local] || len(tgt.Params) != len(p.lit) {
-			if p.anyParamCall {
-				lateRest[p.from] = true
-			}
+		if ext || (tgt == nil && p.anyParamCall) {
+			lateRest[p.from] = true
+			continue
+		}
+		if tgt == nil || tainted[p.from][p.local] {
+			continue
+		}
+		if len(tgt.Params) != len(p.lit) {
+			lateRest[p.from] = true
 			continue
 		}
 		rec := c.callRec(p.from, tgt)
@@ -540,6 +561,243 @@ func (c *checker) resolvePendings() map[*hir.Func]bool {
 		}
 	}
 	return lateRest
+}
+
+// localInfo is what one function body says about its locals' origins, for
+// resolvePendings. Nested closure bodies are other functions and are not
+// entered, except that a mut capture is recorded: the closure may write
+// the captured local.
+type localInfo struct {
+	params    map[*hir.Local]bool
+	captures  map[*hir.Local]bool
+	inits     map[*hir.Local]hir.Expr // Let initializers within the body
+	hasInit   map[*hir.Local]bool
+	multi     map[*hir.Local]bool // defined more than once
+	binds     map[*hir.Local]bool // match bindings and LetTuple destinations
+	assigns   map[*hir.Local][]hir.Expr
+	argPassed map[*hir.Local]bool // supplied as an argument to some call
+	capMut    map[*hir.Local]bool // captured by mut borrow by a closure here
+}
+
+func collectLocalInfo(h *hir.Func) *localInfo {
+	in := &localInfo{
+		params: map[*hir.Local]bool{}, captures: map[*hir.Local]bool{},
+		inits: map[*hir.Local]hir.Expr{}, hasInit: map[*hir.Local]bool{},
+		multi: map[*hir.Local]bool{}, binds: map[*hir.Local]bool{},
+		assigns: map[*hir.Local][]hir.Expr{}, argPassed: map[*hir.Local]bool{},
+		capMut: map[*hir.Local]bool{},
+	}
+	for _, p := range h.Params {
+		in.params[p] = true
+	}
+	for _, p := range h.Captures {
+		in.captures[p] = true
+	}
+	var walkVars func(v reflect.Value)
+	walkVars = func(v reflect.Value) {
+		if !v.IsValid() {
+			return
+		}
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return
+			}
+			switch e := v.Interface().(type) {
+			case *hir.Var:
+				if e.Local != nil {
+					in.argPassed[e.Local] = true
+				}
+				return
+			case *hir.Closure, *hir.Func:
+				return
+			}
+			if v.Type() == reflect.TypeOf(&hir.Func{}) || v.Elem().Type().PkgPath() == "github.com/anicoll/alloy/types" {
+				return
+			}
+			if v.Elem().Kind() == reflect.Struct {
+				walkVars(v.Elem())
+			}
+			return
+		}
+		switch v.Kind() {
+		case reflect.Interface:
+			if !v.IsNil() {
+				walkVars(v.Elem())
+			}
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < v.Len(); i++ {
+				walkVars(v.Index(i))
+			}
+		case reflect.Struct:
+			vt := v.Type()
+			for i := 0; i < v.NumField(); i++ {
+				if vt.Field(i).IsExported() {
+					walkVars(v.Field(i))
+				}
+			}
+		}
+	}
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		if !v.IsValid() {
+			return
+		}
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return
+			}
+			switch e := v.Interface().(type) {
+			case *hir.Let:
+				if e.Local != nil {
+					if in.hasInit[e.Local] || in.binds[e.Local] {
+						in.multi[e.Local] = true
+					} else {
+						in.hasInit[e.Local] = true
+						in.inits[e.Local] = e.Init
+					}
+				}
+			case *hir.LetTuple:
+				for _, l := range e.Locals {
+					if l != nil {
+						if in.hasInit[l] {
+							in.multi[l] = true
+						}
+						in.binds[l] = true
+					}
+				}
+			case *hir.Assign:
+				if loc := varLocalExpr(e.Place); loc != nil {
+					in.assigns[loc] = append(in.assigns[loc], e.Value)
+				}
+			case *hir.BindPat:
+				if e.Local != nil {
+					in.binds[e.Local] = true
+				}
+			case *hir.Call:
+				for _, a := range e.Args {
+					walkVars(reflect.ValueOf(a))
+				}
+			case *hir.Go:
+				for _, a := range e.Args {
+					walkVars(reflect.ValueOf(a))
+				}
+			case *hir.Closure:
+				for _, a := range e.Captured {
+					if b, ok := a.(*hir.Borrow); ok && b.Mut {
+						if loc := varLocalExpr(b.Place); loc != nil {
+							in.capMut[loc] = true
+						}
+					}
+				}
+				return
+			case *hir.Func:
+				return
+			}
+			if v.Type() == reflect.TypeOf(&hir.Func{}) || v.Elem().Type().PkgPath() == "github.com/anicoll/alloy/types" {
+				return
+			}
+			if v.Elem().Kind() == reflect.Struct {
+				walk(v.Elem())
+			}
+			return
+		}
+		switch v.Kind() {
+		case reflect.Interface:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < v.Len(); i++ {
+				walk(v.Index(i))
+			}
+		case reflect.Struct:
+			if v.Type() == reflect.TypeOf(hir.BindPat{}) && v.CanInterface() {
+				if bp, ok := v.Interface().(hir.BindPat); ok && bp.Local != nil {
+					in.binds[bp.Local] = true
+				}
+			}
+			vt := v.Type()
+			for i := 0; i < v.NumField(); i++ {
+				if vt.Field(i).IsExported() {
+					walk(v.Field(i))
+				}
+			}
+		}
+	}
+	walk(reflect.ValueOf(h.Body))
+	return in
+}
+
+// external reports whether loc's value in this body may have come from
+// outside internal definitions: loc is a parameter or capture, a match or
+// destructure binding, defined more than once, handed to a call, mutably
+// captured, assigned an external value anywhere in the body, or defined by
+// a Let whose initializer is external, following Var-to-Var chains through
+// Let initializers. A local with no Let initializer is external as well:
+// shapes this does not classify default to external, never to internal.
+func (in *localInfo) external(loc *hir.Local, visiting map[*hir.Local]bool) bool {
+	if loc == nil || visiting[loc] {
+		return true
+	}
+	if in.params[loc] || in.captures[loc] || in.binds[loc] || in.multi[loc] || in.argPassed[loc] || in.capMut[loc] {
+		return true
+	}
+	visiting[loc] = true
+	defer delete(visiting, loc)
+	for _, v := range in.assigns[loc] {
+		if in.exprExternal(v, visiting) {
+			return true
+		}
+	}
+	if !in.hasInit[loc] {
+		return true
+	}
+	return in.exprExternal(in.inits[loc], visiting)
+}
+
+// exprExternal reports whether expression x's value may have come from
+// outside the function's internal definitions. A FuncRef or Closure is
+// internal, as is a call whose arguments carry nothing callable from
+// outside: the callee's body is credited through dep edges. Anything not
+// classified here is external.
+func (in *localInfo) exprExternal(x hir.Expr, visiting map[*hir.Local]bool) bool {
+	switch e := x.(type) {
+	case nil:
+		return true
+	case *hir.Var:
+		return in.external(e.Local, visiting)
+	case *hir.FuncRef, *hir.Closure:
+		return false
+	case *hir.Call:
+		for _, a := range e.Args {
+			if typeMayCall(a.Type()) && in.exprExternal(a, visiting) {
+				return true
+			}
+		}
+		return false
+	case *hir.Go:
+		for _, a := range e.Args {
+			if typeMayCall(a.Type()) && in.exprExternal(a, visiting) {
+				return true
+			}
+		}
+		return false
+	case *hir.BlockExpr:
+		if len(e.Block.Stmts) > 0 || e.Value == nil {
+			return true
+		}
+		return in.exprExternal(e.Value, visiting)
+	case *hir.Temp:
+		return in.exprExternal(e.X, visiting)
+	case *hir.Copy:
+		return in.exprExternal(e.Place, visiting)
+	case *hir.Move:
+		return in.exprExternal(e.Place, visiting)
+	case *hir.Borrow:
+		return in.exprExternal(e.Place, visiting)
+	default:
+		return true
+	}
 }
 
 // collectLocalFuncs records, per local defined in v by a Let whose
