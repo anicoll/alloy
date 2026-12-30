@@ -334,9 +334,9 @@ ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
 is not supported.
 
 The failure names the line of the first allocation over the limit, or for
-one inside std the line that called into std (on Linux). Unoptimised code
-allocates more, so "alloyc test" builds a package that calls MaxAllocs with
--O1 unless -O says otherwise.
+one inside std the line that called into std (on Linux, without -sanitize).
+Unoptimised code allocates more, so "alloyc test" builds a package that calls
+MaxAllocs with -O1 unless -O says otherwise.
 
 Uses: stdio
 

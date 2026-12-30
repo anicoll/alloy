@@ -683,7 +683,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   keeps allocations that optimised code doesn't have. `t.MaxAllocs(limit, f)`
   fails the test when `f` allocates more than `limit` times, and names the line
   of the first allocation over it, or the line that called into std for one
-  there (on Linux).
+  there (on Linux, without
+  `-sanitize`).
 - Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
   timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
   `-O3` unless `-O` is given), one at a time, after the tests pass.
