@@ -1,0 +1,39 @@
+// The operand of a variants loop is evaluated once, before the first round.
+package main
+
+import "fmt"
+
+type F enum{ S(string); Two(string, []int); N }
+
+func mk() F { return F.Two("m" + "k", []int{7}) }
+
+func first(es []F, c mut int) string {
+	c++
+	for f := range variants(es[c-1]) {
+		fmt.Println(f.name, f.value)
+		return f.name.clone()
+	}
+	return ""
+}
+
+func inMut(es mut []F) {
+	for f := range variants(es[0]) { fmt.Println("mut", f.value) }
+}
+
+func main() {
+	es := []F{F.S("x" + "y"), mk()}
+	c := 0
+	fmt.Println(first(es, c), c, first(es, c), c)
+	inMut(es)
+	b := &F.Two("bo" + "x", []int{2})
+	for f := range variants(b) { fmt.Println(f.value) }
+	sh := shared(mk())
+	for f := range variants(sh.get()) { fmt.Println(f.value) }
+	for f := range variants(mk()) {
+		x := f.value
+		fmt.Println(x)
+		if f.name == "Two" { break }
+	}
+	es.append(F.N)
+	for f := range variants(es[5]) { fmt.Println(f.name) }
+}

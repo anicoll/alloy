@@ -1,0 +1,23 @@
+One 1 a (a, 1)
+a! 1
+a 1
+tup a 1
+string a
+None0 ()
+other
+N 3
+int 3
+ n 4
+S str
+string str
+ s str 3
+L [1 2]
+other
+B {4 w}
+W 4
+Both ([1 2], {5 z})
+other
+Some opt
+None ()
+Two b
+Two (tmpx, 2)

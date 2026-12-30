@@ -31,7 +31,6 @@ type fieldsVar struct {
 	vt        *types.Type // the type of f.value
 	makeValue func() *opd
 	whole     *variable // fields: the receiver variable, for move(f.value)
-	variant   bool      // a variants round, not a fields round
 }
 
 // loopVarType is the synthetic struct type of a loop variable holding a
@@ -64,8 +63,8 @@ func (f *fn) declareFieldsVar(name string, pos ast.Pos, fv *fieldsVar) {
 	v.fields = fv
 }
 
-// fieldsValue reports whether e is f.value for a fields loop variable f
-// in its round. A variants round does not count.
+// fieldsValue reports whether e is f.value for the variable f of a fields or
+// variants loop.
 func (f *fn) fieldsValue(e ast.Expr) bool {
 	sel, ok := e.(*ast.Selector)
 	if !ok || sel.Name != "value" {
@@ -76,7 +75,21 @@ func (f *fn) fieldsValue(e ast.Expr) bool {
 		return false
 	}
 	v := f.localVar(id.Name)
-	return v != nil && v.fields != nil && !v.fields.variant
+	return v != nil && v.fields != nil
+}
+
+// fieldsLoopVar finds the loop variable of a fields or variants loop by name, and
+// reports whether it belongs to an enclosing function.
+func (f *fn) fieldsLoopVar(name string) (v *variable, outer bool) {
+	for g := f; g != nil; g = g.parent {
+		if v := g.localVar(name); v != nil {
+			if v.fields == nil {
+				break
+			}
+			return v, g != f
+		}
+	}
+	return nil, false
 }
 
 // localVar finds a variable in this function's own scopes, without capturing.
@@ -100,7 +113,7 @@ func (f *fn) fieldsCall(e ast.Expr) (string, *ast.Call, bool) {
 	if !ok || id.Name != "fields" && id.Name != "variants" {
 		return "", nil, false
 	}
-	if f.hasVar(id.Name) {
+	if f.hasVar(id.Name) || f.c.isTypeName(&f.tscope, id.Name) {
 		return "", nil, false
 	}
 	if fo, _ := f.funcRef(call.Fun); fo != nil {
@@ -122,160 +135,6 @@ func fieldTag(t *types.Type, i int) string {
 		}
 	}
 	return ""
-}
-
-// loopAssignsValue reports whether the body assigns to varName.value (or a
-// part of it, or replaces it), looking through nested statements and blocks
-// but not into func literals. This lexical scan is the v1 construction
-// detection: there is no checker-native signal before the body is checked.
-func loopAssignsValue(body *ast.Block, varName string) bool {
-	if varName == "" || varName == "_" {
-		return false
-	}
-	found := false
-	var expr func(e ast.Expr)
-	var stmt func(s ast.Stmt)
-	var isValue func(ast.Expr) bool
-	isValue = func(e ast.Expr) bool {
-		sel, ok := e.(*ast.Selector)
-		if !ok {
-			return false
-		}
-		if id, ok := sel.X.(*ast.Ident); ok {
-			return id.Name == varName && sel.Name == "value"
-		}
-		return isValue(sel.X)
-	}
-	expr = func(e ast.Expr) {
-		if found || e == nil {
-			return
-		}
-		switch e := e.(type) {
-		case *ast.Call:
-			if id, ok := e.Fun.(*ast.Ident); ok && id.Name == "replace" && len(e.Args) > 0 && isValue(e.Args[0]) {
-				found = true
-				return
-			}
-			expr(e.Fun)
-			for _, a := range e.Args {
-				expr(a)
-			}
-		case *ast.Match:
-			expr(e.X)
-			for _, a := range e.Arms {
-				if a.Guard != nil {
-					expr(a.Guard)
-				}
-				expr(a.Body)
-			}
-		case *ast.BlockExpr:
-			stmt(e.Block)
-		case *ast.StmtExpr:
-			stmt(e.Stmt)
-		case *ast.Binary:
-			expr(e.X)
-			expr(e.Y)
-		case *ast.Unary:
-			expr(e.X)
-		case *ast.Selector:
-			expr(e.X)
-		case *ast.Index:
-			expr(e.X)
-			for _, a := range e.Args {
-				expr(a)
-			}
-		case *ast.Slice:
-			expr(e.X)
-			expr(e.Lo)
-			expr(e.Hi)
-		case *ast.Try:
-			expr(e.X)
-		case *ast.Tuple:
-			for _, a := range e.Elems {
-				expr(a)
-			}
-		case *ast.Go:
-			expr(e.Call)
-		}
-	}
-	stmt = func(s ast.Stmt) {
-		if found || s == nil {
-			return
-		}
-		switch s := s.(type) {
-		case *ast.Block:
-			for _, x := range s.Stmts {
-				stmt(x)
-			}
-		case *ast.AssignStmt:
-			for _, l := range s.Lhs {
-				if isValue(l) {
-					found = true
-					return
-				}
-			}
-			for _, r := range s.Rhs {
-				expr(r)
-			}
-		case *ast.IncDecStmt:
-			if isValue(s.X) {
-				found = true
-			}
-		case *ast.IfStmt:
-			stmt(s.Init)
-			expr(s.Cond)
-			expr(s.X)
-			stmt(s.Then)
-			stmt(s.Else)
-		case *ast.ForStmt:
-			stmt(s.Init)
-			expr(s.Cond)
-			expr(s.X)
-			stmt(s.Post)
-			stmt(s.Body)
-		case *ast.RangeStmt:
-			expr(s.X)
-			stmt(s.Body)
-		case *ast.SwitchStmt:
-			stmt(s.Init)
-			expr(s.Tag)
-			for _, cs := range s.Cases {
-				for _, v := range cs.Values {
-					expr(v)
-				}
-				stmt(cs.Body)
-			}
-		case *ast.SelectStmt:
-			for _, cs := range s.Cases {
-				expr(cs.Chan)
-				expr(cs.Value)
-				stmt(cs.Body)
-			}
-		case *ast.LabeledBlock:
-			stmt(s.Body)
-		case *ast.ScopeStmt:
-			stmt(s.Body)
-		case *ast.ExprStmt:
-			expr(s.X)
-		case *ast.ReturnStmt:
-			for _, v := range s.Values {
-				expr(v)
-			}
-		case *ast.DeferStmt:
-			expr(s.Call)
-		case *ast.SendStmt:
-			expr(s.Chan)
-			expr(s.Value)
-		case *ast.VarStmt:
-			for _, v := range s.Values {
-				expr(v)
-			}
-		case *ast.LetStmt:
-			expr(s.X)
-		}
-	}
-	stmt(body)
-	return found
 }
 
 // fieldsLoop checks a fields(v) or variants(v) range loop.
@@ -301,6 +160,9 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		quiet()
 		return
 	}
+	if !recv.place && recv.cv == nil {
+		recv = f.hidden("v", recv)
+	}
 	place := recv
 	for place.t != nil && (place.t.Kind == types.Ref || place.t.Kind == types.Box) {
 		place = f.deref(place)
@@ -318,18 +180,11 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		quiet()
 		return
 	}
-	if !place.place && place.cv == nil {
-		place = f.hidden("v", place)
-	}
 	var whole *variable
 	if id, ok := call.Args[0].(*ast.Ident); ok {
 		if v := f.lookupVar(id.Name, id.Pos); v != nil && v.fields == nil {
 			whole = v
 		}
-	}
-	assigns := loopAssignsValue(s.Body, varName)
-	if kind == "variants" && assigns {
-		f.errf(pos, "variants: can't assign to %s.value: a variants loop is read only", varName)
 	}
 
 	var visible []int
@@ -338,14 +193,14 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 			visible = append(visible, i)
 		}
 	}
-	if kind == "fields" && assigns {
-		f.constructCheck(pos, base, visible)
-	}
 
+	place = f.operandOnce(place, pos)
 	n := len(visible)
 	if kind == "variants" {
 		n = len(base.Named.Variants)
 	}
+	// The arms of the one match of a variants loop.
+	var arms []*hir.Arm
 	round := func(k int) *hir.Block {
 		if kind == "fields" {
 			idx := visible[k]
@@ -357,7 +212,9 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 				f.stmt(s.Body)
 			})
 		}
-		return f.variantsRound(s, pos, varName, place, base, k)
+		body, pat := f.variantsRound(s, pos, varName, base, k)
+		arms = append(arms, &hir.Arm{Pat: pat})
+		return body
 	}
 	burn := func() {
 		var vt *types.Type
@@ -368,51 +225,112 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		}
 		f.fieldsBodyOnce(s, varName, pos, vt)
 	}
-	f.unrollLoop(s, pos, n, round, burn)
-}
-
-// constructCheck reports a construction loop whose receiver or a skipped
-// field has no zero value, once, at the call.
-func (f *fn) constructCheck(pos ast.Pos, base *types.Type, visible []int) {
-	c := f.c
-	if c.hasZero(base) {
-		return
-	}
-	seen := map[int]bool{}
-	for _, i := range visible {
-		seen[i] = true
-	}
-	for i, fd := range base.Named.Fields {
-		if !seen[i] && !c.hasZero(fd.Type) {
-			f.errf(pos, "fields: %s can't be constructed: the field %s is not in the loop and has no zero value", c.ts(base), fd.Name)
-			return
+	join := func(seq *hir.Block) {}
+	if kind == "variants" {
+		// The value is matched once, so only the round of the variant it
+		// holds runs, whatever that round does to it.
+		join = func(seq *hir.Block) {
+			for k, a := range arms {
+				a.Body = f.stmtsExpr(&hir.Block{Stmts: []hir.Stmt{seq.Stmts[k]}}, false, pos)
+			}
+			m := &hir.Match{T: ht(c.tVoid, pos), X: place.x, Exhaustive: true, Arms: arms}
+			seq.Stmts = []hir.Stmt{&hir.ExprStmt{X: m, Pos: pos}}
 		}
 	}
-	f.errf(pos, "fields: %s has no zero value, so a fields loop can't construct it", c.ts(base))
+	f.unrollLoop(s, pos, n, round, join, burn)
 }
 
-// variantsRound checks one variant round: a match on the receiver place
-// binds the payloads as a match borrows them, and the body runs inside the
-// arm that holds this variant.
-func (f *fn) variantsRound(s *ast.RangeStmt, pos ast.Pos, varName string, place *opd, base *types.Type, k int) *hir.Block {
+// operandOnce is the operand of a fields or variants loop, evaluated once
+// before the first round. A variable, its fields and what a box or a borrow
+// among them holds are named again in each round, which evaluates nothing.
+// Anything else (an element, what a call or a shared value gives) is borrowed
+// here, mutably if a round changes it.
+func (f *fn) operandOnce(place *opd, pos ast.Pos) *opd {
+	if stablePlace(place.x) {
+		return place
+	}
+	c := f.c
+	b := f.loopBind(pos, -1, 0)
+	mut := f.info.mutBind[b] && place.ro == ""
+	name := place.name
+	if name == "" {
+		name = "the operand of the loop"
+	}
+	t := c.U.Ref(place.t)
+	if mut {
+		t = c.U.RefMut(place.t)
+		if place.up != nil {
+			place.up() // on every pass, as in bindPattern
+		}
+	}
+	l := &hir.Local{Name: name, Type: t, Pos: place.pos}
+	f.emit(&hir.Let{Local: l, Init: f.borrow(place, mut), Pos: place.pos, Extend: true})
+	// The variable stands for the place, as a mut parameter stands for the
+	// caller's.
+	v := &variable{name: name, pos: place.pos, t: place.t, fn: f, local: l, byRef: true, param: -1, used: true, ro: place.ro}
+	// Once it is borrowed mutably there is no more to ask for: asking on
+	// every pass would never let the passes end.
+	if place.ro == "" && !mut {
+		up := place.up
+		v.up = func() {
+			f.info.mutBind[b] = true
+			f.info.again = true
+			if up != nil {
+				up()
+			}
+		}
+	}
+	return f.varOpd(v, place.pos)
+}
+
+// stablePlace reports whether reading x again evaluates nothing: it can't
+// panic or call anything. A round that puts a new box or borrow on the way is
+// seen by the rounds after it, as one that assigns the variable is.
+func stablePlace(x hir.Expr) bool {
+	switch x := x.(type) {
+	case *hir.Var:
+		return true
+	case *hir.Field:
+		return stablePlace(x.X)
+	case *hir.Deref:
+		return stablePlace(x.X)
+	}
+	return false
+}
+
+// variantsRound checks one variant round, as the arm of a match that binds the
+// payloads as a match borrows them, read only.
+func (f *fn) variantsRound(s *ast.RangeStmt, pos ast.Pos, varName string, base *types.Type, k int) (body *hir.Block, pat hir.Pat) {
 	c := f.c
 	v := base.Named.Variants[k]
-	src := matchSrc{ro: place.ro, up: place.up}
-	if place.v != nil && place.v.owned && !place.v.byRef && !f.isCapture(place.v) {
-		src.whole = place.v.name
-	}
-	return f.block(func() {
+	const ro = "a variants loop is read only"
+	body = f.block(func() {
 		f.push()
-		pat := &ast.VariantPat{Pos: pos, Name: v.Name}
-		var payloads []*variable
+		vp := &ast.VariantPat{Pos: pos, Name: v.Name}
 		for j := range v.Types {
-			b := f.loopBind(pos, k, j)
-			pat.Args = append(pat.Args, b)
-			payloads = append(payloads, nil)
+			vp.Args = append(vp.Args, f.loopBind(pos, k, j))
 		}
-		hp := f.pattern(pat, base, src)
+		pat = f.pattern(vp, base, matchSrc{ro: ro})
+		payloads := make([]*variable, len(v.Types))
 		for j := range v.Types {
-			payloads[j] = f.lookupVar(pat.Args[j].(*ast.BindPat).Name, pos)
+			payloads[j] = f.lookupVar(vp.Args[j].(*ast.BindPat).Name, pos)
+			if p := payloads[j]; p != nil && varName != "" {
+				// What the borrow checker calls it in its errors.
+				p.local.Name = varName + ".value"
+				if len(v.Types) > 1 {
+					p.local.Name += "." + itoa(j)
+				}
+			}
+		}
+		// payload is what a binding holds: the payload itself if it is
+		// copy, else a borrow of it.
+		payload := func(j int) *opd {
+			if payloads[j] == nil {
+				return c.badOpd(pos)
+			}
+			o := f.varOpd(payloads[j], pos)
+			o.v, o.name, o.ro, o.up = nil, "", ro, nil
+			return o
 		}
 		var vt *types.Type
 		var makeValue func() *opd
@@ -420,48 +338,51 @@ func (f *fn) variantsRound(s *ast.RangeStmt, pos ast.Pos, varName string, place 
 		case 0:
 			vt = c.U.Tuple()
 			makeValue = func() *opd {
-				return val(&hir.StructLit{T: ht(vt, pos)}, vt, pos)
+				return f.void(pos)
 			}
 		case 1:
 			vt = v.Types[0]
-			pv := payloads[0]
 			makeValue = func() *opd {
-				if pv == nil {
-					return c.badOpd(pos)
+				o := payload(0)
+				// The borrow the binding added isn't part of the type.
+				if o.t != nil && o.t.Kind == types.Ref && vt.Kind != types.Ref {
+					o = f.deref(o)
+					o.ro = ro
 				}
-				return f.varOpd(pv, pos)
+				return o
 			}
 		default:
-			vt = c.U.Tuple(v.Types...)
-			pvs := payloads
+			// A tuple can't own what the value still owns, so its
+			// elements are the bindings: borrows, or copies.
+			elems := make([]*types.Type, len(v.Types))
+			for j, t := range v.Types {
+				elems[j] = t
+				if payloads[j] != nil {
+					elems[j] = payloads[j].t
+				}
+			}
+			vt = c.U.Tuple(elems...)
 			makeValue = func() *opd {
 				lit := &hir.StructLit{T: ht(vt, pos)}
-				for _, pv := range pvs {
-					if pv == nil {
-						lit.Fields = append(lit.Fields, c.badOpd(pos).x)
-						continue
-					}
-					lit.Fields = append(lit.Fields, f.cloneOf(f.varOpd(pv, pos), pos).x)
+				for j := range v.Types {
+					lit.Fields = append(lit.Fields, f.take(payload(j), ""))
 				}
-				return val(lit, vt, pos)
+				o := val(lit, vt, pos)
+				o.ro = ro
+				return o
 			}
 		}
-		term := false
-		armBody := f.block(func() {
-			fv := &fieldsVar{name: v.Name, vt: vt, makeValue: makeValue, variant: true}
+		f.emit(&hir.BlockStmt{Block: f.block(func() {
+			fv := &fieldsVar{name: v.Name, vt: vt, makeValue: makeValue}
 			f.declareFieldsVar(varName, pos, fv)
-			term = f.stmt(s.Body)
-		})
+			f.stmt(s.Body)
+		})})
 		f.pop()
-		if hp == nil {
-			hp = &hir.WildPat{}
+		if pat == nil {
+			pat = &hir.WildPat{}
 		}
-		m := &hir.Match{T: ht(c.tVoid, pos), X: place.x, Exhaustive: true, Arms: []*hir.Arm{
-			{Pat: hp, Body: f.stmtsExpr(armBody, term, pos)},
-			{Pat: &hir.WildPat{}, Body: f.stmtsExpr(&hir.Block{}, false, pos)},
-		}}
-		f.emit(&hir.ExprStmt{X: m, Pos: pos})
 	})
+	return body, pat
 }
 
 // loopBind returns a stable BindPat for a synthesized payload binding, so
@@ -493,7 +414,7 @@ func (f *fn) fieldsBodyOnce(s *ast.RangeStmt, varName string, pos ast.Pos, vt *t
 }
 
 // unrollLoop emits the rounds straight-line, each in a labelled block
-// inside one outer labelled block. Rounds are checked inside the jump
+// inside one outer labelled block; join may then rearrange them. Rounds are checked inside the jump
 // scope, with a per-round jump whose break target is the outer label and
 // whose continue target (jump.cont) is its own round block's label, so:
 // break and labelled break/continue leave the whole sequence, an
@@ -502,7 +423,7 @@ func (f *fn) fieldsBodyOnce(s *ast.RangeStmt, varName string, pos ast.Pos, vt *t
 // counter or dispatch. Lowering gives a labelled block's frame both its
 // break and continue target at the block's join, which is what makes
 // both exits work.
-func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) *hir.Block, burn func()) {
+func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) *hir.Block, join func(seq *hir.Block), burn func()) {
 	if n > 0 {
 		f.makeRoom(f.rooms(s.Body, s.X), f.intOpd(int64(n), pos), math.MaxInt64)
 	}
@@ -519,6 +440,7 @@ func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) 
 			f.jumps = f.jumps[:len(f.jumps)-1]
 			seq.Stmts = append(seq.Stmts, &hir.BlockStmt{Block: rb, Label: rl})
 		}
+		join(seq)
 		f.emit(&hir.BlockStmt{Block: seq, Label: outer.hl})
 	})
 }

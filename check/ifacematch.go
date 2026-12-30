@@ -23,8 +23,11 @@ type typeMatch struct {
 	t      *types.Type
 	src    matchSrc
 	static bool
-	bad    bool
-	arms   []typeArm
+	// The subject is an interface whose type the instance chose, so arms
+	// for types it can never hold are dropped, not reported.
+	skip bool
+	bad  bool
+	arms []typeArm
 
 	ref   *hir.Local // the hidden borrow; its type is known last
 	owned *hir.Local // the value, when it was matched by value
@@ -79,17 +82,19 @@ func (f *fn) typeMatcher(x hir.Expr, t *types.Type, src matchSrc, pats []ast.Pat
 	if t == c.bad {
 		return nil
 	}
-	static := false
+	// What the instance chose the type of: an enclosing type argument, or
+	// f.value in a fields round (SPEC 4.3).
+	static, skip := false, false
 	if !c.isIface(t) && !c.isPrelude(t, "error") {
 		for _, a := range f.env {
 			static = static || a == t
 		}
-		// The subject is f.value in a fields round (SPEC 4.3): its type
-		// is concrete in that round, as an enclosing type argument is.
-		static = static || src.fields
+		static = static || src.static
 		if !static {
 			return nil
 		}
+	} else {
+		skip = src.static || f.typeArg(t)
 	}
 	found := false
 	for _, p := range pats {
@@ -105,7 +110,7 @@ func (f *fn) typeMatcher(x hir.Expr, t *types.Type, src matchSrc, pats []ast.Pat
 	if !found {
 		return nil
 	}
-	return &typeMatch{f: f, x: x, t: t, src: src, static: static, arms: make([]typeArm, len(pats)),
+	return &typeMatch{f: f, x: x, t: t, src: src, static: static, skip: skip, arms: make([]typeArm, len(pats)),
 		ref: &hir.Local{Name: "subject", Pos: x.(interface{ Position() ast.Pos }).Position()}}
 }
 
@@ -126,7 +131,7 @@ func (m *typeMatch) guard(i int, p ast.Pattern, e ast.Expr) {
 	f.push()
 	defer f.pop()
 	ro := matchSrc{ro: "a guard can't change what is being matched"}
-	sub := &typeMatch{f: f, x: m.x, t: m.t, src: ro, static: m.static, arms: make([]typeArm, 1), ref: m.ref}
+	sub := &typeMatch{f: f, x: m.x, t: m.t, src: ro, static: m.static, skip: m.skip, arms: make([]typeArm, 1), ref: m.ref}
 	n := len(c.d.Diags)
 	sub.pattern(0, p)
 	c.dropFnDiags(n) // reported with the arm
@@ -170,11 +175,18 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 			if c.isIface(ct) {
 				return m.fail(alt, "an interface can't be an alternative; give it an arm of its own")
 			}
+			if m.never(ct, alt) {
+				continue
+			}
 			x := m.idPattern(alt, ct)
 			if x == nil {
 				return nil
 			}
 			h.Alts = append(h.Alts, x)
+		}
+		if !m.static && len(h.Alts) == 0 {
+			a.dead = true
+			return &hir.WildPat{}
 		}
 		return h
 	}
@@ -197,6 +209,9 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 	}
 	if m.static {
 		return m.staticArm(a, b, ct)
+	}
+	if ct != m.t && !c.isIface(ct) && m.never(ct, p) {
+		return m.deadArm(a, b, ct)
 	}
 	var h hir.Pat = &hir.WildPat{}
 	switch {
@@ -343,7 +358,7 @@ func (m *typeMatch) matches(ct *types.Type, p ast.Pattern) bool {
 }
 
 func (m *typeMatch) staticArm(a *typeArm, b ast.Pattern, ct *types.Type) hir.Pat {
-	f, c := m.f, m.f.c
+	f := m.f
 	if m.matches(ct, b) {
 		a.any = true
 		if b, ok := b.(*ast.BindPat); ok {
@@ -353,6 +368,24 @@ func (m *typeMatch) staticArm(a *typeArm, b ast.Pattern, ct *types.Type) hir.Pat
 		}
 		return &hir.WildPat{}
 	}
+	return m.deadArm(a, b, ct)
+}
+
+// never reports an arm that skip drops: no value of m.t holds a ct.
+func (m *typeMatch) never(ct *types.Type, p ast.Pattern) bool {
+	c := m.f.c
+	if !m.skip {
+		return false
+	}
+	if ct.Kind == types.Box && c.isPrelude(m.t, "error") {
+		return true
+	}
+	_, why := c.vtable(c.failure(m.t), ct, p.Position())
+	return why != ""
+}
+
+func (m *typeMatch) deadArm(a *typeArm, b ast.Pattern, ct *types.Type) hir.Pat {
+	f, c := m.f, m.f.c
 	a.dead = true
 	if b, ok := b.(*ast.BindPat); ok { // the body is still checked
 		t := ct
@@ -378,15 +411,15 @@ func (m *typeMatch) exhaustive() bool {
 // finish puts bindings and guards into the arms of h and emits what they need.
 func (m *typeMatch) finish(h *hir.Match) {
 	f, c := m.f, m.f.c
-	if m.static {
-		var arms []*hir.Arm
-		for i, a := range h.Arms {
-			if m.arms[i].dead {
-				continue
-			}
-			arms = append(arms, a)
+	var arms []*hir.Arm
+	var info []typeArm
+	for i, a := range h.Arms {
+		if !m.arms[i].dead {
+			arms, info = append(arms, a), append(info, m.arms[i])
 		}
-		h.Arms = arms
+	}
+	h.Arms = arms
+	if m.static {
 		return
 	}
 	pos := m.ref.Pos
@@ -406,7 +439,7 @@ func (m *typeMatch) finish(h *hir.Match) {
 	f.emit(&hir.Let{Local: id, Init: intr(c.tInt, pos, hir.IfaceTypeID, m.inner(false)), Pos: pos})
 	h.X, h.ByMove = &hir.Var{T: ht(c.tInt, pos), Local: id}, false
 	for i, a := range h.Arms {
-		ta := &m.arms[i]
+		ta := &info[i]
 		if ta.test != nil {
 			a.Guard = ta.test()
 		}

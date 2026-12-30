@@ -1,0 +1,21 @@
+// error: can't change f.value: a variants loop is read only
+// A mut parameter would change the enum.
+package main
+
+import "fmt"
+
+type E enum {
+	A(int)
+}
+
+func bump(v mut int) { v++ }
+
+func main() {
+	e := E.A(1)
+	for f := range variants(e) {
+		bump(f.value)
+	}
+	match e {
+		A(n) => { fmt.Println(n) }
+	}
+}

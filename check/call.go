@@ -223,7 +223,8 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 }
 
 // foldStringsIndex folds a call to the std strings.Index on two constant
-// string arguments to the constant byte index, matching the std
+// string arguments to the byte index, as an ordinary value: a call is never a
+// constant, so nothing the program may or may not do changes. It gives matching the std
 // implementation (__find with from 0): the first index of sub in s, 0 for
 // an empty sub, -1 when absent. It keys on the resolved function's origin
 // package, never on the written import name, so a user package's own Index
@@ -249,7 +250,8 @@ func (f *fn) foldStringsIndex(fo *funcObj, args []arg, pos ast.Pos) (*opd, bool)
 		ss[i] = s
 	}
 	f.c.noteFunc(fo, pos)
-	return konst(constant.MakeInt64(int64(strings.Index(ss[0], ss[1]))), utNone, f.c.tInt, pos), true
+	k := &hir.Const{T: ht(f.c.tInt, pos), V: int64(strings.Index(ss[0], ss[1])), Folded: true}
+	return val(k, f.c.tInt, pos), true
 }
 
 // callValue calls a func value.
@@ -391,12 +393,12 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 	}
 	if h == nil {
 		// A constant string receiver clones to itself: cloning a constant
-		// is the constant, including a window over a constant base with
+		// is its text, including a window over a constant base with
 		// constant in-range bounds. Checked before an untyped receiver is
 		// materialised below, which would drop its cv and allocate.
 		if name == "clone" && len(args) == 0 {
 			if s, ok := constStringValue(o); ok {
-				return konst(constant.MakeString(s), utNone, c.tString, pos)
+				return val(&hir.Const{T: ht(c.tString, pos), V: s, Folded: o.cv == nil}, c.tString, pos)
 			}
 		}
 		if o.t == nil {

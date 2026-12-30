@@ -83,6 +83,10 @@ func init() {
 }
 
 func (f *fn) builtinFor(name string) builtinFn {
+	// A type called fields or variants converts, as before there were loops.
+	if (name == "fields" || name == "variants") && f.c.isTypeName(&f.tscope, name) {
+		return nil
+	}
 	if b := builtins[name]; b != nil {
 		return b
 	}
@@ -461,10 +465,20 @@ func biMake(f *fn, b *bcall) *opd {
 			cp = f.hidden("cap", size(2))
 			f.panicIf(&hir.Binary{T: ht(c.tBool, b.pos), Op: ">", X: f.take(ln, ""), Y: f.take(cp, "")}, "make: length is larger than capacity", b.pos)
 		}
-		if _, isConst := ln.x.(*hir.Const); !isConst {
+		// A Const needn't be a constant of the language, which would be in
+		// range: strings.Index folds to one that can be -1.
+		inRange := func(o *opd) bool {
+			k, ok := o.x.(*hir.Const)
+			if !ok {
+				return false
+			}
+			v, ok := k.V.(int64)
+			return ok && v >= 0 && v <= maxListLen
+		}
+		if !inRange(ln) {
 			f.panicIf(&hir.Binary{T: ht(c.tBool, b.pos), Op: "<", X: f.take(ln, ""), Y: f.intConst(0, b.pos)}, "make: negative length", b.pos)
 		}
-		if k, isConst := cp.x.(*hir.Const); !isConst || k.V.(int64) > maxListLen {
+		if !inRange(cp) {
 			f.panicIf(&hir.Binary{T: ht(c.tBool, b.pos), Op: ">", X: f.take(cp, ""), Y: f.intConst(maxListLen, b.pos)}, "make: length out of range", b.pos)
 		}
 		// With no capacity argument the allocation is the length, so a

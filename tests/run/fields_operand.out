@@ -1,0 +1,34 @@
+1 x! z
+z! 1
+1 q!
+w! 2
+mk
+a
+b
+1
+{0 }
+MAP A m
+MAP B 
+MAP C 0
+MAP In {0 }
+arr0! arr1 1
+box!
+!
+1
+{0 }
+x!
+y!
+1
+{0 }
+sh
+
+0
+{0 }
+A N 0
+A S 
+B N 0
+B S 
+1 ! 3
+d0
+tmp
+drop tmp

@@ -340,6 +340,7 @@ func (f *fn) varOpd(v *variable, pos ast.Pos) *opd {
 	}
 	if v.t.Kind == types.Void {
 		o = f.void(pos)
+		o.name = v.name
 	}
 	return o
 }

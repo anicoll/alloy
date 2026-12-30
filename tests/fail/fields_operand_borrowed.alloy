@@ -1,0 +1,18 @@
+// error: cannot change "xs" while "xs[0]" still refers to it
+// The operand of a fields loop stays borrowed for the loop.
+package main
+
+import "fmt"
+
+type U struct {
+	A string
+	B string
+}
+
+func main() {
+	xs := []U{U{A: "a"}}
+	for f := range fields(xs[0]) {
+		xs.append(U{})
+		fmt.Println(f.value)
+	}
+}

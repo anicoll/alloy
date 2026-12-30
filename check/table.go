@@ -70,6 +70,9 @@ func (c *checker) tableValue(x hir.Expr) (any, bool) {
 	}
 	switch x := x.(type) {
 	case *hir.Const:
+		if x.Folded {
+			return nil, false
+		}
 		return x.V, true
 	case *hir.ArrayLit:
 		return list(x.Elems)

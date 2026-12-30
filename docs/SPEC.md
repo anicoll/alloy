@@ -263,10 +263,21 @@ The checker unrolls one round per field or variant at instantiation time.
 It checks the body once per round, as it checks a generic body once per
 instantiation (§4).
 In each round `f.name` and `f.tag` are string constants.
+A func literal and a `defer` may use them. The loop variable and `f.value`
+can't be used in a func; copy what is needed into a variable first. A `defer`
+takes a copy of an `f.value` that is copy, as it does of any argument.
 `f.tag` is the full tag as written, empty when the field has none.
+As in Go, a byte of one (`f.name[0]`) is not a constant, and neither is what a
+call such as `strings.Index` gives for it, though the compiler may work both
+out: a guarded lookup compiles for every field.
 `f.value` has the field type.
 A receiver of any other type is an error at the call naming the type.
 The receiver may be a value, a borrow, or a box of a struct or enum type.
+It is evaluated once, before the first round, as a `range` operand is.
+A variable, a field of one, and what a box or a borrow among them holds are
+named again in each round: nothing is evaluated, and a round that assigns one
+changes what the later rounds see. Any other operand, such as an element or the
+result of a call, stays borrowed for the loop, mutably if a round changes it.
 Rounds bind the fields of the pointed-to value.
 Type parameters are concrete at instantiation.
 The rounds are the fields of the instantiated type.
@@ -287,22 +298,33 @@ It cannot have fields moved out (§5, §6).
 Assigning to `f.value` needs a mutable place.
 It follows the ordinary assignment rules (§5).
 Construction is a zero value plus assignment in the loop over a mutable value.
-Construction of a receiver type with no zero value is an error at the call (§4).
-A skipped field with no zero value is an error at the call when the loop assigns
-fields. This mirrors `Decode` (§7).
+A receiver type with no zero value can't be constructed, because declaring one
+without its fields is an error (§4). A loop may still assign its fields.
 
 `variants(v)` is read only in v1.
 Each round binds `f.name` to the variant name and `f.tag` to the empty string.
 `f.value` has the payload type for one payload.
 It has a tuple type for several payloads and the empty tuple type for none.
-No round assigns to `f.value`.
+A tuple's elements are what a `match` binds: a payload that isn't copy is a
+borrow, so that of `One(string, int)` is `(&string, int)`.
+The empty tuple has no storage. It can be bound to a name, printed, as `()`,
+matched by type, where it is none, and passed to a generic function.
+Nothing changes `v` through `f.value`: it can't be assigned to, moved out of or
+passed to a `mut` parameter.
 Rounds borrow from `v`, as a `match` on a place borrows (§6).
+The value is matched once: only the round of the variant it held then runs,
+also if that round assigns `v`.
 
 A `match` arm may name a concrete type (§4.1).
 It matches when that type is the subject type at instantiation.
 This holds when the subject type is an enclosing type argument.
-It also holds when the subject is `f.value` in a fields round, whose type
-is concrete in that round.
+It also holds when the subject is `f.value` in a `fields` or `variants` round,
+whose type is concrete in that round.
+The same holds when that subject type is an interface: an arm for a type the
+interface can never hold is dropped, and the other arms test the value's type
+when it runs, as usual.
+An arm that names a box type, such as `w *W`, matches the box itself. Without
+one, a boxed subject is matched by what it holds.
 An arm for another type is still type-checked in that instantiation.
 The checker drops it from the compiled body and keeps no dependency on it.
 Exhaustiveness is judged on the live arms of that instantiation.

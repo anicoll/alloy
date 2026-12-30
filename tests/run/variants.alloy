@@ -1,0 +1,54 @@
+// f.value of a variants loop, for payloads that own memory, several payloads and
+// none.
+package main
+
+import "fmt"
+
+type P enum{ One(string, int); Two(string, int) }
+type E enum{ None0; N(int); S(string); L([]int); B(*W); Both([]int, *W) }
+type W struct{ N int; S string }
+
+func show[T any](v T) {
+	match v {
+		s string => { fmt.Println("string", s) },
+		n int => { fmt.Println("int", n) },
+		w W => { fmt.Println("W", w.N) },
+		_ => { fmt.Println("other") }
+	}
+}
+
+func dump(e E) {
+	for f := range variants(e) {
+		fmt.Println(f.name, f.value)
+		show(f.value)
+		match f.value {
+			s string => { fmt.Println(" s", s, len(s)) },
+			n int => { fmt.Println(" n", n+1) },
+			_ => {}
+		}
+	}
+}
+
+func main() {
+	p := P.One("a", 1)
+	for f := range variants(p) {
+		fmt.Println(f.name, f.value.1, f.value.0, f.value)
+		s, n := f.value
+		fmt.Println(s + "!", n)
+		x := f.value
+		fmt.Println(x.0, x.1)
+		match f.value { (s, n) => { fmt.Println("tup", s, n) } }
+		show(f.value.0)
+	}
+	l := []int{1, 2}
+	for _, e := range []E{E.None0, E.N(3), E.S("str"), E.L(l.clone()), E.B(&W{4, "w"}), E.Both(l.clone(), &W{5, "z"})} {
+		dump(e)
+	}
+	o := Some("opt")
+	for f := range variants(o) { fmt.Println(f.name, f.value) }
+	var no Option[string]
+	for f := range variants(no) { fmt.Printf("%s %v\n", f.name, f.value) }
+	xs := []P{P.Two("b", 2)}
+	for f := range variants(xs[0]) { fmt.Println(f.name, f.value.0) }
+	for f := range variants(P.Two("tmp" + "x", 2)) { fmt.Println(f.name, f.value) }
+}

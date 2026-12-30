@@ -11,7 +11,7 @@ import (
 // matchSrc says what the pattern looks at.
 type matchSrc struct {
 	move   bool   // a value whose parts bindings can take
-	fields bool   // the subject is f.value in a fields round
+	static bool   // the subject's type is chosen by the instance: see typeMatcher
 	ro     string // for a place: why it can't be changed, "" if it can
 	up     func()
 	// The local that owns the place, which move(..) could take apart.
@@ -21,13 +21,18 @@ type matchSrc struct {
 // subject checks the X of a match.
 func (f *fn) subject(e ast.Expr, pats []ast.Pattern) (hir.Expr, *types.Type, matchSrc) {
 	c := f.c
-	fv := f.fieldsValue(e)
+	static := f.fieldsValue(e)
 	o := f.expr(e, nil)
 	if o.isBad(c) {
 		return nil, c.bad, matchSrc{}
 	}
 	if o.cv != nil {
-		return f.toValue(o), f.typeOf(o), matchSrc{move: true, fields: fv}
+		return f.toValue(o), f.typeOf(o), matchSrc{move: true, static: static}
+	}
+	// A type that the instance chose can be the empty tuple, which the type
+	// patterns then branch on like any other.
+	if o.t.Kind == types.Void && (static || f.typeArg(o.t)) {
+		return o.x, o.t, matchSrc{move: true, static: true}
 	}
 	if o.t.Kind == types.Void || o.t.Kind == types.Never {
 		f.errf(o.pos, "%s has no value to match", o.text())
@@ -42,17 +47,50 @@ func (f *fn) subject(e ast.Expr, pats []ast.Pattern) (hir.Expr, *types.Type, mat
 		}
 	}
 	o = f.noRef(o)
-	for (o.place || c.isPrelude(o.t, "Shared")) && look && f.canDeref(o.t) {
+	static = static || f.typeArg(o.t)
+	for (o.place || c.isPrelude(o.t, "Shared")) && look && f.canDeref(o.t) && !f.namesBox(pats, o.t) {
 		o = f.deref(o)
 	}
 	if !o.place {
-		return o.x, o.t, matchSrc{move: true, fields: fv}
+		return o.x, o.t, matchSrc{move: true, static: static}
 	}
-	src := matchSrc{ro: o.ro, up: o.up, fields: fv}
+	src := matchSrc{ro: o.ro, up: o.up, static: static}
 	if o.v != nil && o.v.owned && !o.v.byRef && !f.isCapture(o.v) {
 		src.whole = o.name
 	}
 	return o.x, o.t, src
+}
+
+// typeArg reports whether t is what a type parameter of the function stands
+// for. An interface parameter doesn't count: it is written as its interface.
+func (f *fn) typeArg(t *types.Type) bool {
+	for name, a := range f.env {
+		if a == t && !strings.HasPrefix(name, "$") {
+			return true
+		}
+	}
+	return false
+}
+
+// namesBox reports whether one of pats names the box type t, as in w *W: then
+// it is the box that is matched, not what it holds.
+func (f *fn) namesBox(pats []ast.Pattern, t *types.Type) bool {
+	if t.Kind != types.Box {
+		return false
+	}
+	for _, p := range pats {
+		alts := []ast.Pattern{p}
+		if o, ok := p.(*ast.OrPat); ok {
+			alts = o.Alts
+		}
+		for _, a := range alts {
+			te, _ := f.typePattern(a)
+			if b, ok := te.(*ast.BoxType); ok && f.c.resolve(&f.tscope, b) == t {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (f *fn) match(e *ast.Match, want *types.Type, stmt bool) *opd {
