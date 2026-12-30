@@ -168,7 +168,7 @@ func Test(o Options, t TestOptions) (ok bool, err error) {
 		return false, err
 	}
 	defer os.RemoveAll(dir)
-	o.Out, o.Emit, o.tests = filepath.Join(dir, "tests"), "", true
+	o.Out, o.Emit, o.tests, o.countAllocs = filepath.Join(dir, "tests"), "", true, true
 	clock := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
 	p, err := frontend(&o, clock, stageAll)
 	if err != nil || p == nil {
