@@ -25,6 +25,7 @@ import (
 	"errors"
 	"ffi"
 	"strconv"
+	"strings"
 )
 
 type db ffi.Ptr
@@ -52,8 +53,9 @@ extern func sqlite3_prepare_v2(d db, sql ffi.Ptr, n int32, s mut stmt, tail mut 
 extern func sqlite3_bind_null(s stmt, i int32) int32
 extern func sqlite3_bind_int64(s stmt, i int32, v int) int32
 extern func sqlite3_bind_double(s stmt, i int32, v float64) int32
-extern func sqlite3_bind_text(s stmt, i int32, v string, d ffi.Ptr) int32
-extern func sqlite3_bind_blob(s stmt, i int32, v []byte, d ffi.Ptr) int32
+extern func sqlite3_bind_text64(s stmt, i int32, v string, d ffi.Ptr, encoding uint8) int32
+extern func sqlite3_bind_blob64(s stmt, i int32, v []byte, d ffi.Ptr) int32
+extern func sqlite3_bind_parameter_count(s stmt) int32
 extern func sqlite3_step(s stmt) int32
 extern func sqlite3_finalize(s stmt) int32
 extern func sqlite3_column_count(s stmt) int32
@@ -67,6 +69,7 @@ extern func sqlite3_column_bytes(s stmt, i int32) int32
 extern func sqlite3_errcode(d db) int32
 extern func sqlite3_errmsg(d db) ffi.Ptr
 extern func sqlite3_total_changes(d db) int32
+extern func sqlite3_changes(d db) int32
 extern func sqlite3_last_insert_rowid(d db) int
 extern func sqlite3_busy_timeout(d db, ms int) int32
 extern func sqlite3_get_autocommit(d db) int32
@@ -117,8 +120,11 @@ func (d mut DB) Ping() Result[void] {
 }
 
 // LastInsertRowID is the rowid of the last row inserted on this database,
-// or 0 if none has been.
+// or 0 if none has been or the database is closed.
 func (d DB) LastInsertRowID() int {
+	if d.d == db(0) {
+		return 0
+	}
 	return sqlite3_last_insert_rowid(d.d)
 }
 
@@ -126,10 +132,19 @@ func (d DB) LastInsertRowID() int {
 // reporting an error, instead of failing at once. 0 is the default: no
 // waiting.
 func (d mut DB) BusyTimeout(ms int) Result[void] {
+	if d.d == db(0) {
+		return Err(__closed())
+	}
 	if sqlite3_busy_timeout(d.d, ms) != __ok {
 		return Err(d.__error("busy_timeout"))
 	}
 	return Ok()
+}
+
+// __closed is the error of using a DB that Close has closed, or a DB{}
+// that Open didn't make.
+func __closed() error {
+	return errors.New("sqlite: database is closed")
 }
 
 // __error makes an error from the library's message and code for d.
@@ -146,6 +161,9 @@ func __err(h db, op string) error {
 // __prepare prepares sql on d and binds params to its ? placeholders in
 // order. The statement is the caller's to finalize.
 func __prepare(d db, sql string, params []Value) Result[stmt] {
+	if d == db(0) {
+		return Err(__closed())
+	}
 	c := ffi.NewCString(sql)?
 	s := stmt(0)
 	tail := ffi.Ptr(0)
@@ -162,6 +180,11 @@ func __prepare(d db, sql string, params []Value) Result[stmt] {
 		_ = sqlite3_finalize(s)
 		return Err(errors.New("sqlite: multiple statements in one call are not supported"))
 	}
+	// A parameter that is not bound is NULL to SQLite.
+	if n := int(sqlite3_bind_parameter_count(s)); n != len(params) {
+		_ = sqlite3_finalize(s)
+		return Err(errors.New("sqlite: the statement has " + strconv.Itoa(n) + " parameters, and was given " + strconv.Itoa(len(params))))
+	}
 	for i := 0; i < len(params); i++ {
 		if rc := __bind(s, int32(i+1), params[i]); rc != __ok {
 			_ = sqlite3_finalize(s)
@@ -172,35 +195,69 @@ func __prepare(d db, sql string, params []Value) Result[stmt] {
 }
 
 // __rest reports whether rest, the text sqlite3_prepare_v2 left after
-// the first statement of a call, holds anything but white space and
-// semicolons. One call runs one statement, so a second one is refused
-// rather than silently dropped.
+// the first statement of a call, holds another one. One call runs one
+// statement, so a second is refused rather than silently dropped. rest
+// is not prepared to find out, as preparing a pragma can run it.
 func __rest(rest string) bool {
-	for i := 0; i < len(rest); i++ {
-		c := rest[i]
-		if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != ';' {
-			return true
+	return __skip(rest, 0) < len(rest)
+}
+
+// __skip is the index of the first byte of sql from i on that is not
+// white space, a semicolon or part of a comment.
+func __skip(sql string, from int) int {
+	i := from
+	for i < len(sql) {
+		c := sql[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == ';' {
+			i++
+		} else if c == '-' && i+1 < len(sql) && sql[i+1] == '-' {
+			for i < len(sql) && sql[i] != '\n' {
+				i++
+			}
+		} else if c == '/' && i+2 < len(sql) && sql[i+1] == '*' {
+			// A comment with no end runs to the end of the text.
+			i += 2
+			for i < len(sql) && !(sql[i] == '*' && i+1 < len(sql) && sql[i+1] == '/') {
+				i++
+			}
+			i = min(i+2, len(sql))
+		} else {
+			return i
 		}
 	}
-	return false
+	return i
+}
+
+// __writes reports whether sql is a statement that SQLite counts changed
+// rows for.
+func __writes(sql string) bool {
+	i := __skip(sql, 0)
+	n := 0
+	for i+n < len(sql) && (sql[i+n] >= 'a' && sql[i+n] <= 'z' || sql[i+n] >= 'A' && sql[i+n] <= 'Z') {
+		n++
+	}
+	w := strings.ToLower(sql[i : i+n])
+	return w == "insert" || w == "update" || w == "delete" || w == "replace" || w == "with"
 }
 
 // __bind binds one parameter to the 1-based placeholder i. -1 is
-// SQLITE_TRANSIENT: the library copies the text or bytes.
+// SQLITE_TRANSIENT: the library copies the text or bytes. The 64-bit
+// functions take the whole length, so that the library refuses a value
+// that is too long instead of storing part of it. 1 is SQLITE_UTF8.
 func __bind(s stmt, i int32, v Value) int32 {
 	match v {
 		Null => return sqlite3_bind_null(s, i)
 		Int(n) => return sqlite3_bind_int64(s, i, n)
 		Float(f) => return sqlite3_bind_double(s, i, f)
-		Text(t) => return sqlite3_bind_text(s, i, t, ffi.Ptr(-1))
+		Text(t) => return sqlite3_bind_text64(s, i, t, ffi.Ptr(-1), 1)
 		Bytes(b) => {
 			if len(b) == 0 {
 				// A zero-length blob needs a non-null pointer, or the
 				// library binds NULL instead.
 				dummy := []byte{0}
-				return sqlite3_bind_blob(s, i, dummy[:0], ffi.Ptr(-1))
+				return sqlite3_bind_blob64(s, i, dummy[:0], ffi.Ptr(-1))
 			}
-			return sqlite3_bind_blob(s, i, b, ffi.Ptr(-1))
+			return sqlite3_bind_blob64(s, i, b, ffi.Ptr(-1))
 		}
 		Bool(b) => {
 			if b {
@@ -233,7 +290,8 @@ func __column(s stmt, i int) Value {
 
 // Exec runs one statement that changes something, or a SELECT whose rows
 // are discarded, binding params to its ? placeholders. It reports how
-// many rows it changed; a SELECT changes none.
+// many rows an insert, update or delete changed, not counting what its
+// triggers and foreign key actions changed; other statements change none.
 func (d mut DB) Exec(sql string, params ...Value) Result[CommandTag] {
 	return d.__exec(sql, params)
 }
@@ -241,22 +299,26 @@ func (d mut DB) Exec(sql string, params ...Value) Result[CommandTag] {
 // __exec is Exec, also for a Tx, which only borrows its DB.
 func (d DB) __exec(sql string, params []Value) Result[CommandTag] {
 	s := __prepare(d.d, sql, params)?
-	r := __exec_step(d.d, s)
+	r := __exec_step(d.d, s, sql)
 	_ = sqlite3_finalize(s)
 	return r
 }
 
-// __exec_step steps s to the end, discarding any rows. The statement is
-// the caller's to finalize.
-func __exec_step(h db, s stmt) Result[CommandTag] {
-	// sqlite3_total_changes only grows, so the difference is what this
-	// statement changed: a SELECT changes nothing, however many rows the
-	// last update did.
+// __exec_step steps s, prepared from sql, to the end, discarding any
+// rows. The statement is the caller's to finalize.
+func __exec_step(h db, s stmt, sql string) Result[CommandTag] {
+	// sqlite3_changes keeps the count of the last statement that had one,
+	// so it is this statement's only if this one is of that kind and
+	// changed something, which makes sqlite3_total_changes grow.
 	before := sqlite3_total_changes(h)
 	for {
 		rc := sqlite3_step(s)
 		if rc == __done {
-			return Ok(CommandTag{RowsAffected: int(sqlite3_total_changes(h)) - int(before)})
+			n := 0
+			if sqlite3_total_changes(h) != before && __writes(sql) {
+				n = int(sqlite3_changes(h))
+			}
+			return Ok(CommandTag{RowsAffected: n})
 		}
 		if rc != __row {
 			return Err(__err(h, "step"))

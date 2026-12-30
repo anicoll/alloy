@@ -43,14 +43,17 @@ fmt.Println(row.Text(0)?)
 
 - `Open(name)` opens a database, creating it if needed; `":memory:"` is
   one that lives only in the program.
-- `Exec(sql, params...)` runs one statement and reports how many rows it
-  changed. `Query(sql, params...)` reads all of the rows, buffered, so
+- `Exec(sql, params...)` runs one statement and reports how many rows an
+  insert, update or delete changed, not counting what triggers and
+  foreign key actions changed. `Query(sql, params...)` reads all of the rows, buffered, so
   the database is free for the next query as soon as it returns.
   `QueryRow` takes the first row, or `NoRows` (kind `NotFound`) if there
   is none.
 - Parameters are `sqlite.Value` — `Null`, `Int`, `Float`, `Text`,
   `Bytes`, `Bool` — bound in order to `?` placeholders. A `Bool` is
   stored as the integer 0 or 1, as SQLite has no bool storage class.
+  There must be as many as the statement has placeholders. A text or blob
+  over SQLite's length limit (1e9 bytes by default) is an error.
 - Rows are read with typed getters by column number, or by name through
   `Index`. A getter fails on NULL, on a column of another type, or on a
   number out of range. `Float` also takes an `Int` column.
@@ -104,7 +107,8 @@ whole transaction.
 ## Limits
 
 - **One statement per call**, and parameters are `?` placeholders only.
-  Multi-statement strings are refused by the first statement.
+  A string with a second statement is refused, and nothing of it runs.
+  Semicolons and comments after the statement are fine.
 - **One task at a time.** A `DB` is one connection, as pgx's `Conn` is.
   `Exec`, `Query`, `QueryRow`, `Begin`, `Ping` and `BusyTimeout` take
   `d mut DB`, so the compiler refuses to share one between tasks, and a
