@@ -766,17 +766,20 @@ func TestFine(t testing.T) {
 
 func TestLeak(t testing.T) { _ = malloc(1000) }
 
-func fill(p int) {
+func fill(p int, here Atomic) {
+	here.add(1)
+	for here.load() < 2 { // so that they run on two threads
+	}
 	for i := range 100000 {
 		_ = memset(p, i, 1000)
 	}
 }
 
 func TestRace(t testing.T) {
-	p := malloc(1000)
+	p, here := malloc(1000), atomic(0)
 	scope {
-		go fill(p)
-		go fill(p)
+		go fill(p, here)
+		go fill(p, here)
 	}
 }
 `
@@ -785,7 +788,7 @@ func TestRace(t testing.T) {
 	if s, ok := inOrder(out, "--- PASS: TestFine", "--- PASS: TestLeak", "--- FAIL: TestRace", "data race"); !ok || code != 1 {
 		t.Errorf("thread: exit status %d, no %q in its place in:\n%s", code, s, out)
 	}
-	if runtime.GOOS == "linux" && !strings.Contains(out, "a_test.alloy:21") {
+	if runtime.GOOS == "linux" && !strings.Contains(out, "a_test.alloy:24") {
 		t.Errorf("thread: the race has no line in:\n%s", out)
 	}
 	if out, code := run(files, "-sanitize=thread", "-orders", "3"); code != 2 {
