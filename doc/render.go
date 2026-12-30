@@ -38,8 +38,64 @@ func (p *Package) Text(symbols []Symbol) string {
 				b.WriteString("    " + l + "\n")
 			}
 		}
+		if line := s.UsesLine(); line != "" {
+			b.WriteString("    Uses (found): " + line + "\n")
+		}
 	}
 	return b.String()
+}
+
+const usesMore = "; more may be used through a function value, an interface, or C code"
+
+// UsesText is the wording for what a function was found to use, without the
+// "Uses (found): " in front of it: one service is "files, through x", more
+// are "files (through x), net (through y)". With no services it is "unknown"
+// when unknown is set, and "" when it is not.
+func UsesText(services []string, via map[string]string, unknown bool) string {
+	return formatUses(services, via, unknown, true)
+}
+
+func formatUses(services []string, via map[string]string, unknown, commaSingle bool) string {
+	var entries []string
+	for _, s := range services {
+		if commaSingle && len(services) == 1 && via[s] != "" {
+			entries = append(entries, s+", through "+via[s])
+		} else if via[s] != "" {
+			entries = append(entries, s+" (through "+via[s]+")")
+		} else {
+			entries = append(entries, s)
+		}
+	}
+	text := strings.Join(entries, ", ")
+	if text == "" && unknown {
+		text = "unknown"
+	}
+	if unknown {
+		text += usesMore
+	}
+	return text
+}
+
+// UsesLine is what follows "Uses (found): " for s, or "" when nothing was
+// found and nothing may be used besides.
+func (s Symbol) UsesLine() string {
+	if len(s.Uses) == 0 && !s.Unknown {
+		return ""
+	}
+	return UsesText(s.Uses, s.Via, s.Unknown)
+}
+
+// UsesListing is a line for each symbol found to use a service, or not known
+// to use only what is listed, in the order of their names.
+func (p *Package) UsesListing() string {
+	var out []string
+	for _, s := range slices.Concat(p.Symbols, p.Hidden) {
+		if len(s.Uses) > 0 || s.Unknown {
+			out = append(out, s.Name+": "+formatUses(s.Uses, s.Via, s.Unknown, false)+"\n")
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, "")
 }
 
 // Borrowing is a line for each symbol with something in Lends, in the order of

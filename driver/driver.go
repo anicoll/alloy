@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anicoll/alloy/ast"
+	"github.com/anicoll/alloy/check"
 	"github.com/anicoll/alloy/codegen"
 	"github.com/anicoll/alloy/mir"
 )
@@ -38,11 +40,12 @@ type Options struct {
 	// NoLTO links the runtime as ordinary objects, which builds faster.
 	NoLTO bool
 
-	running     bool     // the program is run and thrown away
-	keep        bool     // Lends wants the program, with all of the package's functions
-	tests       bool     // include _test.alloy files and replace main
-	countAllocs bool     // test builds: count allocations (testing.MaxAllocs, allocs/op)
-	testNames   []string // filled in by the frontend when tests is set
+	running     bool                       // the program is run and thrown away
+	keep        bool                       // Lends wants the program, with all of the package's functions
+	funcUses    *map[ast.Pos]check.FuncUse // filled in by way of check.Input, for Document
+	tests       bool                       // include _test.alloy files and replace main
+	countAllocs bool                       // test builds: count allocations (testing.MaxAllocs, allocs/op)
+	testNames   []string                   // filled in by the frontend when tests is set
 	benchNames  []string
 	link        []string // the C libraries, filled in by the frontend
 

@@ -50,6 +50,9 @@ type Input struct {
 	// Uses is filled in when not nil, with what every dependency uses. Nothing
 	// is reported then for what Allow lacks.
 	Uses *[]Use
+	// FuncUses is filled in when not nil, with what each declared function
+	// was found to reach of the system, by where it is declared.
+	FuncUses *map[ast.Pos]FuncUse
 	// Keep asks for more functions than main needs. alloyc check reports the
 	// errors of moves and borrows only in what is kept.
 	Keep Keep
@@ -188,7 +191,40 @@ type checker struct {
 	deps    map[*hir.Func][]*hir.Func
 	owners  map[*hir.Func]owner // of functions with a source
 	boxed   map[*hir.Func][]boxing
-	insts   int
+	// boxDeps are the vtable methods a function depended on only because it
+	// boxed a value, recorded apart from its calls: funcUses must not credit
+	// them unless the function also dispatches through that interface.
+	boxDeps map[*hir.Func]map[*hir.Func]bool
+	// indirectParam are the functions that call through a function value
+	// that is exactly one of their parameters, by parameter index: the
+	// unknown is explained by that parameter, so a caller that supplied a
+	// literal closure for it (whose body is walked through the dep edge)
+	// does not inherit it. indirectRest are the functions opaque for any
+	// other reason — calling a func value from a field or a local, or an
+	// interface dispatch stub — whose unknown always propagates.
+	indirectParam map[*hir.Func]map[int]bool
+	indirectRest  map[*hir.Func]bool
+	// callArgs records, per (caller, callee) pair and callee parameter
+	// index, what callers supplied for that parameter across all recorded
+	// direct calls: whether always a literal closure, and otherwise which
+	// caller parameters (or something else) supplied it. funcUses uses it
+	// to decide whether a callee's parameter-explained unknown reaches a
+	// caller at all, and as what.
+	callArgs map[callEdge]*callArgsRec
+	pend     []pendCall
+	// candCache and stubCovCache memoize ifaceCandidates (with its
+	// blocked flag) and stubCovered for one funcUses run; they are set
+	// there and cleared on return.
+	candCache    map[*types.Type]candEntry
+	stubCovCache map[callEdge]bool
+	// liveCache memoizes paramCallKind for one funcUses run.
+	liveCache map[liveParamKey]int
+	// ifaceStubs is, for a dispatch stub, the interface it dispatches for,
+	// and ifaceStubIdx its method's index in that interface's method list,
+	// which is the order vtable entries are built in.
+	ifaceStubs   map[*hir.Func]*types.Type
+	ifaceStubIdx map[*hir.Func]int
+	insts        int
 
 	under      map[*types.Type]*types.Type // distinct type -> what it's made of
 	incomplete map[*types.Type]bool
@@ -226,6 +262,45 @@ type paramRef struct {
 	i  int
 }
 
+// callEdge identifies one caller-to-callee pair of instantiated functions.
+type callEdge struct {
+	from, to *hir.Func
+}
+
+// liveParamKey identifies one parameter of one instantiated function for
+// paramInvokedLive's memo.
+type liveParamKey struct {
+	hf *hir.Func
+	i  int
+}
+
+// callArgsRec is what recorded calls from one caller to one callee supplied
+// for each callee parameter index: allLit when every recorded call supplied
+// a literal closure, paramSrc the caller parameters some call supplied
+// instead, and otherSrc when some call supplied anything else. litFns are
+// the literal functions supplied for an index, when the supplied values
+// unwrapped to ones directly: funcUses walks chains through them, and a
+// caller may supply different literals at different calls.
+type callArgsRec struct {
+	seen     map[int]bool
+	allLit   map[int]bool
+	paramSrc map[int]map[int]bool
+	otherSrc map[int]bool
+	litFns   map[int]map[*hir.Func]bool
+}
+
+// pendCall is an indirect call through a local func value whose target is
+// only known once the caller's body is complete (the local's initializer).
+// funcUses resolves it, then records it like a direct call.
+type pendCall struct {
+	from         *hir.Func
+	local        *hir.Local
+	lit          []bool
+	litFn        []*hir.Func
+	param        []int // caller parameter index per argument, or -1
+	anyParamCall bool  // some argument is a caller parameter of may-call type
+}
+
 // mutSite is a func value passed to a parameter: a closure that changes what it
 // captured, or (typ set) one of unknown origin.
 type mutSite struct {
@@ -236,7 +311,8 @@ type mutSite struct {
 
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
-		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{},
+		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{}, boxDeps: map[*hir.Func]map[*hir.Func]bool{},
+		indirectParam: map[*hir.Func]map[int]bool{}, indirectRest: map[*hir.Func]bool{}, callArgs: map[callEdge]*callArgsRec{}, ifaceStubs: map[*hir.Func]*types.Type{}, ifaceStubIdx: map[*hir.Func]int{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {
@@ -301,6 +377,15 @@ func Check(in *Input, d *diag.List) *hir.Program {
 	for _, p := range c.pkgList {
 		if p.kind == pkgUser {
 			c.unusedImports(p)
+		}
+	}
+	if in.FuncUses != nil || in.Info != nil {
+		found := c.funcUses()
+		if in.FuncUses != nil {
+			*in.FuncUses = found
+		}
+		if in.Info != nil {
+			in.Info.FuncUses = found
 		}
 	}
 	if in.Uses != nil {
