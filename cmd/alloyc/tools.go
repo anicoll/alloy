@@ -269,7 +269,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *replay != "" {
-		if _, _, err := driver.DecodeToken(*replay); err != nil {
+		if _, _, _, err := driver.DecodeToken(*replay); err != nil {
 			fmt.Fprintln(stderr, "alloyc:", err)
 			return 1
 		}

@@ -111,52 +111,53 @@ func stdNames() map[string]bool {
 	return names
 }
 
-// stdImportPathOfDir reports the std import path of a directory inside a
-// std tree: some "std" path segment followed by a suffix that is a std
-// package (std/strconv gives strconv, std/encoding/json gives
-// encoding/json). It scans segments of the cleaned path, then of the
-// absolute path, so relative, ./-prefixed, trailing-slash and "." forms
-// all classify the same way. The last matching segment wins.
-func stdImportPathOfDir(dir string, names map[string]bool) (string, bool) {
-	clean := filepath.Clean(dir)
-	candidates := []string{clean}
-	if abs, err := filepath.Abs(clean); err == nil && abs != clean {
-		candidates = append(candidates, abs)
+// resolveStdImport reports the std import path of the package pkg in directory
+// dir. It has one only if dir is that package's own directory in the std tree
+// this compiler was built from, reached by whatever path: a directory's name,
+// or a std tree somewhere else, gives no std privilege.
+func (l *loader) resolveStdImport(dir, pkg string) (string, bool) {
+	root := std.Dir()
+	here, err := os.Stat(dir)
+	if root == "" || err != nil {
+		return "", false
 	}
-	for _, c := range candidates {
-		segs := strings.Split(c, string(filepath.Separator))
-		for i := len(segs) - 1; i >= 0; i-- {
-			if segs[i] != "std" || i+1 >= len(segs) {
-				continue
-			}
-			imp := strings.Join(segs[i+1:], "/")
-			if names[imp] {
-				return imp, true
-			}
+	for _, imp := range slices.Sorted(maps.Keys(l.in.StdNames)) {
+		if path.Base(imp) != pkg {
+			continue
+		}
+		if there, err := os.Stat(filepath.Join(root, filepath.FromSlash(imp))); err == nil && os.SameFile(here, there) {
+			return imp, true
 		}
 	}
 	return "", false
 }
 
-// resolveStdImport reports the std import path for files declaring
-// package pkg in directory dir. The declared package owns identity
-// and privilege; the path only keys the import path. First choice is
-// the std tree the directory sits in, when that import path's last
-// segment is pkg. Second choice is the unique std package whose last
-// segment is pkg, wherever the directory lives.
-func (l *loader) resolveStdImport(dir, pkg string) (string, bool) {
-	if imp, ok := stdImportPathOfDir(dir, l.in.StdNames); ok && path.Base(imp) == pkg {
-		return imp, true
+// otherStdTree reports the std tree that dir is the directory of std package pkg
+// in, if it is one, also one without Go files to build a compiler from. A std
+// tree is known by its prelude and embed.go.
+func (l *loader) otherStdTree(dir, pkg string) (string, bool) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
 	}
-	found := ""
-	count := 0
-	for imp := range l.in.StdNames {
-		if path.Base(imp) == pkg {
-			found, count = imp, count+1
+	paths := []string{abs}
+	if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
+		paths = append(paths, real)
+	}
+	for _, imp := range slices.Sorted(maps.Keys(l.in.StdNames)) {
+		if path.Base(imp) != pkg {
+			continue
 		}
-	}
-	if count == 1 {
-		return found, true
+		for _, p := range paths {
+			root, ok := strings.CutSuffix(p, string(filepath.Separator)+filepath.FromSlash(imp))
+			if !ok {
+				continue
+			}
+			prelude, _ := filepath.Glob(filepath.Join(root, "prelude", "*.alloy"))
+			if _, err := os.Stat(filepath.Join(root, "embed.go")); err == nil && len(prelude) > 0 {
+				return root, true
+			}
+		}
 	}
 	return "", false
 }
@@ -168,7 +169,7 @@ func (l *loader) resolveStdImport(dir, pkg string) (string, bool) {
 // from disk at std privilege instead of the embedded copy. When P does
 // not resolve, every file stays in the user load merged as before, so
 // a non-std package's white-box tests keep working.
-func (l *loader) partitionStdSiblings(dir string, files []*ast.File) []*ast.File {
+func (l *loader) partitionStdSiblings(dir string, files []*ast.File) ([]*ast.File, error) {
 	pkg := ""
 	for _, f := range files {
 		if f == nil || f.Package == "" || f.Package == "main" {
@@ -177,15 +178,20 @@ func (l *loader) partitionStdSiblings(dir string, files []*ast.File) []*ast.File
 		if pkg == "" {
 			pkg = f.Package
 		} else if pkg != f.Package {
-			return files // more than one other package: leave merged
+			return files, nil // more than one other package: leave merged
 		}
 	}
 	if pkg == "" {
-		return files
+		return files, nil
 	}
 	imp, ok := l.resolveStdImport(dir, pkg)
 	if !ok {
-		return files
+		// Merged as the program's own, tests that import the package would get
+		// the one inside alloyc and pass without running these files.
+		if root, ok := l.otherStdTree(dir, pkg); ok {
+			return nil, fmt.Errorf("%s: package %s of the std tree %s, which this alloyc was not built from, so it can't test these files: build alloyc from that tree (go run ./cmd/alloyc test in its checkout)", dir, pkg, root)
+		}
+		return files, nil
 	}
 	kept := make([]*ast.File, 0, len(files))
 	for _, f := range files {
@@ -196,7 +202,7 @@ func (l *loader) partitionStdSiblings(dir string, files []*ast.File) []*ast.File
 		kept = append(kept, f)
 	}
 	l.stdImp, l.stdPkg = imp, pkg
-	return kept
+	return kept, nil
 }
 
 // stdImport reports whether an import path names a std package: a plain
@@ -362,7 +368,9 @@ func (l *loader) user(input string) error {
 		if l.tests {
 			// Files declaring a std package load from disk at std
 			// privilege; package main files stay as user code.
-			main = l.partitionStdSiblings(input, main)
+			if main, err = l.partitionStdSiblings(input, main); err != nil {
+				return err
+			}
 		}
 		if len(main) == 0 && l.stdImp == "" {
 			return fmt.Errorf("%s: no .alloy files", input)
