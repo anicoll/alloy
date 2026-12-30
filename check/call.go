@@ -269,20 +269,56 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		return f.bad(pos, "%s takes %s, got %d", name, plural(len(t.Elems), "argument"), len(args))
 	}
 	call := &hir.Call{T: ht(t.Result, pos), Ptr: f.borrow(o, false)}
+	argOps := make([]*opd, len(args))
+	for i := range args {
+		a := f.argOpd(&args[i], t.Elems[i])
+		argOps[i] = a
+		call.Args = append(call.Args, f.use(a, t.Elems[i], "argument "+itoa(i+1)+" of "+name))
+	}
 	if pi, ok := f.paramIndex(o); ok {
 		// Calling a func value that is exactly a parameter: the unknown
 		// is explained by that parameter, so a caller that supplied a
 		// literal for it does not inherit it (see funcUses).
 		f.c.seedIndirectParam(f.hf, pi)
+	} else if tgt := f.directTarget(o); tgt != nil && len(tgt.Params) == len(t.Elems) {
+		// Calling a value that unwraps to a known function: record the
+		// arguments like a direct call, so a forwarded caller parameter
+		// is not hidden by literal-only recorded calls to it.
+		for i, a := range argOps {
+			f.recordCallArg(tgt, i, a)
+		}
+	} else if loc := varLocal(o); loc != nil {
+		// A local func value: its target is known once the body is
+		// complete. Pend the call for funcUses to resolve and record.
+		p := pendCall{from: f.hf, local: loc, lit: make([]bool, len(args)), litFn: make([]*hir.Func, len(args)), param: make([]int, len(args))}
+		for i, a := range argOps {
+			p.param[i] = -1
+			if pj, ok := f.paramIndex(a); ok {
+				p.param[i] = pj
+				if typeMayCall(a.t) {
+					p.anyParamCall = true
+				}
+			}
+			p.lit[i] = f.isLiteralFunc(a)
+			if p.lit[i] {
+				p.litFn[i] = f.directTarget(a)
+			}
+		}
+		f.c.pend = append(f.c.pend, p)
 	} else if !f.isLiteralFunc(o) {
 		// A func value from a field, a local holding an unknown func, or
 		// anything else whose body funcUses did not walk through a dep
 		// edge here: opaque, and never explained by a parameter.
 		f.c.seedIndirectRest(f.hf)
-	}
-	for i := range args {
-		a := f.argOpd(&args[i], t.Elems[i])
-		call.Args = append(call.Args, f.use(a, t.Elems[i], "argument "+itoa(i+1)+" of "+name))
+	} else {
+		// A literal-ish func value we cannot resolve (a capture): a
+		// forwarded caller parameter escapes recording here.
+		for _, a := range argOps {
+			if _, ok := f.paramIndex(a); ok && typeMayCall(a.t) {
+				f.c.seedIndirectRest(f.hf)
+				break
+			}
+		}
 	}
 	if o.clo == cloMut && f.parent != nil && o.v != nil && f.isCapture(o.v) {
 		f.mutates = true
@@ -664,40 +700,113 @@ done:
 	return o.clo == cloPure || o.clo == cloMut
 }
 
-// recordCallArg notes what a direct call supplied for callee parameter i:
-// a literal closure, one of the caller's own parameters, or anything else.
-// Repeated calls from the same caller to the same callee accumulate: a
-// parameter counts as literal only when every recorded call supplied one.
-func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
-	c := f.c
-	if c.callArgs == nil || to == nil || f.hf == nil {
-		return
+// directTarget unwraps a func value that is directly a known function: a
+// FuncRef or Closure, through borrows, derefs and a bare block. Nil when
+// the value is anything else (a variable, a field, a parameter).
+func (f *fn) directTarget(o *opd) *hir.Func {
+	if o == nil || o.isBad(f.c) {
+		return nil
 	}
-	key := callEdge{f.hf, to}
-	rec := c.callArgs[key]
+	x := o.x
+	for x != nil {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		case *hir.BlockExpr:
+			if len(e.Block.Stmts) > 0 || e.Value == nil {
+				return nil
+			}
+			x = e.Value
+		case *hir.FuncRef:
+			return e.Fn
+		case *hir.Closure:
+			return e.Fn
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// varLocal returns the local o is exactly, through borrows and derefs.
+func varLocal(o *opd) *hir.Local {
+	if o == nil {
+		return nil
+	}
+	x := o.x
+	for {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		default:
+			if v, ok := x.(*hir.Var); ok {
+				return v.Local
+			}
+			return nil
+		}
+	}
+}
+
+// callRec returns the record for (from, to), creating it if needed.
+func (c *checker) callRec(from, to *hir.Func) *callArgsRec {
+	if c.callArgs == nil {
+		c.callArgs = map[callEdge]*callArgsRec{}
+	}
+	rec := c.callArgs[callEdge{from, to}]
 	if rec == nil {
-		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}}
-		c.callArgs[key] = rec
+		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}, litFn: map[int]*hir.Func{}}
+		c.callArgs[callEdge{from, to}] = rec
 	}
-	lit := f.isLiteralFunc(o)
+	return rec
+}
+
+// add notes one supplied argument for callee parameter i.
+func (rec *callArgsRec) add(i int, lit bool, litFn *hir.Func, paramIdx int) {
 	if !rec.seen[i] {
 		rec.seen[i], rec.allLit[i] = true, lit
 	} else if !lit {
 		rec.allLit[i] = false
 	}
 	if lit {
+		if litFn != nil && rec.litFn[i] == nil {
+			rec.litFn[i] = litFn
+		}
 		return
 	}
-	if pi, ok := f.paramIndex(o); ok {
+	if paramIdx >= 0 {
 		m := rec.paramSrc[i]
 		if m == nil {
 			m = map[int]bool{}
 			rec.paramSrc[i] = m
 		}
-		m[pi] = true
+		m[paramIdx] = true
 	} else {
 		rec.otherSrc[i] = true
 	}
+}
+
+// recordCallArg notes what a direct call supplied for callee parameter i:
+// a literal closure, one of the caller's own parameters, or anything else.
+// Repeated calls from the same caller to the same callee accumulate: a
+// parameter counts as literal only when every recorded call supplied one.
+func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
+	if to == nil || f.hf == nil {
+		return
+	}
+	lit := f.isLiteralFunc(o)
+	var litFn *hir.Func
+	if lit {
+		litFn = f.directTarget(o)
+	}
+	pi, isParam := f.paramIndex(o)
+	if !isParam {
+		pi = -1
+	}
+	f.c.callRec(f.hf, to).add(i, lit, litFn, pi)
 }
 
 // seedIndirectParam marks h as calling through its parameter i.

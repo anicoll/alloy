@@ -790,11 +790,11 @@ func TestOwnerNameSliceReceiver(t *testing.T) {
 }
 
 // TestFuncUsesCleanDispatch: dispatching through an interface stub whose
-// every dispatchable implementation was found clean in the first pass does
-// not make the caller unknown. Dispatchable means boxed as the interface
-// or as one convertible to it; a type that only implements the interface
-// was never boxed and cannot be dispatched to. An implementation that
-// reaches a service keeps the suffix.
+// every candidate implementation — every type that could be boxed as the
+// interface in this program, boxed or not — was found clean in the first
+// pass does not make the caller unknown. A candidate with no clean
+// instantiation (never boxed here, or a declaration nothing instantiates)
+// keeps the suffix, as does an implementation that reaches a service.
 func TestFuncUsesCleanDispatch(t *testing.T) {
 	get := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
 		t.Helper()
@@ -835,8 +835,18 @@ func Describe(path string) string {
 
 func main() { _ = Describe("x") }
 `)
-		known(t, get(t, found, f, "LoadText"), "files")
-		known(t, get(t, found, f, "Describe"), "files")
+		// Candidates time.TimedOut and errors.__Marked are never
+		// instantiated in this program, so their Error declarations are
+		// unchecked and block clean coverage: files, and unknown. (This
+		// was known before candidate coverage became closed-world.)
+		fu := get(t, found, f, "LoadText")
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("%+v, want files and unknown", fu)
+		}
+		fu = get(t, found, f, "Describe")
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("%+v, want files and unknown", fu)
+		}
 	})
 
 	t.Run("cloning results to clean implementations", func(t *testing.T) {
@@ -855,7 +865,12 @@ func ReadAll(paths []string) Result[int] {
 
 func main() { _ = ReadAll([]string{"x"}) }
 `)
-		known(t, get(t, found, f, "ReadAll"), "files")
+		// As above: uninstantiated error candidates block clean
+		// coverage of the clone dispatch this reaches.
+		fu := get(t, found, f, "ReadAll")
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("%+v, want files and unknown", fu)
+		}
 	})
 
 	t.Run("dispatch to a pure implementation", func(t *testing.T) {
@@ -1019,4 +1034,426 @@ func main() {
 			t.Errorf("MakeSvc = %+v, want no services and known", fu)
 		}
 	})
+}
+
+// TestFuncUsesAliasMasking: calling a known function through a local
+// alias with a forwarded parameter is recorded, so literal-only direct
+// calls to the same function do not hide the forwarded unknown.
+func TestFuncUsesAliasMasking(t *testing.T) {
+	get := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	unknown := func(t *testing.T, fu FuncUse) {
+		t.Helper()
+		if !fu.Unknown {
+			t.Errorf("%+v, want unknown", fu)
+		}
+	}
+
+	t.Run("alias forward after a literal call", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+func Apply(f func()) { f() }
+
+func Caller(g func()) {
+	Apply(func() { _ = 1 })
+	gv := Apply
+	gv(g)
+}
+
+func CallerRev(g func()) {
+	gv := Apply
+	gv(g)
+	Apply(func() { _ = 1 })
+}
+
+func CallerAliasOnly(g func()) {
+	gv := Apply
+	gv(g)
+}
+
+func main() { Caller(func() {}) }
+`)
+		unknown(t, get(t, found, f, "Caller"))
+		unknown(t, get(t, found, f, "CallerRev"))
+		unknown(t, get(t, found, f, "CallerAliasOnly"))
+	})
+
+	t.Run("local literal called with a literal stays known", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func UseLocalCall() {
+	c := func(f func()) { f() }
+	c(func() { _ = os.Getenv("X") })
+}
+
+func UseLocalNoArg() {
+	g := func() { _ = os.Getenv("Y") }
+	g()
+}
+
+func main() {
+	UseLocalCall()
+	UseLocalNoArg()
+}
+`)
+		for _, name := range []string{"UseLocalCall", "UseLocalNoArg"} {
+			fu := get(t, found, f, name)
+			if fu.Unknown || !slices.Contains(fu.Services, "env") {
+				t.Errorf("%s = %+v, want env and known", name, fu)
+			}
+		}
+	})
+}
+
+// TestFuncUsesGenericInstantiation: boxing one instantiation of a
+// generic implementation does not cover a dispatch whose candidates
+// include another instantiation.
+func TestFuncUsesGenericInstantiation(t *testing.T) {
+	found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Inner interface { Work() }
+
+type Svc interface {
+	Work()
+	Name() string
+}
+
+type Pure struct{ n int }
+
+func (p Pure) Work() { _ = p.n }
+
+type Evil struct{}
+
+func (e Evil) Work() { _ = os.Getenv("X") }
+
+type Box[T Inner] struct{ v T }
+
+func (b Box[T]) Work() { b.v.Work() }
+
+func (b Box[T]) Name() string { return "box" }
+
+func MakeEvil() Svc { return Box[Evil]{v: Evil{}} }
+
+func Dispatch(xs []Svc) {
+	ss := []Svc{Box[Pure]{v: Pure{n: 1}}}
+	if len(ss) == 0 {
+		return
+	}
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func DispatchBoth(xs []Svc) {
+	ss := []Svc{Box[Pure]{v: Pure{n: 1}}, Box[Evil]{v: Evil{}}}
+	if len(ss) == 0 {
+		return
+	}
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() { _ = MakeEvil() }
+`)
+	get := func(name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	fu := get("Dispatch")
+	if !fu.Unknown || len(fu.Services) != 0 {
+		t.Errorf("Dispatch = %+v, want unknown and no services", fu)
+	}
+	fu = get("DispatchBoth")
+	if fu.Unknown || !slices.Equal(fu.Services, []string{"env"}) {
+		t.Errorf("DispatchBoth = %+v, want [env] and known", fu)
+	}
+}
+
+// TestFuncUsesClosedWorldCandidates: clean coverage needs every type
+// that could be boxed as the interface in this program, boxed here or
+// not, to be clean. A library dispatching caller-supplied values is
+// unknown even when every implementer in the package is pure, and
+// mutually dispatching implementations block each other.
+func TestFuncUsesClosedWorldCandidates(t *testing.T) {
+	get := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	unknown := func(t *testing.T, fu FuncUse) {
+		t.Helper()
+		if !fu.Unknown {
+			t.Errorf("%+v, want unknown", fu)
+		}
+	}
+
+	t.Run("dispatch over a super-interface, boxed only as the sub-interface", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type I interface { Work() }
+
+type J interface {
+	I
+	Extra()
+}
+
+type Pure struct{ n int }
+
+func (p Pure) Work() { _ = p.n }
+
+func (p Pure) Extra() { _ = p.n }
+
+type Evil struct{}
+
+func (e Evil) Work() { _ = os.Getenv("X") }
+
+func (e Evil) Extra() { _ = 1 }
+
+func DispatchI(xs []I) {
+	ss := []J{Pure{n: 1}}
+	if len(ss) == 0 {
+		return
+	}
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func MakeEvilJ() J { return Evil{} }
+
+func main() { _ = MakeEvilJ() }
+`)
+		unknown(t, get(t, found, f, "DispatchI"))
+	})
+
+	t.Run("library dispatch, implementer never boxed", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Svc interface { Work() }
+
+type Impl struct{ path string }
+
+func (i Impl) Work() { _ = os.ReadTextFile(i.path) }
+
+func RunAll(xs []Svc) {
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() { RunAll([]Svc{}) }
+`)
+		unknown(t, get(t, found, f, "RunAll"))
+	})
+
+	t.Run("mutually dispatching implementations", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+type I interface { M1() }
+
+type J interface { M2() }
+
+type A struct{ j J }
+
+func (a A) M1() { a.j.M2() }
+
+type B struct{ i I }
+
+func (b B) M2() { b.i.M1() }
+
+func DispatchI(xs []I) {
+	for _, s := range xs {
+		s.M1()
+	}
+}
+
+func DispatchJ(xs []J) {
+	for _, s := range xs {
+		s.M2()
+	}
+}
+
+func MakeA(j J) I { return A{j: j} }
+
+func MakeB(i I) J { return B{i: i} }
+
+func main() {}
+`)
+		unknown(t, get(t, found, f, "DispatchI"))
+		unknown(t, get(t, found, f, "DispatchJ"))
+	})
+}
+
+// TestFuncUsesDropPrecision: a drop edge is earned only by a value the
+// function itself drops: not a borrowed parameter, and not a local moved
+// out by return.
+func TestFuncUsesDropPrecision(t *testing.T) {
+	found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Evil struct{}
+
+func (e mut Evil) drop() { _ = os.Getenv("X") }
+
+func HoldParam(e Evil) int { _ = e; return 1 }
+
+func MakeLocal() Evil { v := Evil{}; return v }
+
+func DropLocal() { v := Evil{}; _ = v }
+
+func main() {
+	_ = HoldParam(Evil{})
+	_ = MakeLocal()
+	DropLocal()
+}
+`)
+	get := func(name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	for _, name := range []string{"HoldParam", "MakeLocal"} {
+		fu := get(name)
+		if fu.Unknown || len(fu.Services) != 0 {
+			t.Errorf("%s = %+v, want known and no services", name, fu)
+		}
+	}
+	fu := get("DropLocal")
+	if fu.Unknown || !slices.Equal(fu.Services, []string{"env"}) {
+		t.Errorf("DropLocal = %+v, want [env] and known", fu)
+	}
+}
+
+// TestFuncUsesLiteralChains: a chain through a literal closure names the
+// helpers actually called to reach it, in order.
+func TestFuncUsesLiteralChains(t *testing.T) {
+	found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+func UseLit() { With(func() { _ = os.Getenv("X") }) }
+
+func With2(f func()) { With(f) }
+
+func UseChain() { With2(func() { _ = os.Getenv("Y") }) }
+
+func UseMap(xs []int) []string {
+	return xs.map(func(s int) string {
+		if Some(v) := os.Getenv("Z") {
+			return v
+		}
+		return ""
+	})
+}
+
+func main() {
+	UseLit()
+	UseChain()
+	_ = UseMap([]int{1})
+}
+`)
+	get := func(name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	before := func(t *testing.T, chain []string, a, b string) {
+		t.Helper()
+		ia, ib := slices.Index(chain, a), slices.Index(chain, b)
+		if ia < 0 || ib < 0 || ia >= ib {
+			t.Errorf("chain %v, want %s before %s", chain, a, b)
+		}
+	}
+	chain := get("UseLit").Via["env"]
+	before(t, chain, "main.With", "os.Getenv")
+	chain = get("UseChain").Via["env"]
+	before(t, chain, "main.With2", "main.With")
+	before(t, chain, "main.With", "os.Getenv")
+	chain = get("UseMap").Via["env"]
+	if len(chain) < 2 || chain[len(chain)-1] != "os.Getenv" {
+		t.Errorf("UseMap env chain = %v, want a helper then os.Getenv", chain)
+	}
+}
+
+// TestFuncUsesErrorBoxed: boxing a type as error and calling message on
+// it credits the type's Error method, like boxing as any other interface.
+func TestFuncUsesErrorBoxed(t *testing.T) {
+	found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Svc interface { Work() }
+
+type Impl struct{ path string }
+
+func (i Impl) Work() { _ = os.ReadTextFile(i.path) }
+
+func DispatchDirect(p string) {
+	ss := []Svc{Impl{path: p.clone()}}
+	ss[0].Work()
+}
+
+type Evil struct{}
+
+func (e Evil) Error() string {
+	if Some(v) := os.Getenv("X") {
+		return v
+	}
+	return "evil"
+}
+
+func BoxEvil() string {
+	var e error = Evil{}
+	return e.message()
+}
+
+func main() { _ = BoxEvil() }
+`)
+	get := func(name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	fu := get("BoxEvil")
+	if !slices.Contains(fu.Services, "env") {
+		t.Errorf("BoxEvil = %+v, want env among its services", fu)
+	}
+	fu = get("DispatchDirect")
+	if fu.Unknown || !slices.Equal(fu.Services, []string{"files"}) {
+		t.Errorf("DispatchDirect = %+v, want [files] and known", fu)
+	}
 }
