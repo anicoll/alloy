@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/anicoll/alloy/check"
 	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/doc"
 	"github.com/anicoll/alloy/driver"
@@ -25,6 +26,9 @@ func docCommand(args []string) int {
 	if args[0] == "-lends" {
 		return lendsCommand(args[1:])
 	}
+	if args[0] == "-uses" {
+		return usesCommand(args[1:])
+	}
 	symbol := ""
 	if len(args) > 1 {
 		symbol = args[1]
@@ -36,7 +40,7 @@ func docCommand(args []string) int {
 	}
 	var unknown []string
 	if p.Dir != "" {
-		if unknown, _, err = addLends(p, io.Discard); err != nil {
+		if unknown, _, _, err = addFacts(p, io.Discard); err != nil {
 			fmt.Fprintf(os.Stderr, "alloyc: can't say what the functions borrow; alloyc doc -lends %s says why\n", args[0])
 		}
 	}
@@ -122,13 +126,14 @@ func modulePackage(what, symbol string) (*doc.Package, string, error) {
 	return p, symbol, err
 }
 
-// addLends fills in what the functions of p borrow and keep. It returns the
-// names of the generic functions that it can't tell of, and of those that it
-// can for some types. What is wrong with the package is printed to errs.
-func addLends(p *doc.Package, errs io.Writer) (unknown, some []string, err error) {
-	lends, err := driver.Lends(p.Dir, errs)
+// addFacts fills in what the functions of p borrow and keep, and what they
+// were found to use. It returns the names lenders can't tell of, those it can
+// for some types, and those with no entry for what they use. What is wrong
+// with the package is printed to errs.
+func addFacts(p *doc.Package, errs io.Writer) (unknownLends, some, unknownUses []string, err error) {
+	lends, uses, err := driver.Document(p.Dir, errs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	key := func(file string, line, col int) string {
 		return fmt.Sprint(filepath.Clean(file), ":", line, ":", col)
@@ -137,22 +142,39 @@ func addLends(p *doc.Package, errs io.Writer) (unknown, some []string, err error
 	for pos, l := range lends {
 		at[key(pos.File, pos.Line, pos.Col)] = l
 	}
+	found := map[string]check.FuncUse{}
+	for pos, fu := range uses {
+		found[key(pos.File, pos.Line, pos.Col)] = fu
+	}
 	for _, list := range [][]doc.Symbol{p.Symbols, p.Hidden} {
 		for i := range list {
 			s := &list[i]
 			if s.Kind != "func" && s.Kind != "method" {
 				continue
 			}
-			l, ok := at[key(s.File, s.Line, s.Col)]
+			k := key(s.File, s.Line, s.Col)
+			l, ok := at[k]
 			s.Lends = l.Says
 			if !ok {
-				unknown = append(unknown, s.Name)
+				unknownLends = append(unknownLends, s.Name)
 			} else if l.Some {
 				some = append(some, s.Name)
 			}
+			fu, ok := found[k]
+			if !ok {
+				unknownUses = append(unknownUses, s.Name)
+				continue
+			}
+			s.Uses, s.Unknown = fu.Services, fu.Unknown
+			if len(fu.Via) > 0 {
+				s.Via = map[string]string{}
+				for svc, chain := range fu.Via {
+					s.Via[svc] = strings.Join(chain, " -> ")
+				}
+			}
 		}
 	}
-	return unknown, some, nil
+	return unknownLends, some, unknownUses, nil
 }
 
 const lendsUsage = "usage: alloyc doc -lends [-against file] [dir or import path]"
@@ -185,7 +207,7 @@ func lendsCommand(args []string) int {
 	}
 	var unknown, some []string
 	if err == nil {
-		if unknown, some, err = addLends(p, os.Stderr); errors.Is(err, driver.ErrDiagnostics) {
+		if unknown, some, _, err = addFacts(p, os.Stderr); errors.Is(err, driver.ErrDiagnostics) {
 			return 1
 		}
 	}
@@ -202,6 +224,78 @@ func lendsCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "alloyc: these are listed for the types that the package uses them with:", strings.Join(some, ", "))
 	}
 	now := p.Borrowing()
+	if against == "" {
+		fmt.Print(diag.Escape(now))
+		return 0
+	}
+	lines := func(s string) []string {
+		return strings.Split(strings.TrimSpace(strings.ReplaceAll(s, "\r", "")), "\n")
+	}
+	was, is := lines(string(old)), lines(now)
+	same := true
+	for _, l := range was {
+		if l != "" && !slices.Contains(is, l) {
+			fmt.Println(diag.Escape("- " + l))
+			same = false
+		}
+	}
+	for _, l := range is {
+		if l != "" && !slices.Contains(was, l) {
+			fmt.Println(diag.Escape("+ " + l))
+			same = false
+		}
+	}
+	if !same {
+		return 1
+	}
+	return 0
+}
+
+const usesUsage = "usage: alloyc doc -uses [-against file] [dir or import path]"
+
+// usesCommand prints what the public functions of a package were found to
+// use of the system, or how that differs from an earlier listing.
+func usesCommand(args []string) int {
+	against, what := "", ""
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-against" && i+1 < len(args) && against == "":
+			i++
+			against = args[i]
+		case strings.HasPrefix(a, "-") || what != "":
+			fmt.Fprintln(os.Stderr, usesUsage)
+			return 2
+		default:
+			what = a
+		}
+	}
+	if what == "" {
+		what = "."
+	}
+	p, symbol, err := findPackage(what, "")
+	switch {
+	case err != nil:
+	case symbol != "" || p.Dir == "":
+		err = fmt.Errorf("%s is not a directory or the import path of a package of a module", what)
+	}
+	var unknownUses []string
+	if err == nil {
+		if _, _, unknownUses, err = addFacts(p, os.Stderr); errors.Is(err, driver.ErrDiagnostics) {
+			return 1
+		}
+	}
+	var old []byte
+	if err == nil && against != "" {
+		old, err = os.ReadFile(against)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "alloyc:", err)
+		return 1
+	}
+	if len(unknownUses) > 0 {
+		fmt.Fprintln(os.Stderr, "alloyc: what these use isn't known, as the package doesn't use them itself:", strings.Join(unknownUses, ", "))
+	}
+	now := p.UsesListing()
 	if against == "" {
 		fmt.Print(diag.Escape(now))
 		return 0

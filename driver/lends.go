@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/anicoll/alloy/ast"
+	"github.com/anicoll/alloy/check"
 	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/mir"
 )
@@ -24,9 +25,17 @@ type Lent struct {
 // itself is left out, as nothing is worked out for it. Errors in the package
 // are printed to errs.
 func Lends(dir string, errs io.Writer) (map[ast.Pos]Lent, error) {
-	p, err := frontend(&Options{Input: dir, keep: true, Stdout: io.Discard, Stderr: errs}, &timer{last: time.Now()}, stageCheck)
+	lends, _, err := Document(dir, errs)
+	return lends, err
+}
+
+// Document is Lends and, in the same pass, what each function of the package
+// was found to reach of the system.
+func Document(dir string, errs io.Writer) (map[ast.Pos]Lent, map[ast.Pos]check.FuncUse, error) {
+	var uses map[ast.Pos]check.FuncUse
+	p, err := frontend(&Options{Input: dir, keep: true, funcUses: &uses, Stdout: io.Discard, Stderr: errs}, &timer{last: time.Now()}, stageCheck)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	all := map[ast.Pos]*mir.Func{} // with what every instance of a generic function lends
 	for _, f := range p.Funcs {
@@ -49,7 +58,7 @@ func Lends(dir string, errs io.Writer) (map[ast.Pos]Lent, error) {
 	for pos, f := range all {
 		out[pos] = Lent{lends(f), strings.Contains(f.Sym, "[")}
 	}
-	return out, nil
+	return out, uses, nil
 }
 
 func lends(f *mir.Func) []string {

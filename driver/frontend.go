@@ -522,6 +522,9 @@ func frontend(o *Options, t *timer, upTo stage) (*mir.Program, error) {
 	case upTo == stageCheck:
 		l.in.Keep = check.KeepProgram
 	}
+	if o.funcUses != nil {
+		l.in.FuncUses = o.funcUses
+	}
 	hp := check.Check(&l.in, &l.d)
 	l.d.PrintWarnings(o.Stderr)
 	if l.failed(o) || hp == nil {

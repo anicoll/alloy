@@ -28,6 +28,13 @@ type Symbol struct {
 	// Lends says what the result borrows and what is kept of the arguments.
 	// Whoever makes the package fills it in: it takes a compiler.
 	Lends []string
+	// Uses are the services the function was found to reach, in the order
+	// of service.All; Via is, for each of them, the chain by which it is
+	// reached, and Unknown says it may reach more than Uses. Whoever makes
+	// the package fills these in, as for Lends.
+	Uses    []string
+	Via     map[string]string
+	Unknown bool
 }
 
 // Package is what there is to say about a package.
