@@ -13,9 +13,10 @@ little-endian uint64 limbs, with no trailing zero limbs, and zero is
 always unsigned with no limbs. The zero value is ready to use.
 
 The arithmetic methods overwrite the receiver and take no result back:
-z.Add(x, y) leaves the sum in z, and x and y are read, never changed,
-so z.Add(z, z) doubles z. There is no aliasing to get wrong: every
-result is built in fresh limbs before the receiver is overwritten.
+z.Add(x, y) leaves the sum in z, and x and y are read, never changed.
+Unlike in Go, the receiver can't also be an operand: the compiler
+refuses z.Add(z, z) and sum.Add(sum, x). Pass a copy, as in
+sum.Add(sum.clone(), x).
 Division by zero, a negative exponent, a non-positive modulus and the
 other damaged inputs panic, as in Go; Int's SetString returns an Err
 for text it can't read, and Rat's reports failure with false.
@@ -273,9 +274,10 @@ infinity.
 func (z mut Float) Set(x Float)
 ```
 
-Set sets z to x, rounding to z's precision if z.prec is smaller
-than x.prec, or adopting x.prec if z.prec is 0. Its mode is
-unchanged; its accuracy is set to Exact.
+Set sets z to x, rounding to z's precision under z's mode if that
+precision is smaller than x's, or adopting x's precision if z's is 0.
+The mode is unchanged. The accuracy is Exact unless x was rounded,
+and then reports the rounding.
 
 ```
 func (z mut Float) SetFloat64(x float64)
@@ -320,9 +322,10 @@ SetMode sets z's rounding mode and resets its accuracy to Exact.
 func (z mut Float) SetPrec(prec int)
 ```
 
-SetPrec sets z's precision to prec and returns z, rounding if the
-mantissa cannot be represented in prec bits. SetPrec(0) maps every
-finite value to ±0; infinities are unchanged. It panics if prec < 0.
+SetPrec sets z's precision to prec, rounding if the mantissa cannot
+be represented in prec bits; Acc reports the rounding. SetPrec(0)
+maps every finite value to ±0; infinities are unchanged. Unlike Go's,
+it does not return z. It panics if prec < 0.
 
 ```
 func (z mut Float) SetString(s string) Result[Float]
