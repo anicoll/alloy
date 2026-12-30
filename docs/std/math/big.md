@@ -15,11 +15,11 @@ always unsigned with no limbs. The zero value is ready to use.
 The arithmetic methods return their result and change no operand, as
 in sum = sum.Add(x), and z := x.Mul(x) squares x. Go writes into the
 receiver to reuse its memory; here each result has memory of its own.
-Only the Set methods, and Float's Copy and Parse, change the receiver.
+Only the Set methods and Float's Copy change the receiver.
 
 Division by zero, a negative exponent, a non-positive modulus and the
-other damaged inputs panic, as in Go; Int's SetString returns an Err
-for text it can't read, and Rat's reports failure with false.
+other damaged inputs panic, as in Go. ParseInt, ParseRat and
+ParseFloat return an Err for text they can't read.
 
 Int, Rat and Float are here. Rat's Num and Denom return
 copies, so a caller can change them without touching the Rat.
@@ -86,21 +86,42 @@ func NewUint64(x uint64) Int
 NewUint64 returns x.
 
 ```
+func ParseFloat(s string, base int, prec int, mode RoundingMode) Result[Float]
+```
+
+ParseFloat reads s in base (0, 2, 8, 10 or 16) and rounds it once to
+prec bits under mode, as Go's ParseFloat does; a prec of 0 is 64 bits.
+In base 0 a 0x, 0b or 0o prefix picks the base and '_' may separate
+digits. "Inf" and "inf", with an optional sign, are infinities. It
+returns Err for any other base and for text it can't read, and panics
+if prec < 0.
+
+```
+func ParseInt(s string, base int) Result[Int]
+```
+
+ParseInt reads s in base (0 takes the base from a 0x, 0b, 0o or
+leading 0 prefix, as strconv does), with an optional sign, and
+returns it. It returns Err for an empty string, a bad digit or a base
+outside 2 to 36.
+
+```
+func ParseRat(s string) Result[Rat]
+```
+
+ParseRat reads s in base 10: a fraction a/b, or a decimal with an
+optional exponent, as Go's Rat.SetString reads them but narrower: no
+other bases, no spaces and no underscores. It returns Err for other
+text, for a zero denominator, and for a decimal scale past 100000 in
+either direction.
+
+```
 func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool
 ```
 
 ProbablePrime reports whether n is prime, to the given certainty:
 Miller-Rabin rounds with bases drawn from r, after trial division by
 the primes to 97. It is not a proof, and not constant-time.
-
-```
-func SetString(s string, base int) Result[Int]
-```
-
-SetString reads s in base (0 takes the base from a 0x, 0b, 0o or
-leading 0 prefix, as strconv does), with an optional sign, and
-returns it. It returns Err for an empty string, a bad digit or a base
-outside 2 to 36.
 
 ## Types
 
@@ -256,14 +277,6 @@ func (x Float) Neg() Float
 Neg returns -x, with x's precision and mode, and Acc Exact.
 
 ```
-func (z mut Float) Parse(s string, base int) Result[Float]
-```
-
-Parse sets z to the value of s in the given base (0, 2, 8, 10 or
-16) and returns whether it was accepted. It returns Err for any
-other base or for text it can't read.
-
-```
 func (x Float) Prec() int
 ```
 
@@ -340,14 +353,6 @@ SetPrec sets z's precision to prec, rounding if the mantissa cannot
 be represented in prec bits; Acc reports the rounding. SetPrec(0)
 maps every finite value to ±0; infinities are unchanged. Unlike Go's,
 it does not return z. It panics if prec < 0.
-
-```
-func (z mut Float) SetString(s string) Result[Float]
-```
-
-SetString sets z to the value of s, as in Go's Float.SetString:
-base 0, decimal with an optional exponent, or a 0x/0b/0o prefix
-with a binary exponent. It returns Err for text it can't read.
 
 ```
 func (z mut Float) SetUint64(x uint64)
@@ -709,16 +714,6 @@ func (z mut Rat) SetInt64(x int64)
 ```
 
 SetInt64 sets z to x.
-
-```
-func (z mut Rat) SetString(s string) bool
-```
-
-SetString sets z from s, in base 10: a fraction a/b, or a decimal
-with an optional exponent, as Go reads them but narrower — no other
-bases, no spaces and no underscores — and reports whether s was
-readable. A decimal scale past 100000 in either direction also
-fails. On failure it leaves z unchanged.
 
 ```
 func (z mut Rat) SetUint64(x uint64)

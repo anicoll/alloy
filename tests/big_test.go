@@ -39,7 +39,7 @@ import (
 )
 
 func parse(s string) big.Int {
-	return big.SetString(s, 10).unwrap()
+	return big.ParseInt(s, 10).unwrap()
 }
 
 func main() Result[void] {
@@ -196,7 +196,7 @@ import (
 )
 
 func parse(s string) big.Int {
-	return big.SetString(s, 10).unwrap()
+	return big.ParseInt(s, 10).unwrap()
 }
 
 func mkrat(n string, d string) big.Rat {
@@ -426,13 +426,12 @@ import (
 func main() {
 	for i := 1; i < len(os.Args); i++ {
 		if os.Args[i][0] == '@' {
-			var f big.Float
-			_ = f.SetString(os.Args[i][1:])
+			f := big.ParseFloat(os.Args[i][1:], 0, 0, big.RoundingMode.ToNearestEven).unwrap()
 			fmt.Println(f.String())
 			fmt.Println(f.Text('f', 30))
 			continue
 		}
-		x := big.SetString(os.Args[i], 16).unwrap()
+		x := big.ParseInt(os.Args[i], 16).unwrap()
 		for base := 2; base <= 36; base++ {
 			fmt.Println(x.Text(base))
 		}

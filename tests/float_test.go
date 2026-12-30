@@ -26,13 +26,9 @@ import (
 	"strconv"
 )
 func parseF(s string, prec int, mode big.RoundingMode) big.Float {
-	var z big.Float
-	z.SetPrec(prec)
-	z.SetMode(mode)
-	_ = z.SetString(s)
-	return z
+	return big.ParseFloat(s, 0, prec, mode).unwrap()
 }
-func parseI(s string) big.Int { return big.SetString(s, 10).unwrap() }
+func parseI(s string) big.Int { return big.ParseInt(s, 10).unwrap() }
 func modeOf(s string) big.RoundingMode {
 	if s == "1" { return big.RoundingMode.ToNearestAway }
 	if s == "2" { return big.RoundingMode.ToZero }
@@ -83,8 +79,8 @@ func main() {
 	}
 	if os.Args[1] == "parse" {
 		base := strconv.Atoi(os.Args[2]).unwrap()
-		var z big.Float
-		if r := z.Parse(os.Args[3], base); r.is_ok() {
+		if r := big.ParseFloat(os.Args[3], base, 0, big.RoundingMode.ToNearestEven); r.is_ok() {
+			z := r.unwrap()
 			fmt.Println("ok", z.Text('g', -1), z.Prec(), int(z.Acc()))
 		} else {
 			fmt.Println("err")
@@ -93,9 +89,7 @@ func main() {
 	}
 	if os.Args[1] == "text" {
 		prec := strconv.Atoi(os.Args[2]).unwrap()
-		var z big.Float
-		z.SetPrec(prec)
-		_ = z.SetString(os.Args[3])
+		z := parseF(os.Args[3], prec, big.RoundingMode.ToNearestEven)
 		fmt.Println(z.Text(byte(os.Args[4][0]), -1))
 		fmt.Println(z.Text(byte(os.Args[4][0]), 0))
 		fmt.Println(z.Text(byte(os.Args[4][0]), 2))
@@ -105,9 +99,7 @@ func main() {
 	}
 	if os.Args[1] == "convert" {
 		prec := strconv.Atoi(os.Args[2]).unwrap()
-		var z big.Float
-		z.SetPrec(prec)
-		_ = z.SetString(os.Args[3])
+		z := parseF(os.Args[3], prec, big.RoundingMode.ToNearestEven)
 		i64, a1 := z.Int64()
 		fmt.Println(i64, int(a1))
 		u64, a2 := z.Uint64()
@@ -123,9 +115,7 @@ func main() {
 	}
 	if os.Args[1] == "convhex" {
 		prec := strconv.Atoi(os.Args[2]).unwrap()
-		var z big.Float
-		z.SetPrec(prec)
-		_ = z.Parse(os.Args[3], 0)
+		z := parseF(os.Args[3], prec, big.RoundingMode.ToNearestEven)
 		f32, a32 := z.Float32()
 		f64, a64 := z.Float64()
 		fmt.Println(f32, int(a32))
@@ -135,9 +125,7 @@ func main() {
 	if os.Args[1] == "setmant" {
 		prec := strconv.Atoi(os.Args[2]).unwrap()
 		exp := strconv.Atoi(os.Args[3]).unwrap()
-		var m big.Float
-		m.SetPrec(prec)
-		_ = m.SetString(os.Args[4])
+		m := parseF(os.Args[4], prec, big.RoundingMode.ToNearestEven)
 		var z big.Float
 		z.SetMantExp(m.clone(), exp)
 		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.Prec())
@@ -147,10 +135,7 @@ func main() {
 		zprec := strconv.Atoi(os.Args[2]).unwrap()
 		xprec := strconv.Atoi(os.Args[3]).unwrap()
 		mk := func(s string) big.Float {
-			var z big.Float
-			z.SetPrec(xprec)
-			_ = z.Parse(s, 0)
-			return z
+			return parseF(s, xprec, big.RoundingMode.ToNearestEven)
 		}
 		x := mk(os.Args[4])
 		y := mk(os.Args[5])
@@ -173,8 +158,7 @@ func main() {
 				z.SetFloat64(negzero)
 				return z
 			}
-			_ = z.SetString(t)
-			return z
+			return parseF(t, 53, big.RoundingMode.ToNearestEven)
 		}
 		x := mk(os.Args[2])
 		y := mk(os.Args[3])
@@ -189,11 +173,7 @@ func main() {
 	}
 	if os.Args[1] == "appendtext" {
 		prec := strconv.Atoi(os.Args[2]).unwrap()
-		var z big.Float
-		z.SetPrec(prec)
-		if os.Args[3] == "Inf" { z.SetInf(false) }
-		if os.Args[3] == "-Inf" { z.SetInf(true) }
-		if os.Args[3] != "Inf" && os.Args[3] != "-Inf" { _ = z.SetString(os.Args[3]) }
+		z := parseF(os.Args[3], prec, big.RoundingMode.ToNearestEven)
 		b := z.AppendText([]byte{'x'})
 		fmt.Println(string(b))
 		return
@@ -201,9 +181,7 @@ func main() {
 	// setprec: args prec, newprec, value
 	prec := strconv.Atoi(os.Args[2]).unwrap()
 	newprec := strconv.Atoi(os.Args[3]).unwrap()
-	var z big.Float
-	z.SetPrec(prec)
-	_ = z.SetString(os.Args[4])
+	z := parseF(os.Args[4], prec, big.RoundingMode.ToNearestEven)
 	z.SetPrec(newprec)
 	fmt.Println(z.Text('g', -1), z.Prec(), int(z.Acc()))
 }
@@ -630,7 +608,7 @@ func modeOf(s string) big.RoundingMode {
 func flt(m string, prec int, exp int) big.Float {
 	var z big.Float
 	z.SetPrec(prec)
-	z.SetInt(big.SetString(m, 16).unwrap())
+	z.SetInt(big.ParseInt(m, 16).unwrap())
 	var out big.Float
 	out.SetMantExp(z.clone(), exp)
 	return out
@@ -644,14 +622,13 @@ func main() {
 		mode := modeOf(args[i+2])
 		var z big.Float
 		if args[i] == "parse" {
-			z.SetPrec(prec)
-			z.SetMode(mode)
-			ok := z.Parse(args[i+4], num(args[i+3])).is_ok()
+			r := big.ParseFloat(args[i+4], num(args[i+3]), prec, mode)
 			i += 5
-			if !ok {
+			if r.is_err() {
 				fmt.Println("err")
 				continue
 			}
+			z = r.unwrap()
 		} else {
 			x := flt(args[i+3], num(args[i+4]), num(args[i+5]))
 			y := flt(args[i+6], num(args[i+7]), num(args[i+8]))
