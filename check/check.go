@@ -211,9 +211,12 @@ type checker struct {
 	// to decide whether a callee's parameter-explained unknown reaches a
 	// caller at all, and as what.
 	callArgs map[callEdge]*callArgsRec
-	// ifaceStubs is, for a dispatch stub, the interface it dispatches for.
-	ifaceStubs map[*hir.Func]*types.Type
-	insts      int
+	// ifaceStubs is, for a dispatch stub, the interface it dispatches for,
+	// and ifaceStubIdx its method's index in that interface's method list,
+	// which is the order vtable entries are built in.
+	ifaceStubs   map[*hir.Func]*types.Type
+	ifaceStubIdx map[*hir.Func]int
+	insts        int
 
 	under      map[*types.Type]*types.Type // distinct type -> what it's made of
 	incomplete map[*types.Type]bool
@@ -278,7 +281,7 @@ type mutSite struct {
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{}, boxDeps: map[*hir.Func]map[*hir.Func]bool{},
-		indirectParam: map[*hir.Func]map[int]bool{}, indirectRest: map[*hir.Func]bool{}, callArgs: map[callEdge]*callArgsRec{}, ifaceStubs: map[*hir.Func]*types.Type{},
+		indirectParam: map[*hir.Func]map[int]bool{}, indirectRest: map[*hir.Func]bool{}, callArgs: map[callEdge]*callArgsRec{}, ifaceStubs: map[*hir.Func]*types.Type{}, ifaceStubIdx: map[*hir.Func]int{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {

@@ -631,7 +631,7 @@ func WithWork(f func(), xs []Svc) {
 	}
 }
 
-func UseBoth() { WithWork(func() { _ = os.Getenv("Y") }, []Svc{}) }
+func UseBoth() { WithWork(func() { _ = os.Getenv("Y") }, []Svc{Impl{path: "x"}}) }
 
 func main() { UseBoth() }
 `)
@@ -759,4 +759,236 @@ func TestOwnerNameSliceReceiver(t *testing.T) {
 		return
 	}
 	t.Fatal("no contains method in the prelude")
+}
+
+// TestFuncUsesCleanDispatch: dispatching through an interface stub whose
+// every dispatchable implementation was found clean in the first pass does
+// not make the caller unknown. Dispatchable means boxed as the interface
+// or as one convertible to it; a type that only implements the interface
+// was never boxed and cannot be dispatched to. An implementation that
+// reaches a service keeps the suffix.
+func TestFuncUsesCleanDispatch(t *testing.T) {
+	get := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	known := func(t *testing.T, fu FuncUse, svc string) {
+		t.Helper()
+		if fu.Unknown {
+			t.Errorf("%+v, want known", fu)
+		}
+		if svc != "" && !slices.Contains(fu.Services, svc) {
+			t.Errorf("%+v, want service %s", fu, svc)
+		}
+	}
+
+	t.Run("error message dispatch to clean implementations", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func LoadText(path string) Result[string] {
+	return match os.ReadTextFile(path) {
+		Ok(v) => Ok(v),
+		Err(e) => Err(errorf("read: %s", e.message())),
+	}
+}
+
+func Describe(path string) string {
+	return match LoadText(path) {
+		Ok(v) => v,
+		Err(e) => e.message(),
+	}
+}
+
+func main() { _ = Describe("x") }
+`)
+		known(t, get(t, found, f, "LoadText"), "files")
+		known(t, get(t, found, f, "Describe"), "files")
+	})
+
+	t.Run("cloning results to clean implementations", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func ReadAll(paths []string) Result[int] {
+	rs := []Result[string]{}
+	for _, p := range paths {
+		rs.append(os.ReadTextFile(p))
+	}
+	vs := rs.all_ok()?
+	return Ok(len(vs))
+}
+
+func main() { _ = ReadAll([]string{"x"}) }
+`)
+		known(t, get(t, found, f, "ReadAll"), "files")
+	})
+
+	t.Run("dispatch to a pure implementation", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+type Svc interface { Work() int }
+
+type Impl struct{ n int }
+
+func (i Impl) Work() int { return i.n }
+
+func RunAll(xs []Svc) int {
+	n := 0
+	for _, s := range xs {
+		n += s.Work()
+	}
+	return n
+}
+
+func main() { _ = RunAll([]Svc{Impl{n: 1}}) }
+`)
+		known(t, get(t, found, f, "RunAll"), "")
+	})
+
+	t.Run("an error type that uses the environment keeps the suffix", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Evil struct{}
+
+func (e Evil) Error() string {
+	if Some(v) := os.Getenv("X") {
+		return v
+	}
+	return "evil"
+}
+
+func Fail() Result[string] { return Err(Evil{}) }
+
+func ReadThenMsg() string {
+	_ = os.ReadTextFile("x")
+	return match Fail() {
+		Ok(v) => v,
+		Err(e) => e.message(),
+	}
+}
+
+func main() { _ = ReadThenMsg() }
+`)
+		fu := get(t, found, f, "ReadThenMsg")
+		if !fu.Unknown {
+			t.Errorf("%+v, want unknown", fu)
+		}
+		if !slices.Contains(fu.Services, "files") {
+			t.Errorf("%+v, want files", fu)
+		}
+	})
+
+	t.Run("dispatch through a map of caller-supplied values", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Svc interface { Work() }
+
+type Impl struct{ path string }
+
+func (i Impl) Work() { _ = os.ReadTextFile(i.path) }
+
+type Evil struct{}
+
+func (e Evil) Work() { _ = os.Getenv("X") }
+
+func TrickMap(m map[string]Svc, path string) {
+	ss := map[string]Svc{"a": Impl{path: path.clone()}}
+	if len(ss) == 0 {
+		return
+	}
+	for _, s := range m {
+		s.Work()
+	}
+}
+
+func main() { TrickMap(map[string]Svc{}, "x") }
+`)
+		fu := get(t, found, f, "TrickMap")
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("%+v, want files and unknown", fu)
+		}
+	})
+
+	t.Run("a walk callback from a parameter is unknown", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func WalkParam(root string, visit func(string, os.FileInfo) os.WalkAction) Result[void] {
+	return os.Walk(root, visit)
+}
+
+func main() {}
+`)
+		fu := get(t, found, f, "WalkParam")
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("%+v, want files and unknown", fu)
+		}
+	})
+
+	t.Run("an http server from a parameter is unknown", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "http"
+
+func ServeParam(srv http.Server, address string) Result[void] {
+	return srv.ListenAndServe(address)
+}
+
+func main() {}
+`)
+		fu := get(t, found, f, "ServeParam")
+		if !fu.Unknown || !slices.Contains(fu.Services, "net") {
+			t.Errorf("%+v, want net and unknown", fu)
+		}
+	})
+
+	// fixiface: dispatching an own implementation through its interface is
+	// known with its services; merely constructing it earns nothing.
+	t.Run("own implementation dispatched and constructed", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Svc interface {
+	Work()
+	Name() string
+}
+
+type Impl struct{ path string }
+
+func (i Impl) Work() { _ = os.ReadTextFile(i.path) }
+
+func (i Impl) Name() string { return i.path.clone() }
+
+func Go(path string) {
+	ss := []Svc{Impl{path: path.clone()}}
+	ss[0].Work()
+	_ = ss[0].Name()
+}
+
+func MakeSvc(p string) Svc { return Impl{path: p.clone()} }
+
+func main() {
+	Go("x")
+	_ = MakeSvc("y")
+}
+`)
+		known(t, get(t, found, f, "Go"), "files")
+		fu := get(t, found, f, "MakeSvc")
+		if len(fu.Services) != 0 || fu.Unknown {
+			t.Errorf("MakeSvc = %+v, want no services and known", fu)
+		}
+	})
 }

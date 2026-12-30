@@ -3,6 +3,7 @@ package check
 import (
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/hir"
@@ -62,6 +63,84 @@ func (c *checker) stubCovered(h, g *hir.Func) bool {
 		}
 	}
 	return true
+}
+
+// cleanCoveredStubs reports the dispatch stubs that may stop seeding
+// unknown because every implementation they can dispatch to is already
+// known to reach nothing.
+//
+// The implementations a stub for method k of t can dispatch to are the
+// concretes of the (t, T) vtables: a value of t is created only where a
+// concrete is boxed as t or as an interface convertible to t, boxing
+// builds that vtable, and finishConvs builds the (t, T) vtable for every
+// such boxing before funcUses runs. A type that merely implements t but
+// was never boxed as t or a convertible interface — ifaceCandidates also
+// lists those — can never be dispatched to, so it does not block coverage.
+// A dispatchable T whose (t, T) vtable is missing (its build failed) does
+// block it, as does any whose k-th entry is not clean in the pass-1
+// results: no services, and not unknown. The k-th entry is the method's,
+// as vtable entries are built in the interface's method order — the order
+// k indexes — checked here by the entry's name.
+//
+// Two passes are sound together because coverage only shrinks unknown:
+// pass 1, with boxed coverage alone, over-approximates unknown, so a
+// method clean in pass 1 is clean in truth. Suppressing clean-covered
+// stubs in pass 2 therefore removes only unknown that cannot happen; a
+// stub missed in pass 2 stays unknown. Coverage is not iterated to a
+// fixpoint.
+func (c *checker) cleanCoveredStubs(svc map[*hir.Func]uint16, unkRest map[*hir.Func]bool, unkParam map[*hir.Func]map[int]bool) map[*hir.Func]bool {
+	out := map[*hir.Func]bool{}
+	for g, t := range c.ifaceStubs {
+		k, ok := c.ifaceStubIdx[g]
+		if !ok {
+			continue
+		}
+		info := c.ifaces[t]
+		if info == nil || k < 0 || k >= len(info.all) {
+			continue
+		}
+		name := info.all[k].d.Name
+		reaches := map[*types.Type]bool{}
+		covered := true
+		seen := map[*types.Type]bool{}
+		for _, v := range c.vtables {
+			u := v.Iface
+			if u != t {
+				r, ok := reaches[u]
+				if !ok {
+					r = slices.Contains(c.convertible(u), t)
+					reaches[u] = r
+				}
+				if !r {
+					continue
+				}
+			}
+			T := v.Concrete
+			if seen[T] {
+				continue
+			}
+			seen[T] = true
+			i, ok := c.vtableIdx[vtableKey{t, T}]
+			if !ok {
+				covered = false
+				break
+			}
+			methods := c.vtables[i].Methods
+			if k >= len(methods) || methods[k] == nil || !strings.HasSuffix(methods[k].Sym, "."+name) {
+				covered = false
+				break
+			}
+			hf := methods[k]
+			if svc[hf] != 0 || unkRest[hf] || len(unkParam[hf]) > 0 {
+				covered = false
+				break
+			}
+		}
+		if covered {
+			out[g] = true
+		}
+	}
+	return out
 }
 
 // boxesAs reports whether h boxed a value of cand's type as the interface t,
@@ -318,8 +397,11 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 	// parameter i, directly or through calls that forwarded it. A caller
 	// that supplied a literal closure for parameter i does not inherit
 	// that unknown: the literal's body is walked through the dep edge.
-	unkRest := map[*hir.Func]bool{}
-	unkParam := map[*hir.Func]map[int]bool{}
+	// They are filled by runUnk below, first with no coverage beyond the
+	// boxed rule (pass 1) and then, if any stub is clean-covered from
+	// pass 1, again with those stubs suppressed (pass 2).
+	var unkRest map[*hir.Func]bool
+	var unkParam map[*hir.Func]map[int]bool
 	terminal := map[*hir.Func]bool{}
 	seedRest := map[*hir.Func]bool{}
 	for _, h := range nodes {
@@ -352,6 +434,8 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 			edgeOf[h] = edges
 		}
 	}
+	// Services do not depend on unknown, so their fixpoint runs alone;
+	// the unknown fixpoint then runs on the same edges.
 	for changed := true; changed; {
 		changed = false
 		for _, h := range nodes {
@@ -359,67 +443,89 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 				continue
 			}
 			var s uint16
-			r := seedRest[h]
-			pm := map[int]bool{}
-			for i := range c.indirectParam[h] {
-				pm[i] = true
-			}
 			for _, g := range edgeOf[h] {
 				s |= svc[g]
-				if c.stubCovered(h, g) {
-					continue
-				}
-				if unkRest[g] {
-					r = true
-				}
-				if len(unkParam[g]) == 0 {
-					continue
-				}
-				rec := c.callArgs[callEdge{h, g}]
-				for j := range unkParam[g] {
-					if rec != nil && rec.seen[j] && rec.allLit[j] {
-						// Every recorded call from h to g supplied a
-						// literal for parameter j: its body was walked
-						// through a dep edge of h, so g's unknown
-						// through j does not reach h.
-						continue
-					}
-					if rec == nil || !rec.seen[j] {
-						// h reached g without a recorded direct call
-						// supplying j (a closure body, a drop, a boxed
-						// credit, a go wrapper): nothing here explains
-						// the unknown as one of h's parameters.
-						r = true
-						continue
-					}
-					if rec.otherSrc[j] {
-						r = true
-					}
-					for pi := range rec.paramSrc[j] {
-						pm[pi] = true
-					}
-					if !rec.otherSrc[j] && len(rec.paramSrc[j]) == 0 {
-						r = true
-					}
-				}
 			}
 			if s != svc[h] {
 				svc[h], changed = s, true
 			}
-			if r != unkRest[h] {
-				unkRest[h], changed = r, true
-			}
-			if len(pm) != len(unkParam[h]) {
-				unkParam[h], changed = pm, true
-			} else {
-				for i := range pm {
-					if !unkParam[h][i] {
-						unkParam[h], changed = pm, true
-						break
+		}
+	}
+	// runUnk is the unknown fixpoint. A stub in covered in addition to the
+	// boxed rule does not seed unknown and its unknown does not reach
+	// callers: every implementation it can dispatch to is known clean.
+	runUnk := func(covered map[*hir.Func]bool) (map[*hir.Func]bool, map[*hir.Func]map[int]bool) {
+		rest := map[*hir.Func]bool{}
+		param := map[*hir.Func]map[int]bool{}
+		for changed := true; changed; {
+			changed = false
+			for _, h := range nodes {
+				if terminal[h] || c.isConv(h) {
+					continue
+				}
+				r := seedRest[h] && !covered[h]
+				pm := map[int]bool{}
+				for i := range c.indirectParam[h] {
+					pm[i] = true
+				}
+				for _, g := range edgeOf[h] {
+					if covered[g] || c.stubCovered(h, g) {
+						continue
+					}
+					if rest[g] {
+						r = true
+					}
+					if len(param[g]) == 0 {
+						continue
+					}
+					rec := c.callArgs[callEdge{h, g}]
+					for j := range param[g] {
+						if rec != nil && rec.seen[j] && rec.allLit[j] {
+							// Every recorded call from h to g supplied a
+							// literal for parameter j: its body was walked
+							// through a dep edge of h, so g's unknown
+							// through j does not reach h.
+							continue
+						}
+						if rec == nil || !rec.seen[j] {
+							// h reached g without a recorded direct call
+							// supplying j (a closure body, a drop, a boxed
+							// credit, a go wrapper): nothing here explains
+							// the unknown as one of h's parameters.
+							r = true
+							continue
+						}
+						if rec.otherSrc[j] {
+							r = true
+						}
+						for pi := range rec.paramSrc[j] {
+							pm[pi] = true
+						}
+						if !rec.otherSrc[j] && len(rec.paramSrc[j]) == 0 {
+							r = true
+						}
+					}
+				}
+				if r != rest[h] {
+					rest[h], changed = r, true
+				}
+				if len(pm) != len(param[h]) {
+					param[h], changed = pm, true
+				} else {
+					for i := range pm {
+						if !param[h][i] {
+							param[h], changed = pm, true
+							break
+						}
 					}
 				}
 			}
 		}
+		return rest, param
+	}
+	unkRest, unkParam = runUnk(nil)
+	if clean := c.cleanCoveredStubs(svc, unkRest, unkParam); len(clean) > 0 {
+		unkRest, unkParam = runUnk(clean)
 	}
 	// dist[h][i] is the fewest edges from h to a terminal with service i.
 	dist := map[*hir.Func]map[int]int{}

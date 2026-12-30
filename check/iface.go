@@ -110,6 +110,7 @@ func (c *checker) dispatchStub(t *types.Type, k int, in *inst) {
 	c.seedIndirectRest(hf)
 	if c.ifaceStubs != nil {
 		c.ifaceStubs[hf] = t
+		c.ifaceStubIdx[hf] = k
 	}
 	for _, l := range hf.Params[1:] {
 		var x hir.Expr
