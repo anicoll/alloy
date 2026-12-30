@@ -5,7 +5,7 @@
 // Query or QueryRow for statements that read:
 //
 //	db := sqlite.Open("app.db")?
-//	_, _ = db.Exec("create table if not exists t (n integer, name text)")?
+//	_ = db.Exec("create table if not exists t (n integer, name text)")?
 //	_ = db.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"))?
 //	rows := db.Query("select n, name from t where n > ?", sqlite.Value.Int(0))?
 //	for rows.Next() {
@@ -86,8 +86,18 @@ type DB struct {
 // __cache holds prepared statements that are not in use, to be run again
 // by a call with the same text. The one used longest ago is first.
 type __cache struct {
-	sql   []string
-	stmts []stmt
+	sql      []string
+	stmts    []stmt
+	attached bool // a database was attached, so nothing is kept
+}
+
+// clear finalizes every statement that is kept.
+func (c mut __cache) clear() {
+	for _, s := range c.stmts {
+		_ = sqlite3_finalize(s)
+	}
+	c.stmts.clear()
+	c.sql.clear()
 }
 
 // How many statements a DB keeps, and the longest text it keeps one for.
@@ -111,13 +121,7 @@ func (d mut DB) __close() int32 {
 	if d.d == db(0) {
 		return __ok
 	}
-	d.cache.with(func(c mut __cache) {
-		for _, s := range c.stmts {
-			_ = sqlite3_finalize(s)
-		}
-		c.stmts.clear()
-		c.sql.clear()
-	})
+	d.cache.with(func(c mut __cache) { c.clear() })
 	rc := sqlite3_close(d.d)
 	d.d = db(0)
 	return rc
@@ -136,7 +140,7 @@ func Open(name string) Result[DB] {
 		}
 		return Err(errors.New(msg))
 	}
-	return Ok(DB{d: d, cache: mutex(__cache{sql: []string{}, stmts: []stmt{}})})
+	return Ok(DB{d: d, cache: mutex(__cache{sql: []string{}, stmts: []stmt{}, attached: false})})
 }
 
 // Ping reports whether the database answers. It runs
@@ -222,15 +226,29 @@ func (d DB) __statement(sql string, params []Value) Result[stmt] {
 // __release resets s, prepared from sql, and keeps or finalizes it. Only
 // statements that read or write rows are kept: a pragma, say, can do its
 // work when it is prepared, and so not again when it is stepped again.
+//
+// A kept statement must mean what a new one would. With only main and
+// temp, SQLite sees to that: a change to temp expires every statement,
+// and nothing else can shadow a table of main. It checks only the schemas
+// that a statement uses, though, so a table made in main, also by another
+// connection, does not reach a statement that reads an attached one. So
+// once a database is attached, nothing is kept.
 func (d DB) __release(sql string, s stmt) {
 	// The result of reset repeats the error of the last step.
 	_ = sqlite3_reset(s)
 	_ = sqlite3_clear_bindings(s)
-	if len(sql) > __longest || !__rows_statement(sql) {
-		_ = sqlite3_finalize(s)
-		return
-	}
+	w := __first_word(sql)
 	d.cache.with(func(c mut __cache) {
+		// "" is a start that __skip does not know, such as a byte order
+		// mark, and may hide anything.
+		if w == "attach" || w == "" {
+			c.attached = true
+			c.clear()
+		}
+		if c.attached || len(sql) > __longest || !__rows_statement(w) {
+			_ = sqlite3_finalize(s)
+			return
+		}
 		if len(c.sql) == __kept {
 			_ = c.sql.remove(0)
 			_ = sqlite3_finalize(c.stmts.remove(0))
@@ -305,16 +323,15 @@ func __first_word(sql string) string {
 	return strings.ToLower(sql[i : i+n])
 }
 
-// __writes reports whether sql is a statement that SQLite counts changed
-// rows for.
-func __writes(sql string) bool {
-	w := __first_word(sql)
+// __writes reports whether a statement that starts with the word w is one
+// that SQLite counts changed rows for.
+func __writes(w string) bool {
 	return w == "insert" || w == "update" || w == "delete" || w == "replace" || w == "with"
 }
 
-// __rows_statement reports whether sql reads or writes rows.
-func __rows_statement(sql string) bool {
-	return __first_word(sql) == "select" || __writes(sql)
+// __rows_statement reports whether it reads or writes rows.
+func __rows_statement(w string) bool {
+	return w == "select" || __writes(w)
 }
 
 // __bind binds one parameter to the 1-based placeholder i. -1 is
@@ -392,7 +409,7 @@ func __exec_step(h db, s stmt, sql string) Result[CommandTag] {
 		rc := sqlite3_step(s)
 		if rc == __done {
 			n := 0
-			if sqlite3_total_changes(h) != before && __writes(sql) {
+			if sqlite3_total_changes(h) != before && __writes(__first_word(sql)) {
 				n = int(sqlite3_changes(h))
 			}
 			return Ok(CommandTag{RowsAffected: n})
@@ -482,7 +499,7 @@ func __row_step(h db, s stmt, sql string) Result[Row] {
 	}
 	row := __current(s, __columns(s))
 	// A write is not committed, and can still fail, until it is done.
-	if sqlite3_stmt_readonly(s) == 0 || !__rows_statement(sql) {
+	if sqlite3_stmt_readonly(s) == 0 || !__rows_statement(__first_word(sql)) {
 		for rc == __row {
 			rc = sqlite3_step(s)
 		}

@@ -86,7 +86,8 @@ func main() Result[void] {
   number out of range. `Float` also takes an `Int` column.
 - A `DB` keeps the last 16 statements that read or write rows, and runs
   one again without preparing it when the SQL text is the same. So pass
-  values as parameters rather than writing them into the text.
+  values as parameters rather than writing them into the text. A `DB`
+  keeps nothing once it has run `attach`.
 - `Ping`, `LastInsertRowID` and `BusyTimeout` cover the usual small
   needs. `Close` closes now; dropping a `DB` closes it too.
 

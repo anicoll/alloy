@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"errors"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -611,5 +612,86 @@ func TestQueryRowWrites(t mut testing.T) {
 	row := db.QueryRow("select abs(column1) from (values (1), (-9223372036854775807 - 1))").unwrap()
 	if row.Int(0).unwrap() != 1 {
 		t.Error("wrong first row")
+	}
+}
+
+func __first_text(db mut DB, sql string) string {
+	return db.QueryRow(sql).unwrap().Text(0).unwrap()
+}
+
+func __held(db DB) int {
+	return db.cache.with(func(c mut __cache) int { return len(c.stmts) })
+}
+
+// TestShadowed: a kept statement does not go on using a table after
+// another of its name has come to shadow it, or has gone again.
+func TestShadowed(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table q (n)")
+	__exec(t, db, "insert into q values ('main')")
+	read := "select n from q"
+	if got := __first_text(db, read); got != "main" {
+		t.Errorf("read %s", got)
+	}
+	for _, kind := range []string{"table", "view"} {
+		__exec(t, db, "create temp " + kind + " q as select 'temp' as n")
+		if got := __first_text(db, read); got != "temp" {
+			t.Errorf("after a temp %s: read %s", kind, got)
+		}
+		__exec(t, db, "drop " + kind + " temp.q")
+		if got := __first_text(db, read); got != "main" {
+			t.Errorf("after dropping the temp %s: read %s", kind, got)
+		}
+	}
+	// A rollback takes a table away, or brings one back.
+	for _, sql := range []string{"rollback", "rollback to s"} {
+		__exec(t, db, "savepoint s")
+		__exec(t, db, "create temp table q as select 'temp' as n")
+		if got := __first_text(db, read); got != "temp" {
+			t.Errorf("in a transaction: read %s", got)
+		}
+		__exec(t, db, sql)
+		if got := __first_text(db, read); got != "main" {
+			t.Errorf("after %s: read %s", sql, got)
+		}
+		if sql == "rollback to s" {
+			__exec(t, db, "release s")
+		}
+	}
+}
+
+// TestAttached: with a database attached, a table that shadows one of it
+// can come from this connection or from another, and nothing is kept.
+func TestAttached(t mut testing.T) {
+	path := t.TempDir() + "/main.db"
+	for _, attach := range []string{"attach ':memory:' as o", "/* c */ ATTACH ':memory:' as o", "\ufeffattach ':memory:' as o"} {
+		_ = os.Remove(path)
+		db := Open(path).unwrap()
+		__exec(t, db, "create table other (n)")
+		__first_text(db, "select 'kept'")
+		if Err(e) := db.Exec(attach) {
+			t.Logf("%q: %s", attach, e)
+			continue
+		}
+		__exec(t, db, "create table o.q (n)")
+		__exec(t, db, "insert into o.q values ('attached')")
+		read := "select n from q"
+		if got := __first_text(db, read); got != "attached" {
+			t.Errorf("read %s", got)
+		}
+		{
+			second := Open(path).unwrap()
+			__exec(t, second, "create table q (n)")
+			__exec(t, second, "insert into q values ('main')")
+		}
+		// It reads the new schema of main.
+		_ = db.QueryRow("select count(*) from main.sqlite_master").unwrap()
+		if got := __first_text(db, read); got != "main" {
+			t.Errorf("%q: after another connection made main.q: read %s", attach, got)
+		}
+		__exec(t, db, "insert into q values ('more')")
+		if __held(db) != 0 {
+			t.Errorf("%q: %d statements are kept", attach, __held(db))
+		}
 	}
 }
