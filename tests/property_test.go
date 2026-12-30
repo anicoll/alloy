@@ -2,6 +2,7 @@ package tests
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/anicoll/alloy/driver"
 )
@@ -677,6 +679,71 @@ func TestFirst(t testing.T) {
 		want(t, out, "too big in [0 0 0 0], so there\n", "FAIL: TestFirst (after 1 inputs")
 		if n := len(replayToken.FindAllString(out, -1)); n != 2 {
 			t.Errorf("%d tokens, want 2:\n%.2000s", n, out)
+		}
+	})
+
+	t.Run("Text is UTF-8, mostly ASCII, and shrinks toward a", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, `package main
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func main() {}
+
+func TestShape(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		os.AppendFile("texts", fmt.Sprintf("%x\n", []byte(g.Text(40)))).unwrap()
+	})
+}
+
+func TestLength(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		if s := g.Text(40); len(s) >= 3 {
+			g.Fail(fmt.Sprintf("got %q", s))
+		}
+	})
+}
+`)
+		out, code := run(dir, "-inputs", "2000", ".")
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		want(t, out, "--- FAIL: TestLength", `got "aaa"`)
+		src, err := os.ReadFile(filepath.Join(dir, "texts"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[rune]bool{}
+		runes, ascii, longest := 0, 0, 0
+		var sizes [5]bool
+		for _, line := range strings.Split(string(src), "\n") {
+			b, err := hex.DecodeString(line)
+			if err != nil || !utf8.Valid(b) || len(b) > 40 {
+				t.Fatalf("%q: %d bytes, %v", b, len(b), err)
+			}
+			longest = max(longest, len(b))
+			for _, r := range string(b) {
+				seen[r], sizes[utf8.RuneLen(r)] = true, true
+				runes++
+				if r >= ' ' && r <= '~' {
+					ascii++
+				}
+			}
+		}
+		for _, r := range []rune{0, '\n', '"', '\'', '\\', ' ', 'a', '~', 0x301, 0xfeff, 0xfffd, 0x10ffff} {
+			if !seen[r] {
+				t.Errorf("never drew %U", r)
+			}
+		}
+		if ascii < runes*3/4 || ascii > runes*9/10 {
+			t.Errorf("%d of %d runes are printable ASCII", ascii, runes)
+		}
+		if longest != 40 || !sizes[1] || !sizes[2] || !sizes[3] || !sizes[4] {
+			t.Errorf("longest %d bytes, rune sizes %v", longest, sizes)
 		}
 	})
 
