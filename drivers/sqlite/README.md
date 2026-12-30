@@ -70,6 +70,9 @@ _ = tx.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(1), sqlite
 tx.Commit()?
 ```
 
+`Commit` and `Rollback` take the `Tx`, so it can't be used after either.
+A failed `Commit` rolls the transaction back.
+
 `Begin` on a `Tx` starts a nested transaction, a savepoint inside the
 outer one. Committing the nested `Tx` releases the savepoint into the
 outer transaction; rolling it back undoes only what the nested `Tx`
@@ -82,8 +85,13 @@ inner.Rollback()?
 tx.Commit()?
 ```
 
-Any operation on a `Tx` that has already ended — `Exec`, `Query`,
-`QueryRow`, `Begin`, `Commit`, `Rollback` — is an error.
+A `Tx` borrows what began it, and the compiler holds you to that:
+
+- A `DB` can't be closed, moved or dropped while a `Tx` of it is still
+  live, and a `Tx` can't be returned from the function that owns the `DB`.
+- A `Tx` can't be used, committed or rolled back while a nested `Tx` of
+  it is live. Commit, roll back or drop the nested one first. Only one
+  nested `Tx` of a `Tx` is live at a time.
 
 ## Limits
 

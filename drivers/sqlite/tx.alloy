@@ -18,11 +18,14 @@ import (
 // Tx is a transaction on a DB, or a savepoint inside one. Commit it or
 // roll it back before it goes out of scope: dropping an uncommitted Tx
 // rolls it back.
+//
+// A Tx begun inside another one borrows it: the outer Tx can't be used,
+// committed or rolled back until the inner one has ended.
 type Tx struct {
-	d    &DB    // the database that began t
-	sp   string // savepoint name; empty for a top-level transaction
-	next int    // counter for naming nested savepoints
-	done bool
+	d     &DB         // the database that began t
+	up    Option[&Tx] // only here to borrow the outer Tx
+	depth int         // 0 for a transaction, else the depth of the savepoint
+	done  bool
 }
 
 // __ended is the error of every operation on a Tx that has ended.
@@ -35,7 +38,7 @@ func __ended() error {
 // already in a transaction, as SQLite refuses a second BEGIN.
 func (d DB) Begin() Result[Tx] {
 	_ = d.Exec("BEGIN")?
-	return Ok(Tx{d: d})
+	return Ok(Tx{d: d, up: None, depth: 0, done: false})
 }
 
 // Begin starts a nested transaction inside t: a savepoint. Committing
@@ -45,10 +48,14 @@ func (t mut Tx) Begin() Result[Tx] {
 	if t.done {
 		return Err(__ended())
 	}
-	name := "alloy_tx_" + strconv.Itoa(t.next)
-	_ = t.Exec("SAVEPOINT " + name)?
-	t.next++
-	return Ok(Tx{d: t.d, sp: name, next: 0})
+	_ = t.Exec("SAVEPOINT " + __savepoint(t.depth+1))?
+	return Ok(Tx{d: t.d, up: Some(t), depth: t.depth + 1, done: false})
+}
+
+// __savepoint names the savepoint at a depth. Only one Tx of each depth
+// is live at a time, so the names of the live ones differ.
+func __savepoint(depth int) string {
+	return "alloy_tx_" + strconv.Itoa(depth)
 }
 
 // Exec runs one statement inside t, binding params to its ?
@@ -90,16 +97,15 @@ func (t Tx) QueryRow(sql string, params ...Value) Result[Row] {
 
 // Commit ends t, keeping everything it did. A nested t releases its
 // savepoint into the outer transaction instead of committing to the
-// database. It is an error if t has already ended. If the commit
-// itself fails, t is still live, and dropping it rolls back.
-func (t mut Tx) Commit() Result[void] {
+// database. It takes t: if the commit fails, t is rolled back.
+func (t own Tx) Commit() Result[void] {
 	if t.done {
 		return Err(__ended())
 	}
-	if t.sp == "" {
+	if t.depth == 0 {
 		_ = t.Exec("COMMIT")?
 	} else {
-		_ = t.Exec("RELEASE " + t.sp)?
+		_ = t.Exec("RELEASE " + __savepoint(t.depth))?
 	}
 	t.done = true
 	return Ok()
@@ -107,36 +113,36 @@ func (t mut Tx) Commit() Result[void] {
 
 // Rollback ends t, undoing everything it did. A nested t rolls back to
 // its savepoint and releases it, leaving the outer transaction live.
-// It is an error if t has already ended.
-func (t mut Tx) Rollback() Result[void] {
+// It takes t.
+func (t own Tx) Rollback() Result[void] {
 	if t.done {
 		return Err(__ended())
 	}
 	return t.__rollback()
 }
 
-// __rollback runs t's rollback and marks t ended. A nested t whose
-// rollback to the savepoint succeeds is ended even if releasing the
-// savepoint then fails, and that failure is the error returned.
+// __rollback runs t's rollback and marks t ended if it worked.
 func (t mut Tx) __rollback() Result[void] {
-	if t.sp == "" {
+	if t.depth == 0 {
 		_ = t.Exec("ROLLBACK")?
-		t.done = true
-		return Ok()
+	} else {
+		_ = t.Exec("ROLLBACK TO " + __savepoint(t.depth))?
+		_ = t.Exec("RELEASE " + __savepoint(t.depth))?
 	}
-	_ = t.Exec("ROLLBACK TO " + t.sp)?
-	r := t.Exec("RELEASE " + t.sp)
 	t.done = true
-	if Err(e) := move(r) {
-		return Err(e)
-	}
 	return Ok()
 }
 
 // drop rolls back a transaction that was neither committed nor rolled
-// back. It cannot report an error.
+// back. If a savepoint can't be rolled back, the whole transaction is,
+// so that nothing that should be undone is ever committed.
 func (t mut Tx) drop() {
-	if !t.done {
-		_ = t.__rollback()
+	if t.done {
+		return
+	}
+	if Err(_) := t.__rollback() {
+		if t.depth > 0 {
+			_ = t.Exec("ROLLBACK")
+		}
 	}
 }

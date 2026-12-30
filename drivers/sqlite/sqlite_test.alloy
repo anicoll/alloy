@@ -3,6 +3,7 @@ package sqlite
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -187,20 +188,78 @@ func TestTx(t mut testing.T) {
 		t.Error("outer rollback kept a row from a committed savepoint")
 	}
 
-	txe := db.Begin().unwrap()
-	txe.Commit().unwrap()
-	if Ok(_) := txe.Exec("insert into t values (?)", Value.Int(7)) {
-		t.Error("Exec after Commit gave no error")
+}
+
+// __values is the column n of t, in order, as text.
+func __values(db DB) string {
+	rows := db.Query("select n from t order by n").unwrap()
+	out := []string{}
+	for rows.Next() {
+		out.append(strconv.Itoa(rows.Row().unwrap().Int(0).unwrap()))
 	}
-	if Ok(_) := txe.Commit() {
-		t.Error("second Commit gave no error")
+	return out.join(" ")
+}
+
+func __insert(tx mut Tx, n int) {
+	_ = tx.Exec("insert into t values (?)", Value.Int(n)).unwrap()
+}
+
+// __end ends tx the way how says: by Commit, by Rollback, or by leaving
+// it to be dropped.
+func __end(tx own Tx, how int) {
+	if how == 0 {
+		tx.Commit().unwrap()
+	} else if how == 1 {
+		tx.Rollback().unwrap()
 	}
-	txe2 := db.Begin().unwrap()
-	txe2.Rollback().unwrap()
-	if Ok(_) := txe2.Begin() {
-		t.Error("nested Begin after Rollback gave no error")
-	}
-	if __count(db) != 2 {
-		t.Error("ended-transaction checks changed the table")
+}
+
+// TestNested ends three nested levels in every way. Each inserts a row
+// before and after the level inside it, and a row stays exactly when its
+// own level and all those around it committed.
+func TestNested(t mut testing.T) {
+	for a := range 3 {
+		for b := range 3 {
+			for c := range 3 {
+				db := __open(t)
+				__exec(t, db, "create table t (n integer)")
+				{
+					outer := db.Begin().unwrap()
+					__insert(outer, 10)
+					{
+						mid := outer.Begin().unwrap()
+						__insert(mid, 20)
+						{
+							inner := mid.Begin().unwrap()
+							__insert(inner, 30)
+							__end(move(inner), c)
+						}
+						__insert(mid, 21)
+						// A second savepoint at the depth of the first.
+						{
+							again := mid.Begin().unwrap()
+							__insert(again, 31)
+						}
+						__end(move(mid), b)
+					}
+					__insert(outer, 11)
+					__end(move(outer), a)
+				}
+				want := []string{}
+				if a == 0 {
+					want.append("10 11")
+					if b == 0 {
+						want.append("20 21")
+						if c == 0 {
+							want.append("30")
+						}
+					}
+				}
+				got := __values(db)
+				if got != want.join(" ") {
+					t.Errorf("ends %d %d %d: rows %s, want %s", a, b, c, got, want.join(" "))
+				}
+			}
+		}
 	}
 }

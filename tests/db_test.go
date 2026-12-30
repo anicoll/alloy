@@ -120,7 +120,7 @@ func TestSQLiteDriver(t *testing.T) {
 func TestSQLiteDriverAlloyTests(t *testing.T) {
 	r := newRunner(t)
 	sqliteProbe(t)
-	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "TestTx", "ok")
+	r.run(driverDir(t), 0, args("test -v ."), "TestRoundTrip", "TestQueryRow", "TestErrors", "TestChanged", "TestTx", "TestNested", "ok")
 }
 
 // TestSQLiteDriverNeedsAllowC: the shipped driver calls C, so a program
@@ -173,6 +173,62 @@ func main() Result[void] {
 	return Ok()
 }
 `, `cannot change "db" while "tx" still refers to it`},
+		"parent_commits_before_child": {`func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	tx := db.Begin()?
+	child := tx.Begin()?
+	fmt.Println(tx.Commit())
+	fmt.Println(child.Commit())
+	return Ok()
+}
+`, `cannot move "tx" while "child" still refers to it`},
+		"parent_used_before_child_ends": {`func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	tx := db.Begin()?
+	child := tx.Begin()?
+	fmt.Println(tx.Exec("select 1"))
+	fmt.Println(child.Commit())
+	return Ok()
+}
+`, `cannot use "tx" while "child" has exclusive access to it`},
+		"two_children": {`func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	tx := db.Begin()?
+	a := tx.Begin()?
+	b := tx.Begin()?
+	fmt.Println(a.Commit(), b.Commit())
+	return Ok()
+}
+`, `cannot change "tx" while "a" still refers to it`},
+		"child_outlives_parent": {`func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	held := []sqlite.Tx{}
+	tx := db.Begin()?
+	held.append(tx.Begin()?)
+	fmt.Println(len(held))
+	return Ok()
+}
+`, `"tx" does not live long enough`},
+		"child_returned_past_parent": {`func child(db sqlite.DB) Result[sqlite.Tx] {
+	tx := db.Begin()?
+	return tx.Begin()
+}
+
+func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	c := child(db)?
+	fmt.Println(c.Commit())
+	return Ok()
+}
+`, `cannot return a reference to local variable "tx"`},
+		"commit_twice": {`func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	tx := db.Begin()?
+	fmt.Println(tx.Commit())
+	fmt.Println(tx.Rollback())
+	return Ok()
+}
+`, `use of moved value "tx"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r.run(sqliteProgram(t, c.main), 1, args("check ."), c.want)
