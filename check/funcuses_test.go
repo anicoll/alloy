@@ -1764,6 +1764,53 @@ func main() {}
 		before(t, chain, "main.Mid", "main.Call")
 		before(t, chain, "main.Call", "main.HelperEnv")
 	})
+
+	t.Run("a call under a constant condition does not name its hop", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func DeadCall(f func()) {
+	if false {
+		f()
+	}
+}
+
+func ElseDead(f func()) {
+	if true {
+		_ = 1
+	} else {
+		f()
+	}
+}
+
+func LiveCall(f func()) {
+	if true {
+		f()
+	} else {
+		_ = 1
+	}
+}
+
+func HelperEnv() { _ = os.Getenv("X") }
+
+func TopDead() { DeadCall(func() { HelperEnv() }) }
+
+func TopElseDead() { ElseDead(func() { HelperEnv() }) }
+
+func TopLive() { LiveCall(func() { HelperEnv() }) }
+
+func main() {}
+`)
+		chain := get(t, found, f, "TopDead").Via["env"]
+		absent(t, chain, "main.DeadCall")
+		before(t, chain, "main.HelperEnv", "os.Getenv")
+		chain = get(t, found, f, "TopElseDead").Via["env"]
+		absent(t, chain, "main.ElseDead")
+		before(t, chain, "main.HelperEnv", "os.Getenv")
+		chain = get(t, found, f, "TopLive").Via["env"]
+		before(t, chain, "main.LiveCall", "main.HelperEnv")
+	})
 }
 
 // TestFuncUsesDropMovedOut: a local earns a drop edge unless the body moves

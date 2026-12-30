@@ -1088,7 +1088,8 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 	out := map[ast.Pos]FuncUse{}
 	c.candCache = map[*types.Type]candEntry{}
 	c.stubCovCache = map[callEdge]bool{}
-	defer func() { c.candCache, c.stubCovCache = nil, nil }()
+	c.liveCache = map[liveParamKey]int{}
+	defer func() { c.candCache, c.stubCovCache, c.liveCache = nil, nil, nil }()
 	var nodes []*hir.Func
 	seenNode := map[*hir.Func]bool{}
 	for _, h := range c.funcs {
@@ -1308,6 +1309,222 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 	return out
 }
 
+// param call kinds, as paramCallKind finds them in a body.
+const (
+	paramCallNone = iota // no call through the parameter at all
+	paramCallDead        // calls through it, but every one is in a branch a constant condition makes dead
+	paramCallLive        // a call through it that can run
+)
+
+// paramCallValidated reports whether hf can be named as invoking the
+// value it received for parameter pj: it calls through pj somewhere
+// that can run, or it forwards pj to a callee that does (possibly
+// through further forwarding), or that callee is a terminal for service
+// i, which may call anything it is handed. unkParam alone is syntactic
+// — a call under `if false` seeds it — so a chain may name the hop only
+// when this corroborates it. A shape the body scan cannot see (a call
+// through an alias local, or inside a nested closure) reads as no call:
+// uncorroborated, the hop goes unnamed and the chain falls back to
+// walking the distances, never naming it.
+func (c *checker) paramCallValidated(h *hir.Func, pj, i int, edgeOf map[*hir.Func][]*hir.Func, dist map[*hir.Func]map[int]int, unkParam map[*hir.Func]map[int]bool, visiting map[liveParamKey]bool) bool {
+	if c.paramCallKind(h, pj) == paramCallLive {
+		return true
+	}
+	key := liveParamKey{h, pj}
+	if visiting[key] {
+		return false
+	}
+	visiting[key] = true
+	defer delete(visiting, key)
+	for _, g := range edgeOf[h] {
+		rec := c.callArgs[callEdge{h, g}]
+		if rec == nil {
+			continue
+		}
+		for pj2, srcs := range rec.paramSrc {
+			if !srcs[pj] || !unkParam[g][pj2] {
+				continue
+			}
+			if dh, ok := dist[g][i]; ok && dh == 0 {
+				return true
+			}
+			if c.paramCallValidated(g, pj2, i, edgeOf, dist, unkParam, visiting) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// paramCallKind reports how hf's body calls through its parameter idx:
+// live (somewhere that can run), dead (only in branches a constant
+// condition makes dead: the then of a constant-false if, the else of a
+// constant-true one, the body of a loop with a constant-false
+// condition), or none (no call through it the scan can see).
+func (c *checker) paramCallKind(hf *hir.Func, idx int) int {
+	if hf == nil || idx < 0 || idx >= len(hf.Params) || hf.Body == nil {
+		return paramCallNone
+	}
+	key := liveParamKey{hf, idx}
+	if c.liveCache != nil {
+		if v, ok := c.liveCache[key]; ok {
+			return v
+		}
+	}
+	param := hf.Params[idx]
+	kind := paramCallNone
+	var walk func(v reflect.Value, dead bool)
+	walk = func(v reflect.Value, dead bool) {
+		if kind == paramCallLive || !v.IsValid() {
+			return
+		}
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return
+			}
+			switch e := v.Interface().(type) {
+			case *hir.IfStmt:
+				cb, isConst := constBoolExpr(e.Cond)
+				walk(reflect.ValueOf(e.Cond), dead)
+				if e.Then != nil {
+					walk(reflect.ValueOf(e.Then), dead || (isConst && !cb))
+				}
+				if e.Else != nil {
+					walk(reflect.ValueOf(e.Else), dead || (isConst && cb))
+				}
+				return
+			case *hir.If:
+				cb, isConst := constBoolExpr(e.Cond)
+				walk(reflect.ValueOf(e.Cond), dead)
+				if e.Then != nil {
+					walk(reflect.ValueOf(e.Then), dead || (isConst && !cb))
+				}
+				if e.Else != nil {
+					walk(reflect.ValueOf(e.Else), dead || (isConst && cb))
+				}
+				return
+			case *hir.Loop:
+				bodyDead := dead
+				if e.Cond != nil {
+					cb, isConst := constBoolExpr(e.Cond)
+					walk(reflect.ValueOf(e.Cond), dead)
+					bodyDead = dead || (isConst && !cb)
+				}
+				if e.Body != nil {
+					walk(reflect.ValueOf(e.Body), bodyDead)
+				}
+				if e.Post != nil {
+					walk(reflect.ValueOf(e.Post), bodyDead)
+				}
+				return
+			case *hir.Call:
+				if ptrThroughParam(e.Ptr, param) {
+					if dead {
+						kind = paramCallDead
+					} else {
+						kind = paramCallLive
+						return
+					}
+				}
+			case *hir.Go:
+				if ptrThroughParam(e.Ptr, param) {
+					if dead {
+						kind = paramCallDead
+					} else {
+						kind = paramCallLive
+						return
+					}
+				}
+			case *hir.Closure, *hir.Func:
+				return
+			}
+			if v.Type() == reflect.TypeOf(&hir.Func{}) || v.Elem().Type().PkgPath() == "github.com/anicoll/alloy/types" {
+				return
+			}
+			if v.Elem().Kind() == reflect.Struct {
+				walk(v.Elem(), dead)
+			}
+			return
+		}
+		switch v.Kind() {
+		case reflect.Interface:
+			if !v.IsNil() {
+				walk(v.Elem(), dead)
+			}
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < v.Len(); i++ {
+				walk(v.Index(i), dead)
+			}
+		case reflect.Struct:
+			vt := v.Type()
+			for i := 0; i < v.NumField(); i++ {
+				if vt.Field(i).IsExported() {
+					walk(v.Field(i), dead)
+				}
+			}
+		}
+	}
+	walk(reflect.ValueOf(hf.Body), false)
+	if c.liveCache != nil {
+		c.liveCache[key] = kind
+	}
+	return kind
+}
+
+// constBoolExpr reports the constant boolean value of x, through temps,
+// conversions, bare blocks and negations, when x is one.
+func constBoolExpr(x hir.Expr) (bool, bool) {
+	for x != nil {
+		switch e := x.(type) {
+		case *hir.Const:
+			b, ok := e.V.(bool)
+			return b, ok
+		case *hir.Temp:
+			x = e.X
+		case *hir.Conv:
+			x = e.X
+		case *hir.BlockExpr:
+			if e.Block == nil || len(e.Block.Stmts) > 0 || e.Value == nil {
+				return false, false
+			}
+			x = e.Value
+		case *hir.Unary:
+			if e.Op != "!" {
+				return false, false
+			}
+			b, ok := constBoolExpr(e.X)
+			return !b, ok
+		default:
+			return false, false
+		}
+	}
+	return false, false
+}
+
+// ptrThroughParam reports whether x is exactly param, through borrows,
+// derefs, copies, moves and temps.
+func ptrThroughParam(x hir.Expr, param *hir.Local) bool {
+	for x != nil {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		case *hir.Copy:
+			x = e.Place
+		case *hir.Move:
+			x = e.Place
+		case *hir.Temp:
+			x = e.X
+		case *hir.Var:
+			return e.Local == param
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // viaChain is the chain from start to a terminal with service i, without
 // start itself. It prefers the calls start actually made: when a recorded
 // call supplied a literal closure for a parameter the callee calls
@@ -1368,9 +1585,11 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 		}
 		// A forwarding hop may be named only if it actually invokes the
 		// parameter it receives (its unkParam for that index, possibly
-		// through its own forwarding) and, when it has a distance to this
-		// service of its own, the literal is the next step toward it. A
-		// hop that never calls the value must not be named as its invoker.
+		// through its own forwarding, and a live call through it in its
+		// body — unkParam alone is syntactic, seeded even under
+		// `if false`) and, when it has a distance to this service of
+		// its own, the literal is the next step toward it. A hop that
+		// never calls the value must not be named as its invoker.
 		for _, h := range edgeOf[cur] {
 			rec := c.callArgs[callEdge{cur, h}]
 			if rec == nil {
@@ -1379,6 +1598,11 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 			for pj := range rec.paramSrc {
 				if !rec.paramSrc[pj][j] || !unkParam[h][pj] {
 					continue
+				}
+				if dh, ok := dist[h][i]; !ok || dh != 0 {
+					if !c.paramCallValidated(h, pj, i, edgeOf, dist, unkParam, map[liveParamKey]bool{}) {
+						continue
+					}
 				}
 				if dh, ok := dist[h][i]; ok && dh > 0 {
 					if dl, ok := dist[lit][i]; !ok || dl != dh-1 {
@@ -1395,7 +1619,9 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 	// step closer: name the callee actually called, then the literal.
 	// The callee must actually invoke that parameter (or be a terminal
 	// for this service itself): a first recorded hop that never calls
-	// the value it was handed must not be named as its invoker.
+	// the value it was handed must not be named as its invoker, and
+	// unkParam alone does not prove invocation — a call under
+	// `if false` seeds it without ever running.
 	if hasD {
 		for _, h := range edgeOf[cur] {
 			rec := c.callArgs[callEdge{cur, h}]
@@ -1407,7 +1633,7 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 				hTerm = true
 			}
 			for pj, hfs := range rec.litFns {
-				if !unkParam[h][pj] && !hTerm {
+				if !hTerm && (!unkParam[h][pj] || !c.paramCallValidated(h, pj, i, edgeOf, dist, unkParam, map[liveParamKey]bool{})) {
 					continue
 				}
 				var sorted []*hir.Func

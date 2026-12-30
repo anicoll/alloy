@@ -217,6 +217,8 @@ type checker struct {
 	// there and cleared on return.
 	candCache    map[*types.Type]candEntry
 	stubCovCache map[callEdge]bool
+	// liveCache memoizes paramCallKind for one funcUses run.
+	liveCache map[liveParamKey]int
 	// ifaceStubs is, for a dispatch stub, the interface it dispatches for,
 	// and ifaceStubIdx its method's index in that interface's method list,
 	// which is the order vtable entries are built in.
@@ -263,6 +265,13 @@ type paramRef struct {
 // callEdge identifies one caller-to-callee pair of instantiated functions.
 type callEdge struct {
 	from, to *hir.Func
+}
+
+// liveParamKey identifies one parameter of one instantiated function for
+// paramInvokedLive's memo.
+type liveParamKey struct {
+	hf *hir.Func
+	i  int
 }
 
 // callArgsRec is what recorded calls from one caller to one callee supplied
