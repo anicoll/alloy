@@ -26,15 +26,21 @@ import (
 // memory through raw pointers, which those checks don't follow. So are types
 // with a clone or drop method, whose calls the program could observe.
 //
+// A borrow says that the program doesn't change what it points to, which isn't
+// enough for a file mapped into memory: writing the file changes the bytes under
+// a shared borrow. A function can't tell where its []byte comes from, so a
+// program that maps files keeps all its copies of text and bytes.
+//
 // It must run on a checked program before Elaborate.
 func Improve(p *mir.Program) {
 	var ch *changers
+	maps := p.BySym["rt_mmap_ro"] != nil
 	for _, f := range p.Funcs {
 		if f.Extern || len(f.Blocks) == 0 || strings.HasPrefix(f.Pos.File, "std/") {
 			continue
 		}
 		for round := 0; round < 3; round++ {
-			im := &improver{p: p, f: f}
+			im := &improver{p: p, f: f, maps: maps}
 			edits := im.find()
 			if len(edits) == 0 {
 				break
@@ -50,8 +56,9 @@ func Improve(p *mir.Program) {
 }
 
 type improver struct {
-	p *mir.Program
-	f *mir.Func
+	p    *mir.Program
+	f    *mir.Func
+	maps bool // the program maps files into memory
 	// per local
 	defs   []int
 	def    []site // the last definition
@@ -261,6 +268,9 @@ func (im *improver) inert(t *types.Type, seen []*types.Type) bool {
 func (im *improver) view(c *mir.Call) edit {
 	f, t := im.f, c.Dst.Local
 	if im.defs[t] != 1 || im.pinned[t] {
+		return nil
+	}
+	if d := f.Locals[t].Type; im.maps && (d.Kind == types.String || d.Kind == types.List && d.Elem.Kind == types.Uint8) {
 		return nil
 	}
 	return func() {
