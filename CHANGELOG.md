@@ -13,6 +13,9 @@ promises.
   tests at once as there are CPUs. The tests of `examples` take 2.3 s in place of
   14.4 s after a change. Tests that need the ones before them, or that use the same
   file or port, need `-parallel 1`, which was the default.
+- `alloyc test` fails if two tests use the same file or port, unless `-parallel` is 1,
+  and names both. Give each its own, or have both call `t.Lock` with the same name. A
+  test that fails is tried again on its own, to tell whether others got in its way.
 - `alloyc test` builds with `-O0` in place of `-O1`. Give `-O1` to `-O3` if tests
   that compute a lot got slower.
 - A test that ends the program fails, also with `os.Exit(0)`. It used to pass, even

@@ -159,9 +159,10 @@ func isTestName(name, prefix string) bool {
 }
 
 // Test builds the package in each directory with its tests and runs each test in
-// a process of its own, or with t.Group in one that it takes turns on. Builds and tests take turns on t.Parallel places, so
-// that one package's tests run while others are still being compiled. The
-// reports come in the order of dirs. Test reports whether nothing failed.
+// a process of its own, or with t.Group in one that it takes turns on. Builds and
+// tests take turns on t.Parallel places, so that one package's tests run while
+// others are still being compiled. The reports come in the order of dirs. Test
+// reports whether nothing failed.
 func Test(dirs []string, o Options, t TestOptions) bool {
 	if t.Replay != "" {
 		if _, _, err := DecodeToken(t.Replay); err != nil {
@@ -200,6 +201,17 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		good, n := p.report(o.Stdout, o.Stderr)
 		ok = ok && good
 		ran += n
+	}
+	if t.Parallel > 1 {
+		for _, p := range pkgs {
+			<-p.done
+		}
+		if reportClashes(o.Stdout, pkgs, tmp) {
+			ok = false
+		}
+		if !ok {
+			tryAlone(o.Stdout, pkgs)
+		}
 	}
 	if ran == 0 && ok && len(dirs) > 0 && (t.Run != "" || t.Bench != "" && t.Bench != ".") {
 		fmt.Fprintf(o.Stderr, "alloyc: no test or benchmark has a name that was asked for\n")
@@ -357,7 +369,8 @@ type testResult struct {
 	skip    bool
 	why     string        // if the test didn't say
 	stopped bool          // by the time limit
-	attempt *attempt      // of its property check, that runs now
+	replay  string        // the token of the attempt of its property check to run
+	attempt *attempt      // that runs now
 	check   *checkFailure // how that failed
 	took    time.Duration
 	waited  time.Duration // for what it holds, not in took
@@ -372,7 +385,7 @@ func (p *testPackage) build() {
 			if !strings.Contains(name, p.t.Run) {
 				continue
 			}
-			r := &testResult{name: name, number: i, apart: ownProcess(), done: make(chan struct{})}
+			r := &testResult{name: name, number: i, apart: ownProcess(), replay: p.t.Replay, done: make(chan struct{})}
 			if p.t.Group && !p.loners[name] {
 				r.apart = inGroup
 			}
@@ -395,12 +408,17 @@ func (p *testPackage) build() {
 	}
 }
 
-func (p *testPackage) finish() {
-	for _, ws := range p.idle {
+func (p *testPackage) endWorkers() {
+	for i, ws := range p.idle {
 		for _, w := range ws {
 			w.end()
 		}
+		p.idle[i] = nil
 	}
+}
+
+func (p *testPackage) finish() {
+	p.endWorkers()
 	p.took = time.Since(p.began)
 	close(p.done)
 }

@@ -351,7 +351,7 @@ func (c *checkFailure) report(w io.Writer, name string) {
 
 // replay runs the one attempt that a token holds.
 func (p *testPackage) replay(r *testResult) {
-	seed, tape, err := DecodeToken(p.t.Replay)
+	seed, tape, err := DecodeToken(r.replay)
 	if err != nil {
 		r.failed, r.out = true, err.Error()+"\n"
 		return
@@ -359,7 +359,7 @@ func (p *testPackage) replay(r *testResult) {
 	a := p.attempt(r, tape, seed)
 	r.out, r.failed = stripProtocol(a.output), a.failed || a.timedOut
 	if a.failed {
-		r.check = &checkFailure{inputs: 1, output: r.out, token: p.t.Replay}
+		r.check = &checkFailure{inputs: 1, output: r.out, token: r.replay}
 	}
 }
 
@@ -376,6 +376,7 @@ func (p *testPackage) search(r *testResult) {
 		}, cloneTape(tape), sig)
 		final := p.attempt(r, shrunk, seed)
 		r.check = &checkFailure{inputs: inputs, shrunk: count, output: stripProtocol(final.output), token: EncodeToken(seed, shrunk)}
+		r.failed, r.skip = true, false
 	}
 	done, hasDone := parseDone(first)
 	switch {

@@ -138,7 +138,7 @@ func (p *testPackage) run(r *testResult) {
 		return
 	}
 	defer groups.leave()
-	if p.t.Replay != "" {
+	if r.replay != "" {
 		p.replay(r)
 		return
 	}
