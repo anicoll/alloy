@@ -1,0 +1,44 @@
+// A value with a drop method holds its borrow until it is dropped. Once it has
+// been moved, the drop at the end of its scope does nothing, so it holds none.
+package main
+
+import "fmt"
+
+type DB struct{ log []string }
+
+type Tx struct{ d &DB }
+
+func (t mut Tx) drop() { fmt.Println("drop, log has", len(t.d.log)) }
+
+func (d mut DB) Begin() Tx { return Tx{d: d} }
+
+func (t own Tx) Commit() { fmt.Println("commit") }
+
+func (d mut DB) Add(s string) { d.log.append(s.clone()) }
+
+func branch(d mut DB, early bool) {
+	tx := d.Begin()
+	if early {
+		tx.Commit()
+		d.Add("after commit, in the branch")
+		return
+	}
+}
+
+func main() {
+	d := DB{log: []string{}}
+	tx := d.Begin()
+	tx.Commit()
+	d.Add("after commit")
+	other := d.Begin()
+	move(other)
+	d.Add("after move")
+	for i := 0; i < 2; i++ {
+		t := d.Begin()
+		t.Commit()
+		d.Add("in a loop")
+	}
+	branch(d, true)
+	branch(d, false)
+	fmt.Println(len(d.log))
+}

@@ -108,6 +108,9 @@ func (b *borrows) checkStmt(lv *liveness, s *lstate, st mir.Stmt, after flow.Bit
 		b.checkCall(s, st, held, where)
 	case *mir.Hold, *mir.Keep, *mir.Forget:
 	default:
+		if d, ok := st.(*mir.Drop); ok && b.gone[d] {
+			return
+		}
 		flow.Stmt(st, func(p mir.Place, a flow.Acc, _ *mir.Operand) {
 			if a == flow.Drop && !b.f.PlaceType(p).NeedsDrop() {
 				return
@@ -389,5 +392,5 @@ func (c *checker) checkBorrows() {
 	b := newBorrows(c)
 	b.checkLent()
 	b.solve()
-	b.checkAll(solveLiveness(c.f, c.g))
+	b.checkAll(solveLiveness(c.f, c.g, c.gone))
 }

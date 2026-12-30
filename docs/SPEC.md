@@ -409,6 +409,8 @@ The migration step adds an encode and decode timing check beside it.
     a borrow of the value it is called on, only what that value borrows.
 13. `drop` runs by itself. Calling `x.drop()` is an error; `move(x)` as a
     statement, or a narrower block, ends a value early.
+    Once a value has been moved on every path, the end of its scope drops
+    nothing, so it no longer holds what it borrowed.
 
 ## 6. Expressions and statements
 
