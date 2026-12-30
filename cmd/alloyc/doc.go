@@ -267,6 +267,12 @@ const usesUsage = "usage: alloyc doc -uses [-against file] [dir or import path]"
 
 var usesChain = regexp.MustCompile(` \(through [^)]*\)`)
 
+func sortLines(s string) string {
+	l := strings.SplitAfter(s, "\n")
+	slices.Sort(l)
+	return strings.Join(l, "")
+}
+
 // usesCommand prints what the public functions of a package were found to
 // use of the system, or how that differs from an earlier listing.
 func usesCommand(args []string) int {
@@ -312,7 +318,13 @@ func usesCommand(args []string) int {
 	if !slices.ContainsFunc(slices.Concat(p.Symbols, p.Hidden), func(s doc.Symbol) bool { return s.Kind == "func" || s.Kind == "method" }) {
 		fmt.Fprintf(os.Stderr, "alloyc: package %s has no public functions, so there is nothing to list\n", p.Name)
 	}
+	// A generic function that nothing instantiates has no code to look at. It
+	// is listed, so that -against sees one that is new.
 	now := p.UsesListing()
+	for _, name := range unknownUses {
+		now += name + ": not known, as the package doesn't use it\n"
+	}
+	now = sortLines(now)
 	if against == "" {
 		fmt.Print(diag.Escape(now))
 		return 0

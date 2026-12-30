@@ -41,8 +41,9 @@ comment has a `Uses:` line. A new std function that reaches the system needs tha
 line, and a new `extern func` a place in the table of `TestServices`.
 
 `check/funcuses.go` follows the same calls for one function at a time, for
-`alloyc doc -uses`. A function without a line there uses no services, so what
-it can't tell is "more may be used":
+`alloyc doc -uses`. A function without a line there uses no services, so what it
+can't tell is "more may be used". Generic functions have one limit, the last
+rule below.
 
 - Drops have no call in HIR. `check/funcneeds.go` lowers the program and reads
   them from MIR, where `lower` and `own` put them.
@@ -57,8 +58,13 @@ it can't tell is "more may be used":
   local variables are not followed.
 - A chain is a shortest one in the graph. It doesn't say who calls a literal, and
   may go through a branch that can't run.
-- What a generic function does with its type arguments' own `drop` is looked at
-  only for the types that the package uses it with.
+- A generator that the function is given runs its maker's body, when asked for
+  a value and when dropped.
+- One general rule about generic functions: a line speaks for the function's own
+  code, with the type arguments that the package gives it. What a caller's own
+  type brings to it (its `String`, `drop`, `clone`, `==`, hash) isn't counted,
+  so a generic function without a line may still run them. A method that it
+  calls through an interface constraint is marked.
 
 `-uses -against` compares the services and the "more may be used", not the
 chains.

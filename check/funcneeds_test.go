@@ -224,3 +224,58 @@ func TestFuncUsesWithErrors(t *testing.T) {
 		}
 	}
 }
+
+// What a channel or a task holds is dropped with it, and a func behind a shared
+// borrow of a handle can be replaced.
+func TestFuncUsesHandles(t *testing.T) {
+	funcUsesWant(t, `package main
+
+import (
+	"os"
+	"sync"
+)
+
+type Temp struct{ Path string }
+
+func (t mut Temp) drop() { _ = os.Remove(t.Path) }
+
+type Hook struct{ f func() }
+
+type Q struct{ c chan Temp }
+
+func DropChan(c own chan Temp) {}
+func DropChans(c own []chan Temp) {}
+func DropHolder(q own Q) {}
+func DropClone(c chan Temp) { d := c.clone(); _ = d }
+func DropTask(c own Task[Temp]) {}
+func Length(c chan Temp) int { return c.len() }
+func SetMutex(m Mutex[func()]) { m.set(own func() {}) }
+func WithMutex(m Mutex[Hook]) { m.with(func(h mut Hook) { h.f = own func() {} }) }
+func WriteRW(m sync.RWMutex[Hook]) { m.Write(func(h mut Hook) { h.f = own func() {} }) }
+func Receive(c chan func()) { c.recv() }
+
+func main() {}
+`, map[string]string{
+		"DropChan": "files", "DropChans": "files", "DropHolder": "files", "DropClone": "files",
+		"DropTask": "files", "Length": "",
+		"SetMutex": "?", "WithMutex": "?", "WriteRW": "?", "Receive": "?",
+	})
+}
+
+// A generator that is given runs its maker's body when asked for a value and
+// when dropped.
+func TestFuncUsesGivenGenerator(t *testing.T) {
+	funcUsesWant(t, `package main
+
+type H struct{ g Gen[int] }
+
+func Range(g own Gen[int]) int { t := 0; for v := range g { t += v }; return t }
+func Next(g mut Gen[int]) bool { return g.next().is_some() }
+func Field(h mut H) bool { return h.g.next().is_some() }
+func Drop(g own Gen[int]) {}
+func Through(g own Gen[int]) int { return Range(g) }
+func Keep(g own Gen[int]) Gen[int] { return g }
+
+func main() {}
+`, map[string]string{"Range": "?", "Next": "?", "Field": "?", "Drop": "?", "Through": "?", "Keep": ""})
+}
