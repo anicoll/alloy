@@ -140,3 +140,30 @@ func TestShapePatternWildcard(t *testing.T) {
 	fieldsRejects(t, src("x Shared[_]"), "Shared[_] never matches: a match looks through a shared value")
 	fieldsRejects(t, src("x G[_]"), "G needs 2 type arguments, got 1")
 }
+
+// A variable used in an unchecked arm by &mut, which the parser reads as a
+// type, or assigned there by the closure it is in.
+func TestShapePatternUsesMutAndCaptures(t *testing.T) {
+	const pre = "type P struct { N int; L []int }\nfunc fill(n mut int) { n = 3 }\nfunc run(g func()) { g() }\n"
+	for name, body := range map[string]string{
+		"&mut x":           `x := 0; match v { _ struct => { y := &mut x; fill(y) }, _ => {} }`,
+		"&mut p.x":         `p := P{}; match v { _ struct => { y := &mut p.N; fill(y) }, _ => {} }`,
+		"&mut p.x, deeper": `p := P{}; match v { _ struct => { y := &mut p.L; y.append(1) }, _ => {} }`,
+		"closure":          `calls := 0; run(func() { match v { _ struct => { calls += 1 }, _ => {} } })`,
+		"closure, if":      `calls := 0; run(func() { if _ struct := v { calls = 1 } })`,
+		"closure, ++":      `calls := 0; run(func() { run(func() { match v { _ struct => { calls++ }, _ => {} } }) })`,
+		"closure, append":  `xs := []int{}; run(func() { match v { _ struct => { xs = append(xs, 1) }, _ => {} } })`,
+	} {
+		for _, arg := range []string{"1", "P{}"} {
+			t.Run(name+" "+arg, func(t *testing.T) {
+				fieldsAccepts(t, pre+"func f[T any](v T) { "+body+" }\nfunc main() { f("+arg+") }")
+			})
+		}
+	}
+	// A variable of the closure itself is not a capture.
+	for _, arg := range []string{"1", "P{}"} {
+		t.Run("local of the closure "+arg, func(t *testing.T) {
+			fieldsRejects(t, pre+"func f[T any](v T) { run(func() { n := 0; match v { _ struct => { n = 1 }, _ => {} } }) }\nfunc main() { f("+arg+") }", "declared and not used: n")
+		})
+	}
+}

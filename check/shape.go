@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 
@@ -121,12 +122,13 @@ func (f *fn) shown(t *types.Type, fd types.Field) bool {
 
 // skipped counts what an arm that isn't checked names as used, so that nothing
 // is reported as unused for one type and needed for another. As in checked
-// code, assigning to a variable doesn't use it, unless a closure does it.
+// code, assigning to a variable doesn't use it, unless a closure does it: one
+// in the arm, or the one the arm is in.
 func (f *fn) skipped(nodes ...ast.Expr) {
 	var walk func(v reflect.Value, closure bool)
 	// target walks what is assigned to.
 	target := func(e ast.Expr, closure bool) {
-		if _, ok := e.(*ast.Ident); !ok || closure {
+		if id, ok := e.(*ast.Ident); !ok || closure || f.fromOutside(id.Name) {
 			walk(reflect.ValueOf(e), closure)
 		}
 	}
@@ -144,6 +146,14 @@ func (f *fn) skipped(nodes ...ast.Expr) {
 				if im := f.file.imports[n.Pkg]; im != nil {
 					im.used = true
 				}
+			case *ast.TypeExprE:
+				// The parser reads &mut x, and &mut p.x, as a type.
+				if r, ok := n.Type.(*ast.RefType); ok && r.Mut {
+					if t, ok := r.Elem.(*ast.NamedType); ok && t.Args == nil {
+						f.markUsed(&ast.Ident{Pos: t.Pos, Name: cmp.Or(t.Pkg, t.Name)})
+						return
+					}
+				}
 			case *ast.FuncLit:
 				closure = true
 			case *ast.IncDecStmt:
@@ -155,7 +165,7 @@ func (f *fn) skipped(nodes ...ast.Expr) {
 				}
 				for i, r := range n.Rhs {
 					// x = append(x, ..) doesn't use x either.
-					if c, ok := r.(*ast.Call); ok && !closure && len(n.Lhs) == len(n.Rhs) && appendsTo(c, n.Lhs[i]) {
+					if c, ok := r.(*ast.Call); ok && !closure && len(n.Lhs) == len(n.Rhs) && appendsTo(c, n.Lhs[i]) && !f.fromOutside(n.Lhs[i].(*ast.Ident).Name) {
 						walk(reflect.ValueOf(c.Fun), closure)
 						for _, a := range c.Args[1:] {
 							walk(reflect.ValueOf(a), closure)
@@ -184,13 +194,13 @@ func (f *fn) skipped(nodes ...ast.Expr) {
 	}
 }
 
-// noteArm records for an editor whether the arm that starts at pos is checked.
-func (f *fn) noteArm(pos ast.Pos, checked bool) {
+// noteArm records for an editor whether the arm at s is checked.
+func (f *fn) noteArm(s Span, checked bool) {
 	if c := f.c; c.ix != nil {
 		if c.arms == nil {
-			c.arms = map[ast.Pos]bool{}
+			c.arms = map[Span]bool{}
 		}
-		c.arms[pos] = c.arms[pos] || checked
+		c.arms[s] = c.arms[s] || checked
 	}
 }
 
@@ -210,6 +220,18 @@ func appendsTo(c *ast.Call, lhs ast.Expr) bool {
 	case *ast.Selector:
 		x, ok := fun.X.(*ast.Ident)
 		return ok && x.Name == "fmt" && fmtFuncs[fun.Name].dest == intoList
+	}
+	return false
+}
+
+// fromOutside reports whether name is a variable of a function around this one.
+func (f *fn) fromOutside(name string) bool {
+	for g := f; g != nil; g = g.parent {
+		for s := g.scope; s != nil; s = s.up {
+			if s.vars[name] != nil {
+				return g != f
+			}
+		}
 	}
 	return false
 }
