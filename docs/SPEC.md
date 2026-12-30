@@ -636,6 +636,10 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   whether it passed. What the part prints starts with its name. It is an ordinary
   call: parts run at the same time if tasks call it, as in `parallel`. `t.Fatal` and
   `t.Skip` in a part end the whole test.
+- In the std tree that `alloyc` was built from, `alloyc test` loads the files of a
+  std package from disk, with what only std may use. Anywhere else a package is
+  the program's own, whatever its name, also in a copy of std. A release binary
+  knows no std tree: to test std, build `alloyc` from it.
 - `t.Skip(why)` and `t.Skipf` end a test that can't be run here; `alloyc test` says
   how many there were, and why with `-v`. `t.TempDir()` makes a directory that is
   removed with the test.

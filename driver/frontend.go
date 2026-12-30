@@ -111,52 +111,23 @@ func stdNames() map[string]bool {
 	return names
 }
 
-// stdImportPathOfDir reports the std import path of a directory inside a
-// std tree: some "std" path segment followed by a suffix that is a std
-// package (std/strconv gives strconv, std/encoding/json gives
-// encoding/json). It scans segments of the cleaned path, then of the
-// absolute path, so relative, ./-prefixed, trailing-slash and "." forms
-// all classify the same way. The last matching segment wins.
-func stdImportPathOfDir(dir string, names map[string]bool) (string, bool) {
-	clean := filepath.Clean(dir)
-	candidates := []string{clean}
-	if abs, err := filepath.Abs(clean); err == nil && abs != clean {
-		candidates = append(candidates, abs)
-	}
-	for _, c := range candidates {
-		segs := strings.Split(c, string(filepath.Separator))
-		for i := len(segs) - 1; i >= 0; i-- {
-			if segs[i] != "std" || i+1 >= len(segs) {
-				continue
-			}
-			imp := strings.Join(segs[i+1:], "/")
-			if names[imp] {
-				return imp, true
-			}
-		}
-	}
-	return "", false
-}
-
-// resolveStdImport reports the std import path for files declaring
-// package pkg in directory dir. The declared package owns identity
-// and privilege; the path only keys the import path. First choice is
-// the std tree the directory sits in, when that import path's last
-// segment is pkg. Second choice is the unique std package whose last
-// segment is pkg, wherever the directory lives.
+// resolveStdImport reports the std import path of the package pkg in directory
+// dir. It has one only if dir is that package's own directory in the std tree
+// this compiler was built from, reached by whatever path: a directory's name,
+// or a std tree somewhere else, gives no std privilege.
 func (l *loader) resolveStdImport(dir, pkg string) (string, bool) {
-	if imp, ok := stdImportPathOfDir(dir, l.in.StdNames); ok && path.Base(imp) == pkg {
-		return imp, true
+	root := std.Dir()
+	here, err := os.Stat(dir)
+	if root == "" || err != nil {
+		return "", false
 	}
-	found := ""
-	count := 0
-	for imp := range l.in.StdNames {
-		if path.Base(imp) == pkg {
-			found, count = imp, count+1
+	for _, imp := range slices.Sorted(maps.Keys(l.in.StdNames)) {
+		if path.Base(imp) != pkg {
+			continue
 		}
-	}
-	if count == 1 {
-		return found, true
+		if there, err := os.Stat(filepath.Join(root, filepath.FromSlash(imp))); err == nil && os.SameFile(here, there) {
+			return imp, true
+		}
 	}
 	return "", false
 }
