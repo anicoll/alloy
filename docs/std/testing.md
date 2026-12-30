@@ -435,4 +435,8 @@ Pick draws one element of xs. It panics on an empty list.
 func (g mut Tape) Text(max int) string
 ```
 
-Text draws a string of at most max bytes, any byte values included.
+Text draws a string of valid UTF-8, at most max bytes long (bytes, as len
+counts them, not runes). Most runes are printable ASCII. The others are of two
+to four bytes, or ones that code often gets wrong: NUL, a newline, quotes, a
+backslash, a combining mark, a byte order mark, U+FFFD and U+10FFFF. A failing
+text shrinks toward "" and "a"s. For any bytes at all, use Bytes.

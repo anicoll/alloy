@@ -372,12 +372,57 @@ func (g mut Tape) Bytes(max int) []byte {
 	return out
 }
 
-// Text draws a string of at most max bytes, any byte values included.
+// Text draws a string of valid UTF-8, at most max bytes long (bytes, as len
+// counts them, not runes). Most runes are printable ASCII. The others are of two
+// to four bytes, or ones that code often gets wrong: NUL, a newline, quotes, a
+// backslash, a combining mark, a byte order mark, U+FFFD and U+10FFFF. A failing
+// text shrinks toward "" and "a"s. For any bytes at all, use Bytes.
 func (g mut Tape) Text(max int) string {
-	b := g.Bytes(max)
+	if max < 0 {
+		panic("testing: Tape.Text needs max >= 0")
+	}
+	n := int(g.below(uint64(max) + 1))
+	b := make([]byte, 0, n)
+	for i := 0; i < n; i++ {
+		r := string(g.__rune())
+		// One that doesn't fit in what is left of max is left out.
+		if len(r) <= max - len(b) {
+			for j := 0; j < len(r); j++ {
+				b.append(r[j])
+			}
+		}
+	}
 	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
 	forget(b)
 	return s
+}
+
+// __rune draws one rune of a Text. The smaller the draw, the simpler the rune:
+// 0 is 'a'.
+func (g mut Tape) __rune() rune {
+	d := g.next([7]uint64{}, 0)
+	k := int(d % 1000)
+	x := d / 1000
+	if k < 800 {
+		// Printable ASCII, counted from 'a' round to '`'.
+		return rune(32 + (uint64(k) + 65) % 95)
+	}
+	if k < 880 {
+		odd := [10]rune{0, '\n', '"', '\'', '\\', 0x301, 0xfeff, 0xfffd, 0x10ffff, ' '}
+		return odd[(k - 800) / 8]
+	}
+	if k < 920 {
+		return rune(0x80 + (x + 0x69) % 0x780) // two bytes, from é
+	}
+	if k < 960 {
+		// Three bytes, from 中, leaving out the surrogates.
+		r := 0x800 + (x + 0x462d) % 0xf000
+		if r >= 0xd800 {
+			r += 0x800
+		}
+		return rune(r)
+	}
+	return rune(0x10000 + (x + 0xf600) % 0x100000) // four bytes, from U+1F600
 }
 
 // Pick draws one element of xs. It panics on an empty list.
