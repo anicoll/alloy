@@ -19,9 +19,14 @@ type fn struct {
 	defers []*deferred
 	loops  int
 	conds  int // depth of conditionally executed code
-	pos    ast.Pos
-	early  map[*hir.Index]mir.Operand // indexes evaluated before their place
-	cold   map[*mir.Block]bool        // rarely entered
+	// forDefer are the variables that the next defer takes over, see hir.Let.
+	forDefer []mir.LocalID
+	// Where defers that go through references stand, and where references are
+	// pointed elsewhere, see checkPoints.
+	through, points []point
+	pos             ast.Pos
+	early           map[*hir.Index]mir.Operand // indexes evaluated before their place
+	cold            map[*mir.Block]bool        // rarely entered
 }
 
 // frame is a lexical scope: what to do when control leaves it.
@@ -63,6 +68,7 @@ func (l *lowerer) body(hf *hir.Func) {
 	if hf.Body != nil {
 		c.stmts(hf.Body.Stmts)
 	}
+	c.checkPoints()
 	if hf.Result.Kind == types.Void {
 		c.ret(false)
 	} else {

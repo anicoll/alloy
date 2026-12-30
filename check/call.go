@@ -1325,6 +1325,7 @@ func (f *fn) closureBody(e *ast.FuncLit, want *funcWant, lift, task, late bool) 
 		g.infers = true
 	}
 	g.runBody(params, lowered, body, nil)
+	g.hf.Body.Stmts = append(g.takes, g.hf.Body.Stmts...)
 	return g
 }
 
@@ -1622,22 +1623,37 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		f.info.loopDefer, f.info.again = true, true
 	}
 	lit, isLit := s.Call.Fun.(*ast.FuncLit)
+	call := f.deferPlaces(s.Call)
+	changed := 0 // the leading arguments that a builtin changes in place
 	if !isLit {
-		o := f.call(s.Call, nil)
+		o := f.call(call, nil)
 		if o.isBad(c) {
 			return
 		}
-		if call, ok := o.x.(*hir.Call); ok && home.defers == nil {
-			f.emit(&hir.Defer{Call: call, Pos: s.Pos})
+		h, ok := o.x.(*hir.Call)
+		if ok && home.defers == nil {
+			f.through = nil
+			for _, a := range h.Args {
+				if a.Type().Kind == types.Ref {
+					f.deferThrough(a)
+				}
+			}
+			f.emit(&hir.Defer{Call: h, Pos: s.Pos, Through: f.through})
 			return
 		}
-	}
-	if !isLit || len(s.Call.Args) > 0 && home.defers != nil {
-		call := s.Call
-		if !isLit {
-			call = f.deferArgs(call)
+		if !ok {
+			changed = f.builtinChanges(call)
 		}
-		lit = f.synthLit(s, s.Pos, &discard{call})
+	}
+	f.through = nil
+	if !isLit || len(call.Args) > 0 && home.defers != nil {
+		args := call
+		if !isLit {
+			args = f.deferArgs(call, changed)
+		} else if home.defers != nil {
+			args = f.deferLitArgs(lit, call)
+		}
+		lit = f.synthLit(s, s.Pos, &discard{args})
 	}
 	if home.defers != nil {
 		o := f.closure(lit, nil)
@@ -1651,7 +1667,8 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		f.emitCall(s.Pos, f.callMethod(home.defers, "append", []arg{{o: o}}, nil, s.Pos))
 		return
 	}
-	args := s.Call.Args
+	through := f.through
+	args := call.Args
 	if !isLit {
 		args = nil
 	}
@@ -1659,7 +1676,15 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 	if h == nil {
 		return
 	}
-	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos})
+	if isLit {
+		for _, a := range vals[len(vals)-len(args):] {
+			if a.Type().Kind == types.Ref {
+				f.deferThrough(a)
+			}
+		}
+		through = f.through
+	}
+	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos, Through: through})
 }
 
 // synthLit is the func literal that runs body for the go or defer statement at
@@ -1675,27 +1700,195 @@ func (f *fn) synthLit(key any, pos ast.Pos, body ast.Stmt) *ast.FuncLit {
 	return lit
 }
 
+// A deferred call changes places when the function ends, but which places is
+// settled by the defer statement, as in Go: the indices in them, and references
+// that calls return, are worked out there. deferPlaces does that for the
+// receiver and the arguments of call.
+func (f *fn) deferPlaces(call *ast.Call) *ast.Call {
+	out := *call
+	switch fun := call.Fun.(type) {
+	case *ast.Selector:
+		sel := *fun
+		sel.X = f.deferPlace(fun.X)
+		out.Fun = &sel
+	case *ast.Index:
+		if fo, _ := f.funcRef(fun.X); fo == nil { // fs[i](), not F[T]()
+			out.Fun = f.deferPlace(fun)
+		}
+	}
+	out.Args = append([]ast.Expr(nil), call.Args...)
+	for i, e := range out.Args {
+		if _, ok := e.(*ast.Call); ok {
+			out.Args[i] = f.deferValue(e, true, nil)
+		} else {
+			out.Args[i] = f.deferPlace(e)
+		}
+	}
+	return &out
+}
+
+// deferPlace is the place e with everything that finds it, apart from its
+// variables and fields, evaluated now.
+func (f *fn) deferPlace(e ast.Expr) ast.Expr {
+	switch e := e.(type) {
+	case *ast.Ident:
+		// A shared reference is just copied: the variable can then be
+		// pointed elsewhere.
+		if v := f.lookupVar(e.Name, e.Pos); v != nil && v.t.Kind == types.Ref && !v.t.Mut && v.up == nil {
+			return f.deferValue(e, false, nil)
+		}
+	case *ast.Selector:
+		x := *e
+		x.X = f.deferPlace(e.X)
+		return &x
+	case *ast.Unary:
+		if e.Op == "*" || e.Op == "&" {
+			x := *e
+			x.X = f.deferPlace(e.X)
+			return &x
+		}
+	case *ast.Index:
+		if fo, _ := f.funcRef(e.X); fo == nil && len(e.Args) == 1 {
+			x := *e
+			x.X = f.deferPlace(e.X)
+			x.Args = []ast.Expr{f.deferValue(e.Args[0], false, nil)}
+			return &x
+		}
+	case *ast.Slice:
+		x := *e
+		x.X = f.deferPlace(e.X)
+		if e.Lo != nil {
+			x.Lo = f.deferValue(e.Lo, false, nil)
+		}
+		if e.Hi != nil {
+			x.Hi = f.deferValue(e.Hi, false, nil)
+		}
+		return &x
+	case *ast.Call:
+		return f.deferValue(e, false, nil)
+	}
+	return e
+}
+
+// deferValue evaluates e now and names the value, as deferArgs does. With
+// refOnly it does so only for a reference. What it can't type on its own, a
+// constant that needs an expected type, is left for the call.
+func (f *fn) deferValue(e ast.Expr, refOnly bool, want *types.Type) ast.Expr {
+	if _, lit := e.(*ast.BasicLit); lit {
+		return e
+	}
+	var o *opd
+	n := len(f.c.d.Diags)
+	failed := false
+	f.quietly(func() {
+		o = f.argOpd(&arg{e: e}, want)
+		failed = len(f.c.d.Diags) != n
+	})
+	if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) || refOnly && o.t.Kind != types.Ref || failed {
+		return e
+	}
+	if name, ok := f.bindDeferred(o, e); ok {
+		return &ast.Ident{Pos: e.Position(), Name: name, Source: exprString(e)}
+	}
+	return e
+}
+
+func (f *fn) bindDeferred(o *opd, e ast.Expr) (string, bool) {
+	// The borrow checker names the local, other messages the variable.
+	h, let := f.hiddenLet("a deferred call", o)
+	// Where a function or literal has a defer in a loop, its deferred calls
+	// are closures, which hold what they read.
+	let.ForDefer = f.defers == nil
+	if h.v == nil {
+		return "", false // no value: the call itself is wrong
+	}
+	f.c.deferred++
+	name := fmt.Sprintf("$d%d", f.c.deferred)
+	f.bindHidden(name, h)
+	h.v.name = exprString(e)
+	h.v.give = f.defers != nil
+	return name, true
+}
+
 // deferArgs evaluates a deferred call's arguments now, as Go does, for calls
 // that are wrapped in a closure to run later. Constants stay, and so do places
-// that own storage, which the closure borrows.
-func (f *fn) deferArgs(call *ast.Call) *ast.Call {
+// that own storage and the first changed places, which the closure borrows.
+func (f *fn) deferArgs(call *ast.Call, changed int) *ast.Call {
 	out := *call
 	out.Args = append([]ast.Expr(nil), call.Args...)
 	for i, e := range out.Args {
 		o := f.argOpd(&arg{e: e}, nil)
-		if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) {
+		if o.isBad(f.c) || o.cv != nil || o.t == nil {
 			continue
 		}
-		h := f.hidden("d", o)
-		if h.v == nil {
-			continue // no value: the call itself is wrong
+		if o.place && (i < changed || !f.c.isCopy(o.t)) {
+			f.deferThrough(o.x)
+			continue
 		}
-		f.c.deferred++
-		name := fmt.Sprintf("$d%d", f.c.deferred)
-		f.bindHidden(name, h)
-		out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name}
+		if name, ok := f.bindDeferred(o, e); ok {
+			out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name, Source: exprString(e)}
+		}
 	}
 	return &out
+}
+
+// deferLitArgs evaluates the arguments of a func literal that a deferred call
+// in a list makes, which would otherwise be left to the closure. Those of mut
+// parameters name the places to change.
+func (f *fn) deferLitArgs(lit *ast.FuncLit, call *ast.Call) *ast.Call {
+	out := *call
+	out.Args = append([]ast.Expr(nil), call.Args...)
+	for i, e := range out.Args {
+		if _, fun := e.(*ast.FuncLit); !fun && i < len(lit.Type.Params) && lit.Type.Params[i].Mode != ast.ModeMut {
+			// The parameter's type says what Some(1) is.
+			var want *types.Type
+			f.quietly(func() { want = f.c.resolve(&f.tscope, lit.Type.Params[i].Type) })
+			out.Args[i] = f.deferValue(e, false, want)
+		}
+	}
+	return &out
+}
+
+// deferThrough notes the variable that a deferred call finds the place x by,
+// when it runs.
+func (f *fn) deferThrough(x hir.Expr) {
+	for {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Copy:
+			x = e.Place
+		case *hir.Field:
+			x = e.X
+		case *hir.Index:
+			x = e.X
+		case *hir.Deref:
+			x = e.X
+		case *hir.Var:
+			f.through = append(f.through, e.Local)
+			return
+		default:
+			return
+		}
+	}
+}
+
+// builtinChanges is how many of its leading arguments a builtin call changes.
+func (f *fn) builtinChanges(call *ast.Call) int {
+	id, ok := call.Fun.(*ast.Ident)
+	if !ok || f.hasVar(id.Name) || f.pkg != nil && f.pkg.objs[id.Name] != nil {
+		return 0
+	}
+	switch id.Name {
+	case "swap":
+		if len(call.Args) == 2 {
+			return 2
+		}
+		return 1
+	case "replace", "copy", "clear", "delete":
+		return 1
+	}
+	return 0
 }
 
 // deferList opens a function that has a defer in a loop: every deferred call

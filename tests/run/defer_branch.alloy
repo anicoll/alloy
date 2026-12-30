@@ -1,0 +1,131 @@
+// A deferred call in a branch keeps what it was given until the function
+// returns, whether the branch is taken or not, and drops it once.
+package main
+
+import "fmt"
+
+type R struct {
+	name string
+	n    int
+}
+
+func (r mut R) drop() { fmt.Println("drop", r.name, r.n) }
+
+func (r mut R) inc() {
+	r.n += 1
+	fmt.Println("inc", r.name, r.n)
+}
+
+func (r R) show() { fmt.Println("show", r.name, r.n) }
+
+func mk(n int) R {
+	fmt.Println("mk", n)
+	return R{"r" + "esource", n}
+}
+
+func text(n int) string {
+	fmt.Println("text", n)
+	return "text " + "number"
+}
+
+func at(i int) int {
+	fmt.Println("at", i)
+	return i
+}
+
+func get(xs mut []R, i int) &mut R { return xs[i] }
+
+func add(n mut int, by int) { n += by }
+
+func index(xs mut []R, i int, ok bool) {
+	if ok {
+		defer xs[i].inc()
+		defer add(xs[i].n, 5)
+		defer xs[i].show()
+		defer xs[len(xs)-1].inc()
+		defer func(r mut R) { r.n += 100 }(xs[at(1)])
+		fmt.Println("in")
+	}
+	fmt.Println("after the branch")
+}
+
+// A reference that a call returns is held until the function returns.
+func returned(xs mut []R, ok bool) {
+	if ok {
+		defer get(xs, at(0)).inc()
+		fmt.Println("in")
+	}
+	fmt.Println("after the branch")
+}
+
+func owned(ok bool) {
+	if ok {
+		defer mk(3).inc()
+		defer fmt.Println(text(1))
+		defer fmt.Println(mk(4).name, text(2))
+		{
+			defer fmt.Println("block", text(3))
+		}
+	}
+	fmt.Println("after the branch")
+}
+
+func nested(xs mut []R, a, b bool) int {
+	if a {
+		if b {
+			defer xs[at(0)].inc()
+			return 1
+		}
+		defer mk(7).show()
+	} else {
+		defer fmt.Println(text(4))
+	}
+	return 2
+}
+
+// An early return between the values and the defer statement.
+func early(n int) Result[int] {
+	if n > 0 {
+		defer fmt.Println(text(5), check(n)?)
+		return Ok(n)
+	}
+	return Ok(0)
+}
+
+func check(n int) Result[int] {
+	if n > 1 {
+		return Err(errorf("too big"))
+	}
+	return Ok(n)
+}
+
+func inLit(xs mut []R) {
+	f := func(ok bool) {
+		if ok {
+			defer xs[at(1)].inc()
+		}
+		fmt.Println("lit", ok)
+	}
+	f(false)
+	f(true)
+}
+
+func main() {
+	xs := []R{R{"a", 1}, R{"b", 2}}
+	for _, ok := range []bool{false, true, true} {
+		index(xs, 0, ok)
+		fmt.Println(xs[0].n, xs[1].n)
+		returned(xs, ok)
+		owned(ok)
+	}
+	for _, a := range []bool{false, true} {
+		for _, b := range []bool{false, true} {
+			fmt.Println(nested(xs, a, b))
+		}
+	}
+	for n := range 3 {
+		fmt.Println(early(n).is_ok())
+	}
+	inLit(xs)
+	fmt.Println(xs[0].n, xs[1].n)
+}

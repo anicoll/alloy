@@ -607,6 +607,7 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 				"clone where it is declared, so that it owns its value: " + v.name + " := .. .clone()"
 			return
 		case !v.t.Mut || isRef && o.t.Mut && v.param < 0:
+			f.repoint(v, p.pos)
 			if x := f.use(o, v.t, "variable "+v.name); x.Type() != c.bad {
 				f.emit(&hir.Assign{Place: p.x, Value: x, Pos: pos})
 			}
@@ -630,7 +631,27 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 	}
 	x := f.use(&oo, p.t, "the assignment to "+shortExprString(lhs))
 	if x.Type() != c.bad {
+		if _, whole := lhs.(*ast.Ident); whole && v != nil && v.t.Kind == types.Box && !p.box {
+			f.repoint(v, p.pos)
+		}
 		f.emit(&hir.Assign{Place: p.x, Value: x, Pos: pos})
+	}
+}
+
+// repoint records that the reference or box in v is about to be pointed
+// elsewhere, which a deferred call that goes through it forbids.
+func (f *fn) repoint(v *variable, pos ast.Pos) {
+	f.emit(&hir.Repoint{Local: v.local, Pos: pos})
+	// The variable that a closure captured changes too.
+	for o := f.captured(v); o != nil; o = f.captured(o) {
+		o.local.ClosurePoints = true
+	}
+}
+
+// repointPlace is repoint for swap and replace of a whole variable.
+func (f *fn) repointPlace(o *opd) {
+	if v := o.v; v != nil && (v.t.Kind == types.Box || v.t.Kind == types.Ref) && o.t == v.t {
+		f.repoint(v, o.pos)
 	}
 }
 

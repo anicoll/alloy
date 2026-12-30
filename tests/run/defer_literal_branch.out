@@ -1,0 +1,19 @@
+in inner 0
+inc a 2
+in 0
+n0
+inc a 3
+in inner 1
+in 1
+in local
+n1
+inc b 3
+local end 1
+local end 0
+in local
+local end 1
+local end 0
+in task
+n3
+end 1
+end 0

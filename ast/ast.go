@@ -203,6 +203,8 @@ type (
 	Ident struct {
 		Pos  Pos
 		Name string
+		// Source, of a name the checker made up, is the code it stands for.
+		Source string
 	}
 	// BasicLit: Text is the source text for numbers. Str is the decoded value of
 	// a string; Rune the decoded value of a rune.

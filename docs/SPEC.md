@@ -525,8 +525,20 @@ on the CPU and the optimiser. Nothing else is reordered.
 As in Go: `min`/`max` of floats give NaN if any argument is NaN and put -0
 below +0; index expressions on the left of an assignment are evaluated before
 the value; `defer` evaluates a call's arguments when it runs (arguments that own
-storage are borrowed until the function returns); a trailing comma may follow
-the last match arm.
+storage are borrowed until the function returns). A place that the deferred call
+changes, such as in `defer swap(a[i], a[j])` or `defer replace(s.n, 7)`, is
+changed where it is when the function ends: `defer` fixes its indices, its
+shared references and the references that calls return, which are then borrowed
+until the function returns. Its variables and fields are read when the call
+runs. So a `&mut` reference or `*T` variable that the call goes through can't be
+pointed elsewhere by assignment, `swap` or `replace` where that can run after the
+`defer`, and no such variable can be gone through if a func literal or local
+function does that to it. Nothing else is refused: a function given the variable
+as a `mut *T` parameter can still point it elsewhere, as can an assignment to a
+`*T` field on the way, and the call then finds its place in the new value. A
+place that the call reaches through a method call, as in
+`defer w.first().inc()`, borrows the method's whole receiver until the function
+returns. A trailing comma may follow the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and

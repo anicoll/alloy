@@ -1,0 +1,91 @@
+package main
+
+import "fmt"
+
+// A deferred call in a loop owns the temporaries it was given, and may give
+// them away. Each is dropped once.
+
+type R struct {
+	name string
+}
+
+func (r mut R) drop() { fmt.Println("drop", r.name) }
+
+func (r own R) finish() { fmt.Println("finish", r.name) }
+
+func (r R) peek() { fmt.Println("peek", r.name) }
+
+func open(name string, i int) R {
+	fmt.Println("open", name, i)
+	return R{fmt.Sprintf("%s%d", name, i)}
+}
+
+func take(r own R) { fmt.Println("take", r.name) }
+
+// keep doesn't use what it owns up.
+func keep(r own R, n int) { fmt.Println("keep", r.name, n) }
+
+func rm(i int) Result[void] {
+	fmt.Println("rm", i)
+	return Ok()
+}
+
+func try(i int) Result[R] { return Ok(open("try", i)) }
+
+func some(i int) Option[R] { return Some(open("some", i)) }
+
+func inLoop(n int) {
+	fmt.Println("-- loop", n)
+	for i := range n {
+		defer open("finish", i).finish()
+		defer take(open("take", i))
+		defer keep(open("keep", i), i)
+		defer open("peek", i).peek()
+		defer rm(i).unwrap()
+		defer try(i).unwrap().peek()
+		defer some(i).expect("none").finish()
+		defer take(some(i + 10).unwrap())
+		defer func(r own R) { take(move(r)) }(open("lit", i))
+		defer func(r R, i int) { fmt.Println("borrowed", r.name, i) }(open("arg", i), i*2)
+		defer func(o Option[int8]) { fmt.Println("option", o) }(Some(1))
+	}
+	fmt.Println("body")
+}
+
+func beside(ok bool) {
+	fmt.Println("-- beside", ok)
+	for i := range 2 {
+		defer fmt.Println("end", i)
+		if ok {
+			defer open("branch", i).finish()
+			defer take(open("branchtake", i))
+		}
+	}
+	defer open("after", 0).finish()
+	defer take(open("aftertake", 0))
+	if ok {
+		defer open("if", 0).finish()
+		defer func(r own R) { take(move(r)) }(open("iflit", 0))
+	}
+	fmt.Println("body")
+}
+
+func early(n int) Result[void] {
+	fmt.Println("-- early", n)
+	for i := range n {
+		defer open("early", i).finish()
+		if i == 1 {
+			return Err(errorf("stop"))
+		}
+	}
+	defer take(open("never", 0))
+	return Ok()
+}
+
+func main() {
+	inLoop(2)
+	inLoop(0)
+	beside(true)
+	beside(false)
+	fmt.Println(early(3).is_err())
+}

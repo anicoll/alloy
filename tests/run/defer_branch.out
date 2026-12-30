@@ -1,0 +1,76 @@
+after the branch
+1 2
+after the branch
+after the branch
+at 1
+in
+after the branch
+inc b 103
+show a 1
+inc a 7
+7 103
+at 0
+in
+after the branch
+inc a 8
+mk 3
+text 1
+mk 4
+text 2
+text 3
+after the branch
+block text number
+resource text number
+drop resource 4
+text number
+inc resource 4
+drop resource 4
+at 1
+in
+after the branch
+inc b 204
+show a 8
+inc a 14
+14 204
+at 0
+in
+after the branch
+inc a 15
+mk 3
+text 1
+mk 4
+text 2
+text 3
+after the branch
+block text number
+resource text number
+drop resource 4
+text number
+inc resource 4
+drop resource 4
+text 4
+text number
+2
+text 4
+text number
+2
+mk 7
+show resource 7
+drop resource 7
+2
+at 0
+inc a 16
+1
+true
+text 5
+text number 1
+true
+text 5
+false
+lit false
+at 1
+lit true
+inc b 205
+16 205
+drop a 16
+drop b 205

@@ -1,0 +1,13 @@
+// error: a deferred call can't go through p: a func literal or local function points it elsewhere
+package main
+
+type C struct{ v int }
+
+func (c mut C) inc() { c.v += 1 }
+
+func main() {
+	p := box(C{1})
+	set := func() { p = box(C{2}) }
+	defer p.inc()
+	set()
+}
