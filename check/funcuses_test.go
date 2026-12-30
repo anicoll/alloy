@@ -1792,6 +1792,54 @@ func LiveCall(f func()) {
 	}
 }
 
+func DeadVarCall(f func()) {
+	b := false
+	if b {
+		f()
+	}
+}
+
+func LiveVarCall(f func()) {
+	b := true
+	if b {
+		f()
+	}
+}
+
+func ReassignedVarCall(f func()) {
+	b := false
+	b = true
+	if b {
+		f()
+	}
+}
+
+func TwoHopVarCall(f func()) {
+	b := false
+	c := b
+	if c {
+		f()
+	}
+}
+
+func CapturedMutVarCall(f func()) {
+	b := false
+	g := func() { b = true }
+	g()
+	if b {
+		f()
+	}
+}
+
+func ElseDeadVarCall(f func()) {
+	b := true
+	if b {
+		_ = 1
+	} else {
+		f()
+	}
+}
+
 func HelperEnv() { _ = os.Getenv("X") }
 
 func TopDead() { DeadCall(func() { HelperEnv() }) }
@@ -1799,6 +1847,18 @@ func TopDead() { DeadCall(func() { HelperEnv() }) }
 func TopElseDead() { ElseDead(func() { HelperEnv() }) }
 
 func TopLive() { LiveCall(func() { HelperEnv() }) }
+
+func TopDeadVar() { DeadVarCall(func() { HelperEnv() }) }
+
+func TopLiveVar() { LiveVarCall(func() { HelperEnv() }) }
+
+func TopReassignedVar() { ReassignedVarCall(func() { HelperEnv() }) }
+
+func TopTwoHopVar() { TwoHopVarCall(func() { HelperEnv() }) }
+
+func TopCapturedMutVar() { CapturedMutVarCall(func() { HelperEnv() }) }
+
+func TopElseDeadVar() { ElseDeadVarCall(func() { HelperEnv() }) }
 
 func main() {}
 `)
@@ -1810,6 +1870,21 @@ func main() {}
 		before(t, chain, "main.HelperEnv", "os.Getenv")
 		chain = get(t, found, f, "TopLive").Via["env"]
 		before(t, chain, "main.LiveCall", "main.HelperEnv")
+		chain = get(t, found, f, "TopDeadVar").Via["env"]
+		absent(t, chain, "main.DeadVarCall")
+		before(t, chain, "main.HelperEnv", "os.Getenv")
+		chain = get(t, found, f, "TopLiveVar").Via["env"]
+		before(t, chain, "main.LiveVarCall", "main.HelperEnv")
+		chain = get(t, found, f, "TopReassignedVar").Via["env"]
+		before(t, chain, "main.ReassignedVarCall", "main.HelperEnv")
+		chain = get(t, found, f, "TopTwoHopVar").Via["env"]
+		absent(t, chain, "main.TwoHopVarCall")
+		before(t, chain, "main.HelperEnv", "os.Getenv")
+		chain = get(t, found, f, "TopCapturedMutVar").Via["env"]
+		before(t, chain, "main.CapturedMutVarCall", "main.HelperEnv")
+		chain = get(t, found, f, "TopElseDeadVar").Via["env"]
+		absent(t, chain, "main.ElseDeadVarCall")
+		before(t, chain, "main.HelperEnv", "os.Getenv")
 	})
 }
 

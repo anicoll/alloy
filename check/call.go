@@ -550,19 +550,19 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 			// too. Exactly a parameter of this function, it is
 			// explained by that parameter, so a caller that supplied
 			// a literal for it does not inherit the unknown. Anything
-			// else that is not literal-origin — an alias local of a
-			// parameter, a func from a field, an index or a match
-			// binding — is opaque outright: no parameter explains it,
-			// and the literal's body is never walked here. A literal
-			// (a func literal, a named function, a local holding one,
-			// or a composite literal whose callable parts are all
-			// literals) passes instead: its body funcUses walks
-			// through a dep edge. A non-terminal callee that calls a
-			// func value it was given is opaque itself, which reaches
-			// this function through the call edge without a seed here.
+			// else that is not a literal func value — an alias local
+			// of a parameter, a func from a field, an index, a match
+			// binding, or a composite literal — is opaque outright:
+			// no parameter explains it, and the literal's body is
+			// never walked here. A literal func value (a func
+			// literal, a named function, or a local holding one)
+			// passes instead: its body funcUses walks through a dep
+			// edge. A non-terminal callee that calls a func value it
+			// was given is opaque itself, which reaches this
+			// function through the call edge without a seed here.
 			if pi, ok := f.paramIndex(o); ok {
 				c.seedIndirectParam(f.hf, pi)
-			} else if !f.isLiteralFunc(o) && !isLiteralComposite(o) {
+			} else if !f.isLiteralFunc(o) {
 				c.seedIndirectRest(f.hf)
 			}
 		}
@@ -708,77 +708,6 @@ done:
 		return false
 	}
 	return o.clo == cloPure || o.clo == cloMut
-}
-
-// isLiteralComposite reports whether o is written here as a composite
-// literal whose callable parts are all literal-origin (see
-// exprLiteralOrigin). A composite that arrives in a variable is not one:
-// its parts were assembled elsewhere, out of this sight.
-func isLiteralComposite(o *opd) bool {
-	if o == nil || o.x == nil {
-		return false
-	}
-	return exprLiteralOrigin(o.x)
-}
-
-// exprLiteralOrigin reports whether x is a value written here whose
-// callable parts, if any, are all literals: a func literal or named
-// function, a zero value, or a composite literal of such parts. A
-// variable, a field, a call result and anything else assembled elsewhere
-// is not, however literal it may in fact be.
-func exprLiteralOrigin(x hir.Expr) bool {
-	for x != nil {
-		switch e := x.(type) {
-		case *hir.Borrow:
-			x = e.Place
-		case *hir.Deref:
-			x = e.X
-		case *hir.Temp:
-			x = e.X
-		case *hir.BoxNew:
-			x = e.X
-		case *hir.BlockExpr:
-			if len(e.Block.Stmts) > 0 || e.Value == nil {
-				return false
-			}
-			x = e.Value
-		case *hir.FuncRef, *hir.Closure, *hir.Const:
-			return true
-		case *hir.Repeat:
-			return e.X == nil || exprLiteralOrigin(e.X)
-		case *hir.StructLit:
-			for _, fld := range e.Fields {
-				if typeMayCall(fld.Type()) && !exprLiteralOrigin(fld) {
-					return false
-				}
-			}
-			return true
-		case *hir.EnumLit:
-			for _, a := range e.Args {
-				if typeMayCall(a.Type()) && !exprLiteralOrigin(a) {
-					return false
-				}
-			}
-			return true
-		case *hir.ListLit:
-			for _, el := range e.Elems {
-				if typeMayCall(el.Type()) && !exprLiteralOrigin(el) {
-					return false
-				}
-			}
-			return true
-		case *hir.ArrayLit:
-			for _, el := range e.Elems {
-				if typeMayCall(el.Type()) && !exprLiteralOrigin(el) {
-					return false
-				}
-			}
-			return true
-		default:
-			return false
-		}
-	}
-	return false
 }
 
 // directTarget unwraps a func value that is directly a known function: a

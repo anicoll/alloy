@@ -1372,6 +1372,10 @@ func (c *checker) paramCallKind(hf *hir.Func, idx int) int {
 		}
 	}
 	param := hf.Params[idx]
+	constLocals := constBoolLocals(hf.Body)
+	constCond := func(x hir.Expr) (bool, bool) {
+		return constBoolExpr(x, constLocals, map[*hir.Local]bool{})
+	}
 	kind := paramCallNone
 	var walk func(v reflect.Value, dead bool)
 	walk = func(v reflect.Value, dead bool) {
@@ -1384,7 +1388,7 @@ func (c *checker) paramCallKind(hf *hir.Func, idx int) int {
 			}
 			switch e := v.Interface().(type) {
 			case *hir.IfStmt:
-				cb, isConst := constBoolExpr(e.Cond)
+				cb, isConst := constCond(e.Cond)
 				walk(reflect.ValueOf(e.Cond), dead)
 				if e.Then != nil {
 					walk(reflect.ValueOf(e.Then), dead || (isConst && !cb))
@@ -1394,7 +1398,7 @@ func (c *checker) paramCallKind(hf *hir.Func, idx int) int {
 				}
 				return
 			case *hir.If:
-				cb, isConst := constBoolExpr(e.Cond)
+				cb, isConst := constCond(e.Cond)
 				walk(reflect.ValueOf(e.Cond), dead)
 				if e.Then != nil {
 					walk(reflect.ValueOf(e.Then), dead || (isConst && !cb))
@@ -1406,7 +1410,7 @@ func (c *checker) paramCallKind(hf *hir.Func, idx int) int {
 			case *hir.Loop:
 				bodyDead := dead
 				if e.Cond != nil {
-					cb, isConst := constBoolExpr(e.Cond)
+					cb, isConst := constCond(e.Cond)
 					walk(reflect.ValueOf(e.Cond), dead)
 					bodyDead = dead || (isConst && !cb)
 				}
@@ -1471,17 +1475,137 @@ func (c *checker) paramCallKind(hf *hir.Func, idx int) int {
 	return kind
 }
 
+// constBoolLocals is the first pass for constBoolExpr: the Let
+// initializers of body for locals bound exactly once there — one Let, no
+// Assign anywhere in the body, no other binding (LetTuple, pattern), and
+// no mut borrow of the local (a &mut escape, or a closure capturing it by
+// mut borrow, may rewrite it unseen). Anything else is absent, so a
+// condition on it reads as unknown, never as a constant.
+func constBoolLocals(body *hir.Block) map[*hir.Local]hir.Expr {
+	inits := map[*hir.Local]hir.Expr{}
+	tainted := map[*hir.Local]bool{}
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
+		if !v.IsValid() {
+			return
+		}
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() {
+				return
+			}
+			switch e := v.Interface().(type) {
+			case *hir.Let:
+				if e.Local != nil {
+					if _, dup := inits[e.Local]; dup {
+						tainted[e.Local] = true
+					} else {
+						inits[e.Local] = e.Init
+					}
+				}
+			case *hir.LetTuple:
+				for _, l := range e.Locals {
+					if l != nil {
+						tainted[l] = true
+					}
+				}
+			case *hir.BindPat:
+				if e.Local != nil {
+					tainted[e.Local] = true
+				}
+			case *hir.Assign:
+				if loc := varLocalExpr(e.Place); loc != nil {
+					tainted[loc] = true
+				}
+			case *hir.Borrow:
+				if e.Mut {
+					if loc := varLocalExpr(e.Place); loc != nil {
+						tainted[loc] = true
+					}
+				}
+			case *hir.Closure:
+				for _, a := range e.Captured {
+					if b, ok := a.(*hir.Borrow); ok && b.Mut {
+						if loc := varLocalExpr(b.Place); loc != nil {
+							tainted[loc] = true
+						}
+					}
+				}
+				return
+			case *hir.Func:
+				return
+			}
+			if v.Type() == reflect.TypeOf(&hir.Func{}) || v.Elem().Type().PkgPath() == "github.com/anicoll/alloy/types" {
+				return
+			}
+			if v.Elem().Kind() == reflect.Struct {
+				walk(v.Elem())
+			}
+			return
+		}
+		switch v.Kind() {
+		case reflect.Interface:
+			if !v.IsNil() {
+				walk(v.Elem())
+			}
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < v.Len(); i++ {
+				walk(v.Index(i))
+			}
+		case reflect.Struct:
+			if v.Type() == reflect.TypeOf(hir.BindPat{}) && v.CanInterface() {
+				if bp, ok := v.Interface().(hir.BindPat); ok && bp.Local != nil {
+					tainted[bp.Local] = true
+				}
+			}
+			vt := v.Type()
+			for i := 0; i < v.NumField(); i++ {
+				if vt.Field(i).IsExported() {
+					walk(v.Field(i))
+				}
+			}
+		}
+	}
+	walk(reflect.ValueOf(body))
+	for loc := range tainted {
+		delete(inits, loc)
+	}
+	return inits
+}
+
 // constBoolExpr reports the constant boolean value of x, through temps,
-// conversions, bare blocks and negations, when x is one.
-func constBoolExpr(x hir.Expr) (bool, bool) {
+// conversions, bare blocks, negations and place reads (copy, move, borrow,
+// deref), when x is one. A Var resolves through locals (see
+// constBoolLocals) to its single Let initializer, recursively, so
+// `b := false; if b` and `c := b; if c` fold as the literal does.
+func constBoolExpr(x hir.Expr, locals map[*hir.Local]hir.Expr, visiting map[*hir.Local]bool) (bool, bool) {
 	for x != nil {
 		switch e := x.(type) {
 		case *hir.Const:
 			b, ok := e.V.(bool)
 			return b, ok
+		case *hir.Var:
+			if e.Local == nil || visiting[e.Local] {
+				return false, false
+			}
+			init, ok := locals[e.Local]
+			if !ok {
+				return false, false
+			}
+			visiting[e.Local] = true
+			b, isConst := constBoolExpr(init, locals, visiting)
+			delete(visiting, e.Local)
+			return b, isConst
 		case *hir.Temp:
 			x = e.X
 		case *hir.Conv:
+			x = e.X
+		case *hir.Copy:
+			x = e.Place
+		case *hir.Move:
+			x = e.Place
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
 			x = e.X
 		case *hir.BlockExpr:
 			if e.Block == nil || len(e.Block.Stmts) > 0 || e.Value == nil {
@@ -1492,7 +1616,7 @@ func constBoolExpr(x hir.Expr) (bool, bool) {
 			if e.Op != "!" {
 				return false, false
 			}
-			b, ok := constBoolExpr(e.X)
+			b, ok := constBoolExpr(e.X, locals, visiting)
 			return !b, ok
 		default:
 			return false, false
