@@ -603,3 +603,174 @@ func main() {
 	}
 	_ = math.MaxFloat64
 }
+
+// Random Parse and arithmetic cases against Go, many to a run: operands
+// of edge limbs and random precisions for the arithmetic, and random text
+// in every base, with exponents, underscores and long tails, for Parse.
+func TestFloatRandomAgainstGo(t *testing.T) {
+	bin := buildAlloy(t, `package main
+
+import (
+	"fmt"
+	"math/big"
+	"os"
+	"strconv"
+)
+
+func num(s string) int {
+	return strconv.Atoi(s).unwrap()
+}
+
+func modeOf(s string) big.RoundingMode {
+	if s == "1" { return big.RoundingMode.ToNearestAway }
+	if s == "2" { return big.RoundingMode.ToZero }
+	if s == "3" { return big.RoundingMode.AwayFromZero }
+	if s == "4" { return big.RoundingMode.ToNegativeInf }
+	if s == "5" { return big.RoundingMode.ToPositiveInf }
+	return big.RoundingMode.ToNearestEven
+}
+
+func flt(m string, prec int, exp int) big.Float {
+	var z big.Float
+	z.SetPrec(prec)
+	z.SetInt(big.SetString(m, 16).unwrap())
+	var out big.Float
+	out.SetMantExp(z.clone(), exp)
+	return out
+}
+
+func main() {
+	for i := 1; i < len(os.Args); {
+		var z big.Float
+		z.SetPrec(num(os.Args[i+1]))
+		z.SetMode(modeOf(os.Args[i+2]))
+		if os.Args[i] == "parse" {
+			ok := z.Parse(os.Args[i+4], num(os.Args[i+3])).is_ok()
+			i += 5
+			if !ok {
+				fmt.Println("err")
+				continue
+			}
+		} else {
+			x := flt(os.Args[i+3], num(os.Args[i+4]), num(os.Args[i+5]))
+			y := flt(os.Args[i+6], num(os.Args[i+7]), num(os.Args[i+8]))
+			op := os.Args[i]
+			if op == "add" { z.Add(x.clone(), y.clone()) }
+			if op == "mul" { z.Mul(x.clone(), y.clone()) }
+			if op == "quo" { z.Quo(x.clone(), y.clone()) }
+			i += 9
+		}
+		fmt.Println(z.Text('b', 0), z.Prec(), int(z.Acc()), z.Signbit())
+	}
+}
+`)
+	rng := rand.New(rand.NewSource(3))
+	modes := []big.RoundingMode{big.ToNearestEven, big.ToNearestAway, big.ToZero, big.AwayFromZero, big.ToNegativeInf, big.ToPositiveInf}
+	precs := []uint{1, 2, 24, 53, 63, 64, 65, 128, 192, 256, 512}
+	var args []string
+	var cases []string
+	var want []string
+	add := func(z *big.Float, ok bool, c ...string) {
+		args = append(args, c...)
+		cases = append(cases, strings.Join(c, " "))
+		if !ok {
+			want = append(want, "err")
+			return
+		}
+		want = append(want, fmt.Sprintf("%s %d %d %v", z.Text('b', 0), z.Prec(), z.Acc(), z.Signbit()))
+	}
+	for i := 0; i < 1500; i++ {
+		zp, mode := precs[rng.Intn(len(precs))], rng.Intn(len(modes))
+		op := []string{"add", "mul", "quo"}[i%3]
+		xp, yp := precs[rng.Intn(len(precs))], precs[rng.Intn(len(precs))]
+		x, y := edgeInt(rng, 5), edgeInt(rng, 3)
+		if y.Sign() == 0 {
+			y.SetInt64(3)
+		}
+		if i%2 == 0 && op == "quo" {
+			// An exact quotient.
+			xp, yp = zp, zp
+			half := int(zp)/2 + 1
+			y.Rsh(y, uint(max(0, y.BitLen()-half)))
+			if y.Sign() == 0 {
+				y.SetInt64(3)
+			}
+			q := edgeInt(rng, 5)
+			x.Mul(q.Rsh(q, uint(max(0, q.BitLen()-half))), y)
+		}
+		xe, ye := rng.Intn(200)-100, rng.Intn(200)-100
+		mk := func(m *big.Int, p uint, e int) *big.Float {
+			return new(big.Float).SetMantExp(new(big.Float).SetPrec(p).SetInt(m), e)
+		}
+		xv, yv := mk(x, xp, xe), mk(y, yp, ye)
+		if op == "quo" && yv.Sign() == 0 {
+			op = "mul"
+		}
+		z := new(big.Float).SetPrec(zp).SetMode(modes[mode])
+		switch op {
+		case "add":
+			z.Add(xv, yv)
+		case "mul":
+			z.Mul(xv, yv)
+		case "quo":
+			z.Quo(xv, yv)
+		}
+		add(z, true, op, fmt.Sprint(zp), fmt.Sprint(mode), x.Text(16), fmt.Sprint(xp), fmt.Sprint(xe), y.Text(16), fmt.Sprint(yp), fmt.Sprint(ye))
+	}
+	pick := func(s ...string) string { return s[rng.Intn(len(s))] }
+	digits := func(base int) string {
+		all := "0123456789abcdef"
+		n := 1 + rng.Intn(6)
+		if rng.Intn(4) == 0 {
+			n = 20 + rng.Intn(40)
+		}
+		zeros := rng.Intn(4) == 0
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			c := all[rng.Intn(base)]
+			if zeros && i > 0 && i < n-1 {
+				c = '0'
+			}
+			b.WriteByte(c)
+			if rng.Intn(20) == 0 {
+				b.WriteByte('_')
+			}
+		}
+		return b.String()
+	}
+	for i := 0; i < 2000; i++ {
+		zp, mode := precs[rng.Intn(len(precs))], rng.Intn(len(modes))
+		base := []int{0, 0, 0, 2, 8, 10, 16}[rng.Intn(7)]
+		db, s := base, pick("", "-", "+")
+		if base == 0 {
+			db = []int{2, 8, 10, 10, 16}[rng.Intn(5)]
+			s += map[int]string{2: "0b", 8: "0o", 10: "", 16: "0x"}[db]
+		}
+		s += digits(db)
+		if rng.Intn(2) == 0 {
+			s += "." + digits(db)
+		}
+		if rng.Intn(2) == 0 {
+			s += pick("e", "p") + pick("", "+", "-") + strconv.Itoa(rng.Intn(400))
+			if rng.Intn(10) == 0 {
+				s += "_" + strconv.Itoa(rng.Intn(9))
+			}
+		}
+		if rng.Intn(30) == 0 {
+			s += pick("_", "x", ".", "e")
+		}
+		z := new(big.Float).SetPrec(zp).SetMode(modes[mode])
+		_, _, err := z.Parse(s, base)
+		add(z, err == nil, "parse", fmt.Sprint(zp), fmt.Sprint(mode), fmt.Sprint(base), s)
+	}
+	out, err := exec.Command(bin, args...).Output()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	got := strings.Split(string(out), "\n")
+	for i := range want {
+		if i >= len(got) || got[i] != want[i] {
+			t.Fatalf("%s: got %q, want %q", cases[i], gotAt(got, i), want[i])
+		}
+	}
+}
