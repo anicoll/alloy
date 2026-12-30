@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"go/constant"
 	"go/token"
 	"math"
@@ -396,7 +397,7 @@ func exprString(e ast.Expr) string {
 	case nil:
 		return ""
 	case *ast.Ident:
-		return e.Name
+		return cmp.Or(e.Source, e.Name)
 	case *ast.BasicLit:
 		if e.Kind == ast.StringLit && len(e.Text) == 0 {
 			return "\"" + e.Str + "\""
@@ -486,7 +487,7 @@ func (w *cappedExprWriter) writeExpr(e ast.Expr) {
 	switch e := e.(type) {
 	case nil:
 	case *ast.Ident:
-		w.writeString(e.Name)
+		w.writeString(cmp.Or(e.Source, e.Name))
 	case *ast.BasicLit:
 		if e.Kind == ast.StringLit && len(e.Text) == 0 {
 			w.writeString("\"")

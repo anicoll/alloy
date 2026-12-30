@@ -1,0 +1,12 @@
+// error: can't point p elsewhere: a deferred call above uses what it points to
+package main
+
+type C struct{ v int }
+
+func (c mut C) inc() { c.v += 1 }
+
+func main() {
+	p, q := box(C{1}), box(C{2})
+	defer p.inc()
+	swap(p, q)
+}

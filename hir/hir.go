@@ -100,6 +100,9 @@ type Local struct {
 	Name string
 	Type *types.Type
 	Pos  ast.Pos
+	// ClosurePoints: a func literal or local function points this reference or
+	// box elsewhere, at a time that isn't known.
+	ClosurePoints bool
 }
 
 // ---- expressions ----
@@ -407,6 +410,9 @@ type (
 		// Extend: Temps inside Init live as long as Local does (to the end of the
 		// enclosing block), because Local may borrow from them.
 		Extend bool
+		// ForDefer: the next Defer in this block reads Local when its call
+		// runs, so Local is dropped after that and not at the end of the block.
+		ForDefer bool
 	} // Init nil: declared, not yet set
 	// LetTuple evaluates Init, a Tuple or Struct value, and moves its parts into Locals.
 	// A nil local means that part is dropped at once.
@@ -455,7 +461,16 @@ type (
 	Defer struct {
 		Call Expr
 		Pos  ast.Pos
+		// Through are the references and boxes by which the call finds places
+		// when it runs, so none may be pointed elsewhere after this.
+		Through []*Local
 	} // arguments are evaluated now: Call's Args are values
+	// Repoint says that what follows points Local, a reference or box,
+	// elsewhere.
+	Repoint struct {
+		Local *Local
+		Pos   ast.Pos
+	}
 )
 
 // Label identifies a loop or block; compare by pointer.

@@ -502,10 +502,15 @@ below +0; index expressions on the left of an assignment are evaluated before
 the value; `defer` evaluates a call's arguments when it runs (arguments that own
 storage are borrowed until the function returns). A place that the deferred call
 changes, such as in `defer swap(a[i], a[j])` or `defer replace(s.n, 7)`, is
-changed where it is when the function ends: `defer` fixes its indices and the
-references that calls return, and the variables and fields in it are read then,
-so a variable in it that is a reference or a `*T` can't be pointed elsewhere
-afterwards. A trailing comma may follow the last match arm.
+changed where it is when the function ends: `defer` fixes its indices, its
+shared references and the references that calls return, which are then borrowed
+until the function returns. Its variables and fields are read when the call
+runs. So a `&mut` reference or `*T` variable that the call goes through can't be
+assigned, swapped or replaced to point elsewhere where that can run after the
+`defer`, and no such variable can be gone through if a func literal or local
+function does that to it. Passing a `*T` variable to a `mut *T` parameter and
+assigning a `*T` field on the way aren't refused: the call then finds its place
+in the new value. A trailing comma may follow the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and

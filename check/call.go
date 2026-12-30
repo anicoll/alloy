@@ -1617,18 +1617,20 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		}
 		h, ok := o.x.(*hir.Call)
 		if ok && home.defers == nil {
+			f.through = nil
 			for _, a := range h.Args {
 				if a.Type().Kind == types.Ref {
 					f.deferThrough(a)
 				}
 			}
-			f.emit(&hir.Defer{Call: h, Pos: s.Pos})
+			f.emit(&hir.Defer{Call: h, Pos: s.Pos, Through: f.through})
 			return
 		}
 		if !ok {
 			changed = f.builtinChanges(call)
 		}
 	}
+	f.through = nil
 	if !isLit || len(call.Args) > 0 && home.defers != nil {
 		args := call
 		if !isLit {
@@ -1648,6 +1650,7 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		f.emitCall(s.Pos, f.callMethod(home.defers, "append", []arg{{o: o}}, nil, s.Pos))
 		return
 	}
+	through := f.through
 	args := call.Args
 	if !isLit {
 		args = nil
@@ -1656,7 +1659,15 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 	if h == nil {
 		return
 	}
-	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos})
+	if isLit {
+		for _, a := range vals[len(vals)-len(args):] {
+			if a.Type().Kind == types.Ref {
+				f.deferThrough(a)
+			}
+		}
+		through = f.through
+	}
+	f.emit(&hir.Defer{Call: &hir.Call{T: ht(h.Result, s.Pos), Fn: h, Args: vals}, Pos: s.Pos, Through: through})
 }
 
 // synthLit is the func literal that runs body for the go or defer statement at
@@ -1703,6 +1714,12 @@ func (f *fn) deferPlaces(call *ast.Call) *ast.Call {
 // variables and fields, evaluated now.
 func (f *fn) deferPlace(e ast.Expr) ast.Expr {
 	switch e := e.(type) {
+	case *ast.Ident:
+		// A shared reference is just copied: the variable can then be
+		// pointed elsewhere.
+		if v := f.lookupVar(e.Name, e.Pos); v != nil && v.t.Kind == types.Ref && !v.t.Mut && v.up == nil {
+			return f.deferValue(e, false)
+		}
 	case *ast.Selector:
 		x := *e
 		x.X = f.deferPlace(e.X)
@@ -1749,20 +1766,24 @@ func (f *fn) deferValue(e ast.Expr, refOnly bool) ast.Expr {
 	if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) || refOnly && o.t.Kind != types.Ref || len(f.c.d.Diags) != n {
 		return e
 	}
-	if name, ok := f.bindDeferred(o); ok {
-		return &ast.Ident{Pos: e.Position(), Name: name}
+	if name, ok := f.bindDeferred(o, e); ok {
+		return &ast.Ident{Pos: e.Position(), Name: name, Source: exprString(e)}
 	}
 	return e
 }
 
-func (f *fn) bindDeferred(o *opd) (string, bool) {
-	h := f.hidden("d", o)
+func (f *fn) bindDeferred(o *opd, e ast.Expr) (string, bool) {
+	// The borrow checker names the local, other messages the variable.
+	h, let := f.hiddenLet("a deferred call", o)
+	// In a loop the deferred calls are closures, which hold what they read.
+	let.ForDefer = f.top().defers == nil
 	if h.v == nil {
 		return "", false // no value: the call itself is wrong
 	}
 	f.c.deferred++
 	name := fmt.Sprintf("$d%d", f.c.deferred)
 	f.bindHidden(name, h)
+	h.v.name = exprString(e)
 	return name, true
 }
 
@@ -1781,16 +1802,15 @@ func (f *fn) deferArgs(call *ast.Call, changed int) *ast.Call {
 			f.deferThrough(o.x)
 			continue
 		}
-		if name, ok := f.bindDeferred(o); ok {
-			out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name}
+		if name, ok := f.bindDeferred(o, e); ok {
+			out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name, Source: exprString(e)}
 		}
 	}
 	return &out
 }
 
 // deferThrough notes the variable that a deferred call finds the place x by,
-// when it runs. A reference or box in it must not be pointed elsewhere after
-// the defer statement, which would change the place.
+// when it runs.
 func (f *fn) deferThrough(x hir.Expr) {
 	for {
 		switch e := x.(type) {
@@ -1805,11 +1825,7 @@ func (f *fn) deferThrough(x hir.Expr) {
 		case *hir.Deref:
 			x = e.X
 		case *hir.Var:
-			top := f.top()
-			if top.through == nil {
-				top.through = map[*hir.Local]bool{}
-			}
-			top.through[e.Local] = true
+			f.through = append(f.through, e.Local)
 			return
 		default:
 			return

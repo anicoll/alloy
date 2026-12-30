@@ -37,10 +37,10 @@ type fn struct {
 	inGo    bool // checking the callee and arguments of a go statement
 	inScope int  // depth of scope { } blocks
 	inLoop  int
-	noLend  int                 // inside the arguments of go or defer
-	defers  *opd                // the hidden list, when there are defers in loops
-	nclo    int                 // closures so far, on the outermost function
-	through map[*hir.Local]bool // see deferThrough, on the outermost function
+	noLend  int          // inside the arguments of go or defer
+	defers  *opd         // the hidden list, when there are defers in loops
+	nclo    int          // closures so far, on the outermost function
+	through []*hir.Local // see deferThrough, of the defer being checked
 	iota    *int
 	named   *localFunc // f is the body of a local function
 	defines []string   // the names on the left of the declaration being checked
@@ -313,13 +313,19 @@ func (f *fn) declare(name string, t *types.Type, pos ast.Pos) *variable {
 
 // hidden is a variable the source doesn't have. It's emitted with its value.
 func (f *fn) hidden(name string, o *opd) *opd {
+	v, _ := f.hiddenLet(name, o)
+	return v
+}
+
+func (f *fn) hiddenLet(name string, o *opd) (*opd, *hir.Let) {
 	x := f.bindValue(o)
 	t := x.Type()
 	l := &hir.Local{Name: name, Type: t, Pos: o.pos}
-	f.emit(&hir.Let{Local: l, Init: x, Pos: o.pos, Extend: t.HoldsBorrow()})
+	let := &hir.Let{Local: l, Init: x, Pos: o.pos, Extend: t.HoldsBorrow()}
+	f.emit(let)
 	v := f.synthVar(l)
 	v.clo, v.borrows, v.window, v.ro = o.clo, o.borrows, o.window, ""
-	return v
+	return v, let
 }
 
 // synthVar is the operand for a local without a source variable.
@@ -626,15 +632,18 @@ func orDefault(s, d string) string {
 	return s
 }
 
-func (f *fn) isCapture(v *variable) bool {
+func (f *fn) isCapture(v *variable) bool { return f.captured(v) != nil }
+
+// captured is the variable of an enclosing function that v stands for, or nil.
+func (f *fn) captured(v *variable) *variable {
 	for g := f; g != nil; g = g.parent {
-		for _, w := range g.caps {
+		for o, w := range g.caps {
 			if w == v {
-				return true
+				return o
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 // canMutate checks that a place may be changed, reporting why not.

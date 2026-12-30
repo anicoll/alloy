@@ -246,7 +246,9 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 		}
 		ref = "the return value"
 	} else if holder > 0 {
-		if n := b.f.Locals[holder].Name; n != "" {
+		if n := b.f.Locals[holder].Name; n == "a deferred call" {
+			ref = n
+		} else if n != "" {
 			ref = fmt.Sprintf("%q", n)
 		}
 		if u := b.laterUse(where, mir.LocalID(holder)); u.Line != 0 {
