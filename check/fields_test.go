@@ -98,7 +98,7 @@ func main() {
 		fmt.Println(f.value, x)
 		match f.value { s string => { fmt.Println(s) }, _ => {} }
 	}
-}
+}`)
 }
 
 func TestFieldsBreakContinueReturn(t *testing.T) {
