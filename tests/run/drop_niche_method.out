@@ -1,0 +1,10 @@
+struct true
+drop empty
+drop full 7
+drop empty
+tuple 1
+drop empty
+drop full 8
+list 2
+drop full 9
+drop empty
