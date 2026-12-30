@@ -101,7 +101,7 @@ func (f *fn) fieldsCall(e ast.Expr) (string, *ast.Call, bool) {
 	if !ok || id.Name != "fields" && id.Name != "variants" {
 		return "", nil, false
 	}
-	if f.hasVar(id.Name) {
+	if f.hasVar(id.Name) || f.c.isTypeName(&f.tscope, id.Name) {
 		return "", nil, false
 	}
 	if fo, _ := f.funcRef(call.Fun); fo != nil {
@@ -339,9 +339,6 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 			visible = append(visible, i)
 		}
 	}
-	if kind == "fields" && assigns {
-		f.constructCheck(pos, base, visible)
-	}
 
 	place = f.operandOnce(place, pos)
 	n := len(visible)
@@ -443,26 +440,6 @@ func (f *fn) stablePlace(x hir.Expr) bool {
 		}
 	}
 	return false
-}
-
-// constructCheck reports a construction loop whose receiver or a skipped
-// field has no zero value, once, at the call.
-func (f *fn) constructCheck(pos ast.Pos, base *types.Type, visible []int) {
-	c := f.c
-	if c.hasZero(base) {
-		return
-	}
-	seen := map[int]bool{}
-	for _, i := range visible {
-		seen[i] = true
-	}
-	for i, fd := range base.Named.Fields {
-		if !seen[i] && !c.hasZero(fd.Type) {
-			f.errf(pos, "fields: %s can't be constructed: the field %s is not in the loop and has no zero value", c.ts(base), fd.Name)
-			return
-		}
-	}
-	f.errf(pos, "fields: %s has no zero value, so a fields loop can't construct it", c.ts(base))
 }
 
 // variantsRound checks one variant round: a match on the receiver place

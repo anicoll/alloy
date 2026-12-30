@@ -5,10 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anicoll/alloy/ast"
-	"github.com/anicoll/alloy/diag"
 	"github.com/anicoll/alloy/hir"
-	"github.com/anicoll/alloy/parser"
 )
 
 func fieldsAccepts(t *testing.T, src string) {
@@ -211,31 +208,29 @@ func main() { u := U{A: 1}; x := fields(u); fmt.Println(x) }`,
 	fieldsRejects(t, `type E enum { A }
 func main() { e := E.A; for f := range variants(e) { f.value = f.value } }`,
 		"variants: can't assign to f.value: a variants loop is read only")
-	fieldsRejects(t, `type Mode enum { On; Off }
-type NZ struct { M Mode; Name string }
-func set(v mut NZ) { for f := range fields(v) { f.value = f.value } }
-func main() { }`,
-		"has no zero value, so a fields loop can't construct it")
 	fieldsRejects(t, `type U struct { A int }
 func main() { u := U{A: 1}; for i, f := range fields(u) { fmt.Println(i, f.name) } }`,
 		"a fields loop gives one variable")
 }
 
-func TestFieldsSkippedFieldNoZero(t *testing.T) {
-	in := library(t)
-	var d diag.List
-	dep := "package dep\n\ntype Mode enum { On; Off }\n\ntype W struct { Name string; mode Mode }\n\nfunc Make() W { return W{Name: \"a\", mode: Mode.On} }\n"
-	main := "package main\n\nimport \"dep\"\n\nfunc set(v mut dep.W) { for f := range fields(v) { f.value = f.value } }\n\nfunc main() { set(dep.Make()) }\n"
-	in.User["dep"] = []*ast.File{parser.ParseFile("dep.alloy", []byte(dep), &d)}
-	in.User[""] = []*ast.File{parser.ParseFile("t.alloy", []byte(main), &d)}
-	if d.HasErrors() {
-		t.Fatalf("parse: %s", text(&d))
+// Assigning to the fields of a complete value constructs nothing, so a struct
+// with no zero value will do.
+func TestFieldsAssignWithoutZero(t *testing.T) {
+	fieldsAccepts(t, `type Mode enum { On; Off }
+type NZ struct { M Mode; Name string }
+func set(v mut NZ) {
+	for f := range fields(v) {
+		match f.value {
+			s string => { s = "b" },
+			_ => {}
+		}
 	}
-	Check(in, &d)
-	errs := text(&d)
-	if !strings.Contains(errs, "the field mode is not in the loop and has no zero value") {
-		t.Errorf("want skipped-field error, got:\n%s", errs)
-	}
+}
+func main() { v := NZ{M: Mode.On, Name: "a"}; set(v); fmt.Println(v.Name) }`)
+	fieldsRejects(t, `type Mode enum { On; Off }
+type NZ struct { M Mode; Name string }
+func main() { var v NZ; for f := range fields(v) { fmt.Println(f.name) } }`,
+		"has no zero value")
 }
 
 // walkHIR visits every hir node reachable from v, descending only through

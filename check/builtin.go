@@ -83,6 +83,10 @@ func init() {
 }
 
 func (f *fn) builtinFor(name string) builtinFn {
+	// A type called fields or variants converts, as before there were loops.
+	if (name == "fields" || name == "variants") && f.c.isTypeName(&f.tscope, name) {
+		return nil
+	}
 	if b := builtins[name]; b != nil {
 		return b
 	}

@@ -293,9 +293,8 @@ It cannot have fields moved out (§5, §6).
 Assigning to `f.value` needs a mutable place.
 It follows the ordinary assignment rules (§5).
 Construction is a zero value plus assignment in the loop over a mutable value.
-Construction of a receiver type with no zero value is an error at the call (§4).
-A skipped field with no zero value is an error at the call when the loop assigns
-fields. This mirrors `Decode` (§7).
+A receiver type with no zero value can't be constructed, because declaring one
+without its fields is an error (§4). A loop may still assign its fields.
 
 `variants(v)` is read only in v1.
 Each round binds `f.name` to the variant name and `f.tag` to the empty string.
@@ -309,6 +308,11 @@ It matches when that type is the subject type at instantiation.
 This holds when the subject type is an enclosing type argument.
 It also holds when the subject is `f.value` in a fields round, whose type
 is concrete in that round.
+The same holds when that subject type is an interface: an arm for a type the
+interface can never hold is dropped, and the other arms test the value's type
+when it runs, as usual.
+An arm that names a box type, such as `w *W`, matches the box itself. Without
+one, a boxed subject is matched by what it holds.
 An arm for another type is still type-checked in that instantiation.
 The checker drops it from the compiled body and keeps no dependency on it.
 Exhaustiveness is judged on the live arms of that instantiation.
