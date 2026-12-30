@@ -45,9 +45,12 @@ type Options struct {
 	funcUses    *map[ast.Pos]check.FuncUse // filled in by way of check.Input, for Document
 	tests       bool                       // include _test.alloy files and replace main
 	countAllocs bool                       // test builds: count allocations (testing.MaxAllocs, allocs/op)
-	testNames   []string                   // filled in by the frontend when tests is set
-	benchNames  []string
-	link        []string // the C libraries, filled in by the frontend
+	// A test build at -O0 by default goes up to -O1 if it calls MaxAllocs, and
+	// says in raisedForAllocs that it did.
+	raiseForAllocs, raisedForAllocs bool
+	testNames                       []string // filled in by the frontend when tests is set
+	benchNames                      []string
+	link                            []string // the C libraries, filled in by the frontend
 
 	Stdout, Stderr io.Writer
 }
