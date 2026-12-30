@@ -212,9 +212,10 @@ type checker struct {
 	// caller at all, and as what.
 	callArgs map[callEdge]*callArgsRec
 	pend     []pendCall
-	// candCache and stubCovCache memoize ifaceCandidates and stubCovered
-	// for one funcUses run; they are set there and cleared on return.
-	candCache    map[*types.Type][]*types.Type
+	// candCache and stubCovCache memoize ifaceCandidates (with its
+	// blocked flag) and stubCovered for one funcUses run; they are set
+	// there and cleared on return.
+	candCache    map[*types.Type]candEntry
 	stubCovCache map[callEdge]bool
 	// ifaceStubs is, for a dispatch stub, the interface it dispatches for,
 	// and ifaceStubIdx its method's index in that interface's method list,

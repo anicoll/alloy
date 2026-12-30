@@ -1971,3 +1971,173 @@ func main() {}
 		}
 	}
 }
+
+// TestFuncUsesUninstantiatedGenericBlocks: a generic implementer that
+// nothing in the program instantiates never becomes a candidate (its
+// receiver resolves only half-way), yet a caller may still supply it, so
+// it blocks clean coverage outright. Without the generic type at all,
+// the same dispatch over the same pure candidates stays covered.
+func TestFuncUsesUninstantiatedGenericBlocks(t *testing.T) {
+	get := func(found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+
+	t.Run("never-instantiated generic implementer blocks", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+type Inner interface { Work() }
+
+type Svc interface {
+	Work()
+	Name() string
+}
+
+type PureSvc struct{ n int }
+
+func (p PureSvc) Work() { _ = p.n }
+
+func (p PureSvc) Name() string { return "pure" }
+
+type Box[T Inner] struct{ v T }
+
+func (b Box[T]) Work() { b.v.Work() }
+
+func (b Box[T]) Name() string { return "box" }
+
+func SeedPure() Svc { return PureSvc{n: 1} }
+
+func RunAll(xs []Svc) {
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() { _ = SeedPure() }
+`)
+		if fu := get(found, f, "RunAll"); !fu.Unknown {
+			t.Errorf("RunAll = %+v, want unknown", fu)
+		}
+		if fu := get(found, f, "SeedPure"); fu.Unknown || len(fu.Services) != 0 {
+			t.Errorf("SeedPure = %+v, want known and no services", fu)
+		}
+	})
+
+	t.Run("no generic implementer stays covered", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+type Svc interface {
+	Work()
+	Name() string
+}
+
+type PureSvc struct{ n int }
+
+func (p PureSvc) Work() { _ = p.n }
+
+func (p PureSvc) Name() string { return "pure" }
+
+func SeedPure() Svc { return PureSvc{n: 1} }
+
+func RunAll(xs []Svc) {
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() { _ = SeedPure() }
+`)
+		if fu := get(found, f, "RunAll"); fu.Unknown || len(fu.Services) != 0 {
+			t.Errorf("RunAll = %+v, want known and no services", fu)
+		}
+	})
+
+	t.Run("generic alias candidate still blocks", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+type Inner interface { Work() }
+
+type Svc interface {
+	Work()
+	Name() string
+}
+
+type PureInner struct{ n int }
+
+func (p PureInner) Work() { _ = p.n }
+
+type Box[T Inner] struct{ v T }
+
+func (b Box[T]) Work() { b.v.Work() }
+
+func (b Box[T]) Name() string { return "box" }
+
+type BoxAlias = Box[PureInner]
+
+func SeedAlias() Svc { return BoxAlias{v: PureInner{n: 1}} }
+
+func RunAll(xs []Svc) {
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() { _ = SeedAlias() }
+`)
+		if fu := get(found, f, "RunAll"); !fu.Unknown {
+			t.Errorf("RunAll = %+v, want unknown", fu)
+		}
+	})
+
+	t.Run("embedded generic field candidate still blocks", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+type Inner interface { Work() }
+
+type Svc interface {
+	Work()
+	Name() string
+}
+
+type PureInner struct{ n int }
+
+func (p PureInner) Work() { _ = p.n }
+
+type Box[T Inner] struct{ v T }
+
+func (b Box[T]) Work() { b.v.Work() }
+
+func (b Box[T]) Name() string { return "box" }
+
+type WrapField[T Inner] struct { b Box[T] }
+
+func (w WrapField[T]) Work() { w.b.Work() }
+
+func (w WrapField[T]) Name() string { return "wrap" }
+
+type WrapEmbed struct { Box[PureInner] }
+
+func SeedWrapField() Svc { return WrapField[PureInner]{b: Box[PureInner]{v: PureInner{n: 1}}} }
+
+func SeedWrapEmbed() Svc { return WrapEmbed{Box: Box[PureInner]{v: PureInner{n: 1}}} }
+
+func RunAll(xs []Svc) {
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() {
+	_ = SeedWrapField()
+	_ = SeedWrapEmbed()
+}
+`)
+		if fu := get(found, f, "RunAll"); !fu.Unknown {
+			t.Errorf("RunAll = %+v, want unknown", fu)
+		}
+	})
+}

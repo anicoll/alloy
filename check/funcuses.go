@@ -158,7 +158,15 @@ func (c *checker) cleanCoveredStubs(svc map[*hir.Func]uint16, unkRest map[*hir.F
 		}
 		bm := info.all[k]
 		name := bm.d.Name
-		cands := c.ifaceCandidates(t)
+		// An enumeration blocked by a never-instantiated generic
+		// implementer grants no coverage at all: a caller may supply
+		// a value of that generic type, boxed downstream, whose
+		// methods were never checked here (see
+		// ifaceCandidatesBlocked).
+		cands, blocked := c.ifaceCandidatesBlocked(t)
+		if blocked {
+			continue
+		}
 		if len(cands) == 0 {
 			continue
 		}
@@ -273,23 +281,41 @@ func sameType(a, b *types.Type) bool {
 	return true
 }
 
+// candEntry is one memoized candidate enumeration: the candidate types,
+// and whether an uninstantiated generic implementer blocks clean
+// coverage for the interface (see ifaceCandidatesUncached).
+type candEntry struct {
+	list    []*types.Type
+	blocked bool
+}
+
 // ifaceCandidates are the types that could be boxed as the interface t in
 // this program: the concrete types of its vtables, the types boxed as it
 // anywhere, and every type that has all its methods.
 func (c *checker) ifaceCandidates(t *types.Type) []*types.Type {
-	if c.candCache != nil {
-		if out, ok := c.candCache[t]; ok {
-			return out
-		}
-	}
-	out := c.ifaceCandidatesUncached(t)
-	if c.candCache != nil {
-		c.candCache[t] = out
-	}
-	return out
+	list, _ := c.ifaceCandidatesBlocked(t)
+	return list
 }
 
-func (c *checker) ifaceCandidatesUncached(t *types.Type) []*types.Type {
+// ifaceCandidatesBlocked is ifaceCandidates with the enumeration's
+// blocked flag: some generic type that implements t was never
+// instantiated here, so its (half-resolved) receiver never became a
+// candidate at all. A caller may still supply such a value, so clean
+// coverage must not be granted on the candidate list alone.
+func (c *checker) ifaceCandidatesBlocked(t *types.Type) ([]*types.Type, bool) {
+	if c.candCache != nil {
+		if out, ok := c.candCache[t]; ok {
+			return out.list, out.blocked
+		}
+	}
+	list, blocked := c.ifaceCandidatesUncached(t)
+	if c.candCache != nil {
+		c.candCache[t] = candEntry{list, blocked}
+	}
+	return list, blocked
+}
+
+func (c *checker) ifaceCandidatesUncached(t *types.Type) ([]*types.Type, bool) {
 	seen := map[*types.Type]bool{}
 	var out []*types.Type
 	add := func(x *types.Type) {
@@ -312,8 +338,9 @@ func (c *checker) ifaceCandidatesUncached(t *types.Type) []*types.Type {
 	}
 	info := c.ifaces[t]
 	if info == nil {
-		return out
+		return out, false
 	}
+	blocked := false
 	for _, bm := range info.all {
 		for _, fo := range c.methods[bm.d.Name] {
 			if fo.recv == nil || fo.pkg == nil {
@@ -321,17 +348,45 @@ func (c *checker) ifaceCandidatesUncached(t *types.Type) []*types.Type {
 			}
 			// A generic receiver resolves half-way without its type
 			// arguments, which must not become errors of the program.
+			// When it does not resolve at all and its origin is a
+			// generic type, the implementer was never instantiated
+			// here: it never becomes a candidate, so the candidate
+			// list alone would wrongly grant clean coverage over a
+			// dispatch a caller may supply it to. The blocked flag
+			// records it for cleanCoveredStubs.
 			n := len(c.d.Diags)
 			cand := c.resolve(&tscope{pkg: fo.pkg, file: fo.file}, fo.recv)
+			isBad := cand == c.bad
+			generic := isBad && c.recvGeneric(fo)
 			ok := cand != c.bad && !seen[cand] && c.implementsAll(cand, t, info)
 			c.d.Diags = c.d.Diags[:n]
+			if generic {
+				blocked = true
+			}
 			if !ok {
 				continue
 			}
 			add(cand)
 		}
 	}
-	return out
+	return out, blocked
+}
+
+// recvGeneric reports whether fo's receiver type names a generic type
+// declaration (one with type parameters), as genericOrigin does for a
+// resolved type. It is the syntactic fallback for a receiver that only
+// resolves half-way, without its type arguments.
+func (c *checker) recvGeneric(fo *funcObj) bool {
+	generic := false
+	walkType(fo.recv, func(nt *ast.NamedType) {
+		if generic {
+			return
+		}
+		if o, ok := c.lookupType(&tscope{pkg: fo.pkg, file: fo.file}, nt, false).(*typeObj); ok && o.d != nil && len(o.d.TypeParams) > 0 {
+			generic = true
+		}
+	})
+	return generic
 }
 
 // implementsAll reports whether cand has every method of the interface, as
@@ -1031,7 +1086,7 @@ func varLocalExpr(x hir.Expr) *hir.Local {
 // are theirs, and what they call below the note does not reach their callers.
 func (c *checker) funcUses() map[ast.Pos]FuncUse {
 	out := map[ast.Pos]FuncUse{}
-	c.candCache = map[*types.Type][]*types.Type{}
+	c.candCache = map[*types.Type]candEntry{}
 	c.stubCovCache = map[callEdge]bool{}
 	defer func() { c.candCache, c.stubCovCache = nil, nil }()
 	var nodes []*hir.Func
