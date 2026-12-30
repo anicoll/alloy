@@ -14,10 +14,12 @@ func keep(b []byte, path string) Result[string] {
 	return Ok(fmt.Sprint(s, " | ", string(c)))
 }
 
-func parts(s string, path string) Result[void] {
+// before is the text of s in memory of its own. Whether a map shows what another
+// call wrote to the file differs between systems, so the texts are compared.
+func parts(s string, before string, path string) Result[void] {
 	words := strings.Split(s, " ")
 	os.WriteFile(path, []byte("old contents"))?
-	fmt.Println(words)
+	fmt.Println(strings.Join(words, " ") == before)
 	return Ok()
 }
 
@@ -30,6 +32,7 @@ func main() Result[void] {
 	c := m.Bytes().clone()
 	fmt.Println(keep(m.Bytes(), path)?)
 	fmt.Println(s, "|", string(c))
-	parts(string(m.Bytes()), path)?
+	before := fmt.Sprint(string(m.Bytes()))
+	parts(string(m.Bytes()), before, path)?
 	return Ok()
 }
