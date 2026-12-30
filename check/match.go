@@ -326,7 +326,7 @@ func (f *fn) ifPattern(s *ast.IfStmt) bool {
 		b := f.block(func() { elseTerm = f.stmt(s.Else) })
 		els = f.stmtsExpr(b, elseTerm, s.Pos)
 	}
-	f.matchPattern(s.Pat, s.X, s.Pos, func() hir.Expr {
+	f.matchPattern(s.Pat, s.X, s.Pos, s.Then, func() hir.Expr {
 		b, t := f.stmtBlock(s.Then)
 		term = t
 		return f.stmtsExpr(b, t, s.Pos)
@@ -335,11 +335,11 @@ func (f *fn) ifPattern(s *ast.IfStmt) bool {
 }
 
 // matchPattern emits a match with one pattern and an else arm.
-func (f *fn) matchPattern(p ast.Pattern, x ast.Expr, pos ast.Pos, then func() hir.Expr, els hir.Expr) {
+func (f *fn) matchPattern(p ast.Pattern, x ast.Expr, pos ast.Pos, block *ast.Block, then func() hir.Expr, els hir.Expr) {
 	c := f.c
 	sx, t, src := f.subject(x, []ast.Pattern{p})
 	if tm := f.typeMatcher(sx, t, src, []ast.Pattern{p}); tm != nil {
-		f.emit(&hir.BlockStmt{Block: f.block(func() { tm.single(p, pos, then, els) })})
+		f.emit(&hir.BlockStmt{Block: f.block(func() { tm.single(p, pos, block, then, els) })})
 		return
 	}
 	f.push()

@@ -68,35 +68,88 @@ func (f *fn) shown(t *types.Type, fd types.Field) bool {
 }
 
 // skipped counts what an arm that isn't checked names as used, so that nothing
-// is reported as unused for one type and needed for another.
+// is reported as unused for one type and needed for another. As in checked
+// code, assigning to a variable doesn't use it, unless a closure does it.
 func (f *fn) skipped(nodes ...ast.Expr) {
-	var walk func(v reflect.Value)
-	walk = func(v reflect.Value) {
+	var walk func(v reflect.Value, closure bool)
+	// target walks what is assigned to.
+	target := func(e ast.Expr, closure bool) {
+		if _, ok := e.(*ast.Ident); !ok || closure {
+			walk(reflect.ValueOf(e), closure)
+		}
+	}
+	walk = func(v reflect.Value, closure bool) {
 		switch v.Kind() {
 		case reflect.Interface, reflect.Pointer:
 			if v.IsNil() {
 				return
 			}
-			if id, ok := v.Interface().(*ast.Ident); ok {
-				f.markUsed(id)
+			switch n := v.Interface().(type) {
+			case *ast.Ident:
+				f.markUsed(n)
+				return
+			case *ast.NamedType: // the package is a string, not an Ident
+				if im := f.file.imports[n.Pkg]; im != nil {
+					im.used = true
+				}
+			case *ast.FuncLit:
+				closure = true
+			case *ast.IncDecStmt:
+				target(n.X, closure)
+				return
+			case *ast.AssignStmt:
+				for _, l := range n.Lhs {
+					target(l, closure)
+				}
+				for i, r := range n.Rhs {
+					// x = append(x, ..) doesn't use x either.
+					if c, ok := r.(*ast.Call); ok && !closure && len(n.Lhs) == len(n.Rhs) && appendsTo(c, n.Lhs[i]) {
+						walk(reflect.ValueOf(c.Fun), closure)
+						for _, a := range c.Args[1:] {
+							walk(reflect.ValueOf(a), closure)
+						}
+						continue
+					}
+					walk(reflect.ValueOf(r), closure)
+				}
 				return
 			}
-			walk(v.Elem())
+			walk(v.Elem(), closure)
 		case reflect.Struct:
 			for i := range v.NumField() {
 				if v.Type().Field(i).IsExported() {
-					walk(v.Field(i))
+					walk(v.Field(i), closure)
 				}
 			}
 		case reflect.Slice:
 			for i := range v.Len() {
-				walk(v.Index(i))
+				walk(v.Index(i), closure)
 			}
 		}
 	}
 	for _, n := range nodes {
-		walk(reflect.ValueOf(n))
+		walk(reflect.ValueOf(n), false)
 	}
+}
+
+// appendsTo reports whether c is append, or fmt.Append and its kin, onto the
+// variable lhs.
+func appendsTo(c *ast.Call, lhs ast.Expr) bool {
+	id, ok := lhs.(*ast.Ident)
+	if !ok || len(c.Args) == 0 {
+		return false
+	}
+	if a, ok := c.Args[0].(*ast.Ident); !ok || a.Name != id.Name {
+		return false
+	}
+	switch fun := c.Fun.(type) {
+	case *ast.Ident:
+		return fun.Name == "append"
+	case *ast.Selector:
+		x, ok := fun.X.(*ast.Ident)
+		return ok && x.Name == "fmt" && fmtFuncs[fun.Name].dest == intoList
+	}
+	return false
 }
 
 func (f *fn) markUsed(id *ast.Ident) {

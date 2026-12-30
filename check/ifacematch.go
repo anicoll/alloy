@@ -478,13 +478,15 @@ func (m *typeMatch) finish(h *hir.Match) {
 }
 
 // single is a match with one pattern: if c Circle := s { then } else { els }.
-func (m *typeMatch) single(p ast.Pattern, pos ast.Pos, then func() hir.Expr, els hir.Expr) {
+func (m *typeMatch) single(p ast.Pattern, pos ast.Pos, block *ast.Block, then func() hir.Expr, els hir.Expr) {
 	f, c := m.f, m.f.c
 	deps := len(f.deps)
 	f.push()
 	hp := m.pattern(0, p)
 	var body hir.Expr
-	if !m.arms[0].unchecked {
+	if m.arms[0].unchecked {
+		f.skipped(block)
+	} else {
 		body = then()
 	}
 	f.pop()
