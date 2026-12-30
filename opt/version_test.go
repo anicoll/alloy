@@ -73,105 +73,69 @@ func TestVersionConditional(t *testing.T) {
 	}
 }
 
-// Scale-1 checks against one list share one pair of guards, plus a sign
-// guard per term operand, instead of a lo and hi guard each. Members here:
-// i+s-1, i+s-w, i+s+1 and the loop's own i+1, all against len(xs).
-func TestVersionGroupedGuards(t *testing.T) {
-	var w, s mir.LocalID
-	l := build(0, 1, 1, func(l *loop) {
-		it := l.intT
-		cp := func(id mir.LocalID) mir.Operand {
-			return mir.Operand{Kind: mir.OpCopy, Place: mir.L(id), Type: it}
-		}
-		list := mir.L(l.xs).With(mir.Proj{Kind: mir.ProjDeref, Type: l.u.List(it)})
-		w = l.f.NewLocal("w", it, ast.Pos{})
-		s = l.f.NewLocal("s", it, ast.Pos{})
-		put := func(x mir.Rvalue) mir.LocalID {
-			id := l.f.NewLocal("", it, ast.Pos{})
-			l.body.Stmts = append(l.body.Stmts, &mir.Assign{Dst: mir.L(id), X: x})
-			return id
-		}
-		check := func(idx mir.LocalID) {
-			m := put(&mir.Len{Place: list})
-			l.body.Stmts = append(l.body.Stmts, &mir.BoundsCheck{Idx: cp(idx), Len: cp(m)})
-		}
-		plus := func(a mir.LocalID, b mir.Operand) mir.LocalID {
-			return put(&mir.Binary{Op: "+", X: cp(a), Y: b})
-		}
-		check(put(&mir.Binary{Op: "-", X: cp(plus(l.i, cp(s))), Y: k(it, 1)}))
-		check(put(&mir.Binary{Op: "-", X: cp(plus(l.i, cp(s))), Y: cp(w)}))
-		check(plus(plus(l.i, cp(s)), k(it, 1)))
-	})
-	before := checks(l.f)
-	fast, slow := versioned(l)
-	if fast == nil {
-		t.Fatal("copy not made")
-	}
-	if got := checks(l.f); got != before {
-		t.Errorf("%d checks, want the %d of the loop as it was", got, before)
-	}
-	// Guards branch to the slow loop: the header copy, the batch, the least
-	// rounds, and the grouped sign, lo and hi guards.
-	guards := 0
-	defs := map[mir.LocalID]mir.Rvalue{}
-	for _, b := range l.f.Blocks {
-		for _, st := range b.Stmts {
-			if a, ok := st.(*mir.Assign); ok {
-				defs[a.Dst.Local] = a.X
+// Checks of one list that differ by a constant share their guards. Those that
+// differ by anything else keep their own, and no guard is made up.
+func TestVersionImplied(t *testing.T) {
+	const big = maxOffset + 1
+	for _, c := range []struct {
+		name string
+		// xs[i], in every loop, and the checks beside it: xs[i + s*sign + c]
+		more   []struct{ sign, c int64 }
+		guards int // that go to the slow loop, but for those of xs[i] alone
+	}{
+		{"none", nil, 0},
+		{"i+1", []struct{ sign, c int64 }{{0, 1}}, 1},                         // hi
+		{"i-1 i+1", []struct{ sign, c int64 }{{0, -1}, {0, 1}}, 2},            // lo of i-1, hi of i+1
+		{"i+1 i+2 i+3", []struct{ sign, c int64 }{{0, 1}, {0, 2}, {0, 3}}, 1}, // hi of i+3
+		{"i+s i+s+1", []struct{ sign, c int64 }{{1, 0}, {1, 1}}, 2},           // lo and hi
+		{"i-s i+s", []struct{ sign, c int64 }{{-1, 0}, {1, 0}}, 4},            // nothing shared
+		{"i-1 i-s", []struct{ sign, c int64 }{{0, -1}, {-1, 0}}, 3},           // no hi for i-1
+		{"i+big i-big", []struct{ sign, c int64 }{{0, big}, {0, -big}}, 4},    // too far apart
+	} {
+		l := build(0, 1, 0, func(l *loop) {
+			it := l.intT
+			cp := func(id mir.LocalID) mir.Operand {
+				return mir.Operand{Kind: mir.OpCopy, Place: mir.L(id), Type: it}
 			}
-		}
-	}
-	for _, b := range l.f.Blocks[nBlocks(l):] {
-		if b.Loop {
-			continue
-		}
-		if iff, ok := b.Term.(*mir.If); ok && iff.Else == slow {
-			guards++
-		}
-	}
-	if guards != 9 {
-		t.Errorf("%d guards to the slow loop, want 9 (ungrouped would be 13)", guards)
-	}
-	// The lo extreme ends in -w and the hi extreme in +s.
-	extremes := map[string]bool{}
-	for _, b := range l.f.Blocks {
-		for _, st := range b.Stmts {
-			a, ok := st.(*mir.Assign)
-			if !ok {
-				continue
+			put := func(x mir.Rvalue) mir.LocalID {
+				id := l.f.NewLocal("", it, ast.Pos{})
+				l.body.Stmts = append(l.body.Stmts, &mir.Assign{Dst: mir.L(id), X: x})
+				return id
 			}
-			cmp, ok := a.X.(*mir.Binary)
-			if !ok {
-				continue
-			}
-			y, isConst := cmp.Y.Const.(int64)
-			if cmp.Op == "<" { // the hi guard compares unsigned casts
-				y, isConst = 0, true
-				if cast, ok := defs[cmp.X.Place.Local].(*mir.Cast); ok {
-					cmp.X = cast.X
+			list := mir.L(l.xs).With(mir.Proj{Kind: mir.ProjDeref, Type: l.u.List(it)})
+			s := l.f.NewLocal("s", it, ast.Pos{})
+			// build adds a check of i+0, which shares both guards of this one.
+			l.body.Stmts = append(l.body.Stmts, &mir.BoundsCheck{Idx: cp(l.i), Len: cp(put(&mir.Len{Place: list}))})
+			for _, m := range c.more {
+				at := l.i
+				switch m.sign {
+				case 1:
+					at = put(&mir.Binary{Op: "+", X: cp(at), Y: cp(s)})
+				case -1:
+					at = put(&mir.Binary{Op: "-", X: cp(at), Y: cp(s)})
 				}
+				if m.c != 0 {
+					at = put(&mir.Binary{Op: "+", X: cp(at), Y: k(it, m.c)})
+				}
+				l.body.Stmts = append(l.body.Stmts, &mir.BoundsCheck{Idx: cp(at), Len: cp(put(&mir.Len{Place: list}))})
 			}
-			if !isConst || y != 0 || cmp.X.Kind == mir.OpConst {
-				continue
-			}
-			last, ok := defs[cmp.X.Place.Local].(*mir.Binary)
-			if !ok || last.Y.Kind == mir.OpConst {
-				continue
-			}
-			switch cmp.Op {
-			case ">=":
-				extremes["lo"] = last.Op == "-" && last.Y.Place.Local == w
-			case "<":
-				extremes["hi"] = last.Op == "+" && last.Y.Place.Local == s
+		})
+		n := len(l.f.Blocks)
+		fast, slow := versioned(l)
+		if fast == nil {
+			t.Fatalf("%s: copy not made", c.name)
+		}
+		guards := 0
+		for _, b := range l.f.Blocks[n:] {
+			if iff, ok := b.Term.(*mir.If); ok && !b.Loop && iff.Else == slow {
+				guards++
 			}
 		}
-	}
-	if !extremes["lo"] || !extremes["hi"] {
-		t.Errorf("extremes end in -w/+s: %v", extremes)
+		if guards -= 4; guards != c.guards { // the header, first <= last, the rounds, i < len
+			t.Errorf("%s: %d more guards, want %d", c.name, guards, c.guards)
+		}
 	}
 }
-
-func nBlocks(l *loop) int { return 4 } // entry, head, body, exit of build
 
 // A `?` in the body leaves the loop.
 func TestVersionLeft(t *testing.T) {
