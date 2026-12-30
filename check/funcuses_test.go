@@ -1621,6 +1621,39 @@ func main() {}
 		}
 	})
 
+	t.Run("two literals to the same callee keep both routes", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+func HelperEnv() { _ = os.Getenv("X") }
+
+func HelperFiles(p string) { _ = os.ReadTextFile(p) }
+
+func TopTwoLits(p string) {
+	With(func() { HelperEnv() })
+	With(func() { HelperFiles(p) })
+}
+
+func main() {}
+`)
+		fu, ok := found[funcPos(t, f, "TopTwoLits")]
+		if !ok {
+			t.Fatal("TopTwoLits has no entry")
+		}
+		if fu.Unknown {
+			t.Errorf("TopTwoLits = %+v, want known", fu)
+		}
+		for svc, want := range map[string]string{"env": "main.With", "files": "main.With"} {
+			chain := fu.Via[svc]
+			if !slices.Contains(chain, want) {
+				t.Errorf("TopTwoLits Via[%s] = %v, want it to contain %s", svc, chain, want)
+			}
+		}
+	})
+
 	t.Run("call-returned closure stays known", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
@@ -1646,5 +1679,89 @@ func main() {}
 		if fu.Unknown || !slices.Contains(fu.Services, "env") {
 			t.Errorf("ViaCall = %+v, want env and known", fu)
 		}
+	})
+}
+
+// TestFuncUsesChainHopValidation: a chain names a hop as invoking a literal
+// only when that hop actually calls the parameter it received the literal
+// for. A sink that never calls its func value is not named, and a forwarder
+// is routed through its invoking call, not its first call.
+func TestFuncUsesChainHopValidation(t *testing.T) {
+	get := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	absent := func(t *testing.T, chain []string, name string) {
+		t.Helper()
+		if slices.Contains(chain, name) {
+			t.Errorf("chain %v, want no %s", chain, name)
+		}
+	}
+	before := func(t *testing.T, chain []string, a, b string) {
+		t.Helper()
+		ia, ib := slices.Index(chain, a), slices.Index(chain, b)
+		if ia < 0 || ib < 0 || ia >= ib {
+			t.Errorf("chain %v, want %s before %s", chain, a, b)
+		}
+	}
+
+	t.Run("sink first does not name the sink", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func Sink(f func()) { _ = 1 }
+
+func Call(f func()) { f() }
+
+func HelperA() { _ = os.Getenv("A") }
+
+func TopSinkFirst() {
+	Sink(func() { HelperA() })
+	Call(func() { _ = 1 })
+}
+
+func TopCallFirst() {
+	Call(func() { HelperA() })
+	Sink(func() { _ = 1 })
+}
+
+func main() {}
+`)
+		chain := get(t, found, f, "TopSinkFirst").Via["env"]
+		absent(t, chain, "main.Sink")
+		before(t, chain, "main.HelperA", "os.Getenv")
+		chain = get(t, found, f, "TopCallFirst").Via["env"]
+		before(t, chain, "main.Call", "main.HelperA")
+	})
+
+	t.Run("forwarding routes through the invoking call", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func Sink(f func()) { _ = 1 }
+
+func Call(f func()) { f() }
+
+func Mid(f func()) {
+	Sink(f)
+	Call(f)
+}
+
+func HelperEnv() { _ = os.Getenv("X") }
+
+func Top() { Mid(func() { HelperEnv() }) }
+
+func main() {}
+`)
+		chain := get(t, found, f, "Top").Via["env"]
+		absent(t, chain, "main.Sink")
+		before(t, chain, "main.Mid", "main.Call")
+		before(t, chain, "main.Call", "main.HelperEnv")
 	})
 }

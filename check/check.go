@@ -267,15 +267,16 @@ type callEdge struct {
 // callArgsRec is what recorded calls from one caller to one callee supplied
 // for each callee parameter index: allLit when every recorded call supplied
 // a literal closure, paramSrc the caller parameters some call supplied
-// instead, and otherSrc when some call supplied anything else. litFn is a
-// literal function supplied for an index, when the supplied value unwrapped
-// to one directly: funcUses walks chains through it.
+// instead, and otherSrc when some call supplied anything else. litFns are
+// the literal functions supplied for an index, when the supplied values
+// unwrapped to ones directly: funcUses walks chains through them, and a
+// caller may supply different literals at different calls.
 type callArgsRec struct {
 	seen     map[int]bool
 	allLit   map[int]bool
 	paramSrc map[int]map[int]bool
 	otherSrc map[int]bool
-	litFn    map[int]*hir.Func
+	litFns   map[int]map[*hir.Func]bool
 }
 
 // pendCall is an indirect call through a local func value whose target is

@@ -1181,15 +1181,26 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 		if !unkParam[cur][j] && curHasD {
 			continue
 		}
+		// A forwarding hop may be named only if it actually invokes the
+		// parameter it receives (its unkParam for that index, possibly
+		// through its own forwarding) and, when it has a distance to this
+		// service of its own, the literal is the next step toward it. A
+		// hop that never calls the value must not be named as its invoker.
 		for _, h := range edgeOf[cur] {
 			rec := c.callArgs[callEdge{cur, h}]
 			if rec == nil {
 				continue
 			}
 			for pj := range rec.paramSrc {
-				if rec.paramSrc[pj][j] {
-					return h, map[int]*hir.Func{pj: lit}
+				if !rec.paramSrc[pj][j] || !unkParam[h][pj] {
+					continue
 				}
+				if dh, ok := dist[h][i]; ok && dh > 0 {
+					if dl, ok := dist[lit][i]; !ok || dl != dh-1 {
+						continue
+					}
+				}
+				return h, map[int]*hir.Func{pj: lit}
 			}
 		}
 		return lit, map[int]*hir.Func{}
@@ -1197,18 +1208,32 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 	d, hasD := dist[cur][i]
 	// A recorded call supplied a literal that reaches the service one
 	// step closer: name the callee actually called, then the literal.
+	// The callee must actually invoke that parameter (or be a terminal
+	// for this service itself): a first recorded hop that never calls
+	// the value it was handed must not be named as its invoker.
 	if hasD {
 		for _, h := range edgeOf[cur] {
 			rec := c.callArgs[callEdge{cur, h}]
 			if rec == nil {
 				continue
 			}
-			for pj, hf := range rec.litFn {
-				if hf == nil {
+			hTerm := false
+			if dh, ok := dist[h][i]; ok && dh == 0 {
+				hTerm = true
+			}
+			for pj, hfs := range rec.litFns {
+				if !unkParam[h][pj] && !hTerm {
 					continue
 				}
-				if dd, ok := dist[hf][i]; ok && dd == d-1 {
-					return h, map[int]*hir.Func{pj: hf}
+				var sorted []*hir.Func
+				for hf := range hfs {
+					sorted = append(sorted, hf)
+				}
+				slices.SortFunc(sorted, func(a, b *hir.Func) int { return strings.Compare(a.Sym, b.Sym) })
+				for _, hf := range sorted {
+					if dd, ok := dist[hf][i]; ok && dd == d-1 {
+						return h, map[int]*hir.Func{pj: hf}
+					}
 				}
 			}
 		}

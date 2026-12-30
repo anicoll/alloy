@@ -768,7 +768,7 @@ func (c *checker) callRec(from, to *hir.Func) *callArgsRec {
 	}
 	rec := c.callArgs[callEdge{from, to}]
 	if rec == nil {
-		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}, litFn: map[int]*hir.Func{}}
+		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}, litFns: map[int]map[*hir.Func]bool{}}
 		c.callArgs[callEdge{from, to}] = rec
 	}
 	return rec
@@ -782,8 +782,13 @@ func (rec *callArgsRec) add(i int, lit bool, litFn *hir.Func, paramIdx int) {
 		rec.allLit[i] = false
 	}
 	if lit {
-		if litFn != nil && rec.litFn[i] == nil {
-			rec.litFn[i] = litFn
+		if litFn != nil {
+			m := rec.litFns[i]
+			if m == nil {
+				m = map[*hir.Func]bool{}
+				rec.litFns[i] = m
+			}
+			m[litFn] = true
 		}
 		return
 	}
