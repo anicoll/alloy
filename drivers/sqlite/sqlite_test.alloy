@@ -12,7 +12,7 @@ func __open(t mut testing.T) DB {
 	return Open(":memory:").unwrap()
 }
 
-func __exec(t mut testing.T, db DB, sql string, params ...Value) CommandTag {
+func __exec(t mut testing.T, db mut DB, sql string, params ...Value) CommandTag {
 	return db.Exec(sql, params...).unwrap()
 }
 
@@ -129,13 +129,13 @@ func TestChanged(t mut testing.T) {
 }
 
 // __count is how many rows t holds.
-func __count(db DB) int {
+func __count(db mut DB) int {
 	return db.QueryRow("select count(*) from t").unwrap().Int(0).unwrap()
 }
 
 // __abandon begins a transaction on db, inserts a row, and lets the Tx
 // go out of scope without committing or rolling back.
-func __abandon(db DB) {
+func __abandon(db mut DB) {
 	tx := db.Begin().unwrap()
 	_ = tx.Exec("insert into t values (?)", Value.Int(99)).unwrap()
 }
@@ -191,7 +191,7 @@ func TestTx(t mut testing.T) {
 }
 
 // __values is the column n of t, in order, as text.
-func __values(db DB) string {
+func __values(db mut DB) string {
 	rows := db.Query("select n from t order by n").unwrap()
 	out := []string{}
 	for rows.Next() {
@@ -267,7 +267,7 @@ func TestNested(t mut testing.T) {
 // __ends_it runs sql in a new transaction, or in a savepoint of one, which
 // ends the transaction. Everything on either Tx is then an error, and
 // nothing more is written.
-func __ends_it(t mut testing.T, db DB, nested bool, sql string) {
+func __ends_it(t mut testing.T, db mut DB, nested bool, sql string) {
 	tx := db.Begin().unwrap()
 	__insert(tx, 2)
 	if nested {

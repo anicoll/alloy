@@ -14,10 +14,11 @@
 //	}
 //
 // Parameters are Value, bound in order to ? placeholders, so they never
-// reach the SQL text. A DB is not safe for use by two tasks at once, as
-// with pgx's Conn: use one at a time, and do not copy it. Begin starts
-// a transaction on a DB, and Begin on a transaction starts a savepoint
-// inside it.
+// reach the SQL text. A DB is one connection, as pgx's Conn is, and only
+// one task can use it at a time: the methods that run statements take
+// "d mut DB", so the compiler refuses to share it. Give each task a DB of
+// its own, or put one behind a sync mutex. Begin starts a transaction on
+// a DB, and Begin on a transaction starts a savepoint inside it.
 package sqlite
 
 import (
@@ -110,7 +111,7 @@ func Open(name string) Result[DB] {
 // Ping reports whether the database answers. It runs
 // "select count(*) from sqlite_master", whose prepare reads the
 // schema, so a damaged file is an error here.
-func (d DB) Ping() Result[void] {
+func (d mut DB) Ping() Result[void] {
 	_ = d.Exec("select count(*) from sqlite_master")?
 	return Ok()
 }
@@ -124,7 +125,7 @@ func (d DB) LastInsertRowID() int {
 // BusyTimeout makes a locked database wait up to ms milliseconds before
 // reporting an error, instead of failing at once. 0 is the default: no
 // waiting.
-func (d DB) BusyTimeout(ms int) Result[void] {
+func (d mut DB) BusyTimeout(ms int) Result[void] {
 	if sqlite3_busy_timeout(d.d, ms) != __ok {
 		return Err(d.__error("busy_timeout"))
 	}
@@ -233,7 +234,12 @@ func __column(s stmt, i int) Value {
 // Exec runs one statement that changes something, or a SELECT whose rows
 // are discarded, binding params to its ? placeholders. It reports how
 // many rows it changed; a SELECT changes none.
-func (d DB) Exec(sql string, params ...Value) Result[CommandTag] {
+func (d mut DB) Exec(sql string, params ...Value) Result[CommandTag] {
+	return d.__exec(sql, params)
+}
+
+// __exec is Exec, also for a Tx, which only borrows its DB.
+func (d DB) __exec(sql string, params []Value) Result[CommandTag] {
 	s := __prepare(d.d, sql, params)?
 	r := __exec_step(d.d, s)
 	_ = sqlite3_finalize(s)
@@ -261,7 +267,12 @@ func __exec_step(h db, s stmt) Result[CommandTag] {
 // Query runs one statement and reads all of its rows, binding params to
 // its ? placeholders. The rows are buffered, so the database is free for
 // the next query as soon as Query returns.
-func (d DB) Query(sql string, params ...Value) Result[Rows] {
+func (d mut DB) Query(sql string, params ...Value) Result[Rows] {
+	return d.__query(sql, params)
+}
+
+// __query is Query, also for a Tx.
+func (d DB) __query(sql string, params []Value) Result[Rows] {
 	s := __prepare(d.d, sql, params)?
 	r := __query_step(d.d, s)
 	_ = sqlite3_finalize(s)
@@ -296,8 +307,13 @@ func __query_step(h db, s stmt) Result[Rows] {
 // QueryRow runs one statement and gives its first row, binding params to
 // its ? placeholders. NoRows is the error when it returns no row; if it
 // returns more, the rest are dropped.
-func (d DB) QueryRow(sql string, params ...Value) Result[Row] {
-	rows := d.Query(sql, params...)?
+func (d mut DB) QueryRow(sql string, params ...Value) Result[Row] {
+	return d.__query_row(sql, params)
+}
+
+// __query_row is QueryRow, also for a Tx.
+func (d DB) __query_row(sql string, params []Value) Result[Row] {
+	rows := d.__query(sql, params)?
 	if rows.Next() {
 		return rows.Row()
 	}

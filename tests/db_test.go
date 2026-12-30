@@ -54,7 +54,7 @@ func work(name string) Result[void] {
 	return Ok()
 }
 
-func abandoned(db sqlite.DB) Result[void] {
+func abandoned(db mut sqlite.DB) Result[void] {
 	tx := db.Begin()?
 	_ = tx.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(9), sqlite.Value.Text("Ghost"))?
 	return Ok()
@@ -209,7 +209,7 @@ func main() Result[void] {
 	return Ok()
 }
 `, `"tx" does not live long enough`},
-		"child_returned_past_parent": {`func child(db sqlite.DB) Result[sqlite.Tx] {
+		"child_returned_past_parent": {`func child(db mut sqlite.DB) Result[sqlite.Tx] {
 	tx := db.Begin()?
 	return tx.Begin()
 }
@@ -221,6 +221,37 @@ func main() Result[void] {
 	return Ok()
 }
 `, `cannot return a reference to local variable "tx"`},
+		"db_exec_while_tx": {`func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	tx := db.Begin()?
+	fmt.Println(db.Exec("commit"))
+	fmt.Println(tx.Commit())
+	return Ok()
+}
+`, `cannot change "db" while "tx" still refers to it`},
+		"two_tasks_one_db": {`func use(db mut sqlite.DB) {
+	fmt.Println(db.Exec("select 1"))
+}
+
+func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	scope {
+		go use(db)
+		go use(db)
+	}
+	return Ok()
+}
+`, `cannot change "db" while a running task still refers to it`},
+		"shared_db_can_not_query": {`func use(db sqlite.DB) {
+	fmt.Println(db.Query("select 1"))
+}
+
+func main() Result[void] {
+	db := sqlite.Open(":memory:")?
+	use(db)
+	return Ok()
+}
+`, `can't call db.Query: it changes db, but the parameter only borrows it`},
 		"commit_twice": {`func main() Result[void] {
 	db := sqlite.Open(":memory:")?
 	tx := db.Begin()?

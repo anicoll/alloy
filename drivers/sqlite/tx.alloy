@@ -40,7 +40,7 @@ func __ended() error {
 // Begin starts a transaction on d: everything done through the Tx it
 // returns is held until Commit. It is an error if the database is
 // already in a transaction, as SQLite refuses a second BEGIN.
-func (d DB) Begin() Result[Tx] {
+func (d mut DB) Begin() Result[Tx] {
 	_ = d.Exec("BEGIN")?
 	return Ok(Tx{d: d, up: None, depth: 0, done: false})
 }
@@ -81,7 +81,7 @@ func (t mut Tx) __observe() {
 // placeholders, as DB.Exec does. It is an error if t has ended.
 func (t mut Tx) Exec(sql string, params ...Value) Result[CommandTag] {
 	t.__live()?
-	r := t.d.Exec(sql, params...)
+	r := t.d.__exec(sql, params)
 	t.__observe()
 	return r
 }
@@ -90,7 +90,7 @@ func (t mut Tx) Exec(sql string, params ...Value) Result[CommandTag] {
 // DB.Query does. It is an error if t has ended.
 func (t mut Tx) Query(sql string, params ...Value) Result[Rows] {
 	t.__live()?
-	r := t.d.Query(sql, params...)
+	r := t.d.__query(sql, params)
 	t.__observe()
 	return r
 }
@@ -99,7 +99,7 @@ func (t mut Tx) Query(sql string, params ...Value) Result[Rows] {
 // DB.QueryRow does. It is an error if t has ended.
 func (t mut Tx) QueryRow(sql string, params ...Value) Result[Row] {
 	t.__live()?
-	r := t.d.QueryRow(sql, params...)
+	r := t.d.__query_row(sql, params)
 	t.__observe()
 	return r
 }

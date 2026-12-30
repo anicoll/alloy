@@ -105,8 +105,11 @@ whole transaction.
 
 - **One statement per call**, and parameters are `?` placeholders only.
   Multi-statement strings are refused by the first statement.
-- **One task at a time.** A `DB` is not safe for concurrent use, as with
-  pgx's `Conn`. Do not copy a `DB`: copies share the handle.
+- **One task at a time.** A `DB` is one connection, as pgx's `Conn` is.
+  `Exec`, `Query`, `QueryRow`, `Begin`, `Ping` and `BusyTimeout` take
+  `d mut DB`, so the compiler refuses to share one between tasks, and a
+  function that uses them takes `db mut sqlite.DB`. Give each task a `DB`
+  of its own, or share one through `mutex(db)`.
 - **No type affinity surprises are hidden**: SQLite decides what type a
   column holds, so a value bound as `Text` reads back as `Text` only if
   the column kept it so.
