@@ -40,13 +40,14 @@ type Options struct {
 	// NoLTO links the runtime as ordinary objects, which builds faster.
 	NoLTO bool
 
-	running    bool                       // the program is run and thrown away
-	keep       bool                       // Lends wants the program, with all of the package's functions
-	funcUses   *map[ast.Pos]check.FuncUse // filled in by way of check.Input, for Document
-	tests      bool                       // include _test.alloy files and replace main
-	testNames  []string                   // filled in by the frontend when tests is set
-	benchNames []string
-	link       []string // the C libraries, filled in by the frontend
+	running     bool                       // the program is run and thrown away
+	keep        bool                       // Lends wants the program, with all of the package's functions
+	funcUses    *map[ast.Pos]check.FuncUse // filled in by way of check.Input, for Document
+	tests       bool                       // include _test.alloy files and replace main
+	countAllocs bool                       // test builds: count allocations (testing.MaxAllocs, allocs/op)
+	testNames   []string                   // filled in by the frontend when tests is set
+	benchNames  []string
+	link        []string // the C libraries, filled in by the frontend
 
 	Stdout, Stderr io.Writer
 }
@@ -120,6 +121,7 @@ func backend(o *Options, t *timer, p *mir.Program) error {
 		return tcErr
 	}
 	target.Sanitize = o.Sanitize
+	target.CountAllocs = o.countAllocs
 	// Line tables cost nothing at run time; assembly and IR stay readable
 	// without them.
 	target.Debug = o.Debug

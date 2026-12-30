@@ -163,9 +163,11 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 		set(v)
 	case hir.Forget:
 	case hir.MemAlloc:
-		set(e.val("call ptr %s(i64 %s)", g.rt("rt_alloc"), allocSize(a[0], g.size(targ()))))
+		f, extra := e.allocCall("rt_alloc", s.Pos)
+		set(e.val("call ptr %s(i64 %s%s)", f, allocSize(a[0], g.size(targ())), extra))
 	case hir.MemAllocZero:
-		set(e.val("call ptr %s(i64 %s)", g.rt("rt_alloc_zeroed"), allocSize(a[0], g.size(targ()))))
+		f, extra := e.allocCall("rt_alloc_zeroed", s.Pos)
+		set(e.val("call ptr %s(i64 %s%s)", f, allocSize(a[0], g.size(targ())), extra))
 	case hir.MemFree:
 		p := e.operand(a[0])
 		e.ins("call void %s(ptr %s, i64 %s)", g.rt("rt_free"), p, bytes(a[1], g.size(elem())))
@@ -173,7 +175,8 @@ func (e *fn) intrinsicOp(s *mir.Assign, r *mir.Intrinsic, t *types.Type) {
 		p := e.operand(a[0])
 		size := g.size(elem())
 		old := bytes(a[1], size)
-		set(e.val("call ptr %s(ptr %s, i64 %s, i64 %s)", g.rt("rt_realloc"), p, old, allocSize(a[2], size)))
+		f, extra := e.allocCall("rt_realloc", s.Pos)
+		set(e.val("call ptr %s(ptr %s, i64 %s, i64 %s%s)", f, p, old, allocSize(a[2], size), extra))
 	case hir.MemCopy, hir.MemMove:
 		d, src := e.operand(a[0]), e.operand(a[1])
 		n := bytes(a[2], g.size(elem()))

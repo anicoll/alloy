@@ -36,6 +36,7 @@ var externUses = map[string]string{
 		rt_yield rt_num_cpus rt_task_wait rt_task_release rt_chan_new rt_chan_alarm rt_chan_ticker_stop
 		rt_chan_retain rt_chan_release rt_chan_send rt_chan_recv rt_chan_close rt_chan_len rt_mutex_lock rt_mutex_unlock
 		rt_rw_lock rt_rw_unlock rt_rw_poisoned rt_held_enter rt_held_leave rt_guard rt_net_reset_on_close rt_coro_new rt_coro_resume rt_coro_yield rt_coro_suspended rt_coro_free rt_keep rt_select
+		rt_count_reset rt_count_zero rt_count_on rt_count_off rt_count_get rt_count_over
 		memcmp memchr sin cos tan asin acos atan atan2 pow exp log log2 log10 cbrt hypot round fmod`,
 }
 
