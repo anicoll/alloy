@@ -125,6 +125,9 @@ A `Tx` borrows what began it, and the compiler holds you to that:
 - A `Tx` can't be used, committed or rolled back while a nested `Tx` of
   it is live. Commit, roll back or drop the nested one first. Only one
   nested `Tx` of a `Tx` is live at a time.
+- While a `Tx` may still be committed, rolled back or dropped, the `DB`
+  can't be used: run everything through the `Tx`. For the rowid of an
+  insert, use `insert .. returning` or `select last_insert_rowid()`.
 
 SQLite can end a transaction by itself: `insert or rollback` does, and a
 full disk or an I/O error can. So can your own `commit` or `rollback`
