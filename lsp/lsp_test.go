@@ -428,3 +428,55 @@ func TestTyping(t *testing.T) {
 		}
 	}
 }
+
+// Nothing in a shape pattern's arm that no type takes is looked at, so a rename
+// of a name written there is refused rather than leave it behind.
+func TestRenameSkippedArm(t *testing.T) {
+	const src = `package main
+
+import "fmt"
+
+const extra = 1
+const limit = 2
+const other = 3
+const taken = 4
+const free = 5
+
+func f[T any](v T) {
+	match v {
+		s struct => { fmt.Println(extra, s) },
+		m map[_]_ => fmt.Println(limit, m),
+		n int => { fmt.Println(taken, n) },
+		_ => {}
+	}
+	if xs []_ := v {
+		fmt.Println(other, xs)
+	}
+	fmt.Println(free)
+}
+
+func main() {
+	f(1)
+	fmt.Println(extra, limit, other, taken)
+}
+`
+	c := start(t)
+	uri := open(t, c, "main.alloy", src)
+	rename := func(name string) map[string]any {
+		t.Helper()
+		p := params(uri, where(src, name+" = ", 1, 0))
+		p["newName"] = name + "2"
+		_, e := c.call("textDocument/rename", p)
+		return e
+	}
+	for _, name := range []string{"extra", "limit", "other"} {
+		if e := rename(name); e == nil || !strings.Contains(js(e), "no type takes the arm at main.alloy:") {
+			t.Errorf("%s: %s", name, js(e))
+		}
+	}
+	for _, name := range []string{"taken", "free"} {
+		if e := rename(name); e != nil {
+			t.Errorf("%s: %s", name, js(e))
+		}
+	}
+}

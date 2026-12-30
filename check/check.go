@@ -169,8 +169,11 @@ type methodHit struct {
 }
 
 type checker struct {
-	ix       *Info // nil when compiling
-	deferred int   // hidden locals made for deferred arguments
+	ix *Info // nil when compiling
+	// arms says, for each arm of a match on a type, whether any instance has
+	// checked it. Only kept for ix.
+	arms     map[ast.Pos]bool
+	deferred int // hidden locals made for deferred arguments
 	U        *types.Universe
 	d        *diag.List
 	in       *Input

@@ -125,6 +125,9 @@ func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 			h.Pat = f.pattern(a.Pat, t, src)
 			bad = bad || h.Pat == nil
 		}
+		if tm != nil {
+			f.noteArm(a.Pos, !tm.arms[i].unchecked)
+		}
 		if tm != nil && tm.arms[i].unchecked {
 			f.skipped(a.Guard, a.Body)
 			vals[i] = val(f.never(a.Body.Position()), c.tNever, a.Body.Position())

@@ -1,6 +1,8 @@
 package check
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +22,9 @@ type Info struct {
 	// Unchecked lists generic functions that nothing instantiates, so nothing
 	// inside them was looked at.
 	Unchecked []*ast.FuncDecl
+	// Skipped lists, in order, where arms of shape patterns start that no
+	// instance has checked: the arm of a match, the block of an if or for.
+	Skipped []ast.Pos
 	// FuncUses works out what each declared function reaches of the system,
 	// by where it is declared, the first time it is asked: it lowers the
 	// program, which is too slow for every analysis. Generic functions that
@@ -182,6 +187,14 @@ func (c *checker) finishInfo() {
 			}
 		}
 	}
+	for pos, checked := range c.arms {
+		if !checked {
+			c.ix.Skipped = append(c.ix.Skipped, pos)
+		}
+	}
+	slices.SortFunc(c.ix.Skipped, func(a, b ast.Pos) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Col, b.Col))
+	})
 }
 
 // Member is something that can follow "x.".

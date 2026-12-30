@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -132,23 +133,16 @@ func (s *server) rename(path string, p position, name string) (any, error) {
 		return nil, failed("\"" + name + "\" is not a name")
 	}
 	// Nothing inside a generic function that is never used has been looked at,
-	// so an occurrence there would be missed.
+	// nor inside a shape pattern's arm that no type takes, so an occurrence
+	// there would be missed.
 	for _, fn := range x.a.Info.Unchecked {
-		ts := x.toks(fn.Pos.File)
-		depth, opened := 0, false
-		for i := tokenFrom(ts, fn.Pos.Line, fn.Pos.Col); i < len(ts); i++ {
-			switch ts[i].Text {
-			case "{":
-				depth++
-				opened = true
-			case "}":
-				depth--
-			case sym.name:
-				return nil, failed("can't rename safely: the generic function " + fn.Name + " is never used, so it can't be checked whether its " + sym.name + " is this one")
-			}
-			if opened && depth == 0 {
-				break
-			}
+		if x.mentions(fn.Pos, sym.name) {
+			return nil, failed("can't rename safely: the generic function " + fn.Name + " is never used, so it can't be checked whether its " + sym.name + " is this one")
+		}
+	}
+	for _, pos := range x.a.Info.Skipped {
+		if x.mentions(pos, sym.name) {
+			return nil, failed(fmt.Sprintf("can't rename safely: no type takes the arm at %s:%d, so it can't be checked whether its %s is this one", filepath.Base(pos.File), pos.Line, sym.name))
 		}
 	}
 	edits := map[string][]textEdit{}
@@ -182,6 +176,32 @@ func (s *server) rename(path string, p position, name string) (any, error) {
 		return nil, failed("renaming " + sym.name + " to " + name + " would break the program: " + msg)
 	}
 	return map[string]any{"changes": edits}, nil
+}
+
+// mentions reports whether name is written in what starts at pos: a function,
+// an arm of a match or a block. It ends where its first braces close, or at the
+// "," or the bracket that ends an arm.
+func (x *index) mentions(pos ast.Pos, name string) bool {
+	ts := x.toks(pos.File)
+	depth := 0
+	for i := tokenFrom(ts, pos.Line, pos.Col); i < len(ts); i++ {
+		switch ts[i].Text {
+		case "{", "(", "[":
+			depth++
+		case "}", ")", "]":
+			depth--
+			if depth < 0 || depth == 0 && ts[i].Text == "}" {
+				return false
+			}
+		case ",":
+			if depth == 0 {
+				return false
+			}
+		case name:
+			return true
+		}
+	}
+	return false
 }
 
 // newErrors reports an error of after that before didn't have.

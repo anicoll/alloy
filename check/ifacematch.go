@@ -484,6 +484,7 @@ func (m *typeMatch) single(p ast.Pattern, pos ast.Pos, block *ast.Block, then fu
 	f.push()
 	hp := m.pattern(0, p)
 	var body hir.Expr
+	f.noteArm(block.Pos, !m.arms[0].unchecked)
 	if m.arms[0].unchecked {
 		f.skipped(block)
 	} else {

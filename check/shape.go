@@ -132,6 +132,16 @@ func (f *fn) skipped(nodes ...ast.Expr) {
 	}
 }
 
+// noteArm records for an editor whether the arm that starts at pos is checked.
+func (f *fn) noteArm(pos ast.Pos, checked bool) {
+	if c := f.c; c.ix != nil {
+		if c.arms == nil {
+			c.arms = map[ast.Pos]bool{}
+		}
+		c.arms[pos] = c.arms[pos] || checked
+	}
+}
+
 // appendsTo reports whether c is append, or fmt.Append and its kin, onto the
 // variable lhs.
 func appendsTo(c *ast.Call, lhs ast.Expr) bool {
