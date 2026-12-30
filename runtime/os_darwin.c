@@ -143,6 +143,35 @@ int os_child_wait(int fd, int ms) {
   struct timespec ts = {.tv_sec = ms / 1000, .tv_nsec = ms % 1000 * 1000000};
   return kevent(fd, NULL, 0, &e, 1, &ts);
 }
+
+// ---- memrchr ----
+
+// Darwin libc has no memrchr. strings.LastIndexByte scans through it, so
+// macOS links this word-at-a-time backward scan instead. Other targets
+// keep their libc memrchr: this file is empty there. Fuzz-checked against
+// glibc memrchr over random buffers plus every length and hit offset
+// to 40 bytes.
+void *memrchr(const void *s, int c, size_t n) {
+  const unsigned char *p = (const unsigned char *)s;
+  unsigned char ch = (unsigned char)c;
+  uint64_t pat = (uint64_t)ch * 0x0101010101010101ULL;
+  while (n >= 8) {
+    uint64_t w;
+    __builtin_memcpy(&w, p + n - 8, 8);
+    uint64_t x = w ^ pat;
+    uint64_t hit = (x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL;
+    if (hit) {
+      for (size_t i = n; i > n - 8; i--) {
+        if (p[i - 1] == ch) return (void *)(p + i - 1);
+      }
+    }
+    n -= 8;
+  }
+  for (size_t i = n; i > 0; i--) {
+    if (p[i - 1] == ch) return (void *)(p + i - 1);
+  }
+  return NULL;
+}
 #else
 typedef int not_empty;  // ISO C wants something here
 #endif

@@ -102,7 +102,16 @@ func (e *fn) dropElems(t *types.Type, data, n string) {
 func (e *fn) dropMembers(body string, ts []*types.Type, base string) {
 	for i, m := range ts {
 		if !isVoid(m) && m.NeedsDrop() {
-			e.dropAt(m, e.gep(body, base, fieldIndex(ts, i)))
+			addr := e.gep(body, base, fieldIndex(ts, i))
+			// An enum with a drop method of its own has it called for null too.
+			if m.Kind == types.Enum && m.Named.DropFn == "" && e.g.layoutOf(m).niche {
+				q := e.val("load ptr, ptr %s, align 8%s", addr, e.g.mark(outside))
+				e.when(e.val("icmp ne ptr %s, null", q), func() {
+					e.dropAt(m, addr)
+				})
+				continue
+			}
+			e.dropAt(m, addr)
 		}
 	}
 }

@@ -1,0 +1,24 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+func main() {
+	s := strings.Repeat("abcdefgh", 550000)
+	late := s + "q"
+	lib := 0
+	for i := 0; i < 400; i++ {
+		lib += strings.LastIndexByte(s, 'x')
+	}
+	ia := 0
+	for i := 0; i < 150; i++ {
+		ia += strings.IndexAny(late, "xyzq")
+	}
+	cnt := 0
+	for i := 0; i < 800; i++ {
+		cnt += strings.Count(s, "a")
+	}
+	fmt.Println(len(s), lib, ia, cnt)
+}
