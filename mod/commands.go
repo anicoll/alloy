@@ -63,6 +63,9 @@ func (p *Project) store(m *found, sums Sums) error {
 	}
 	for v, sum := range got {
 		if old := sums[sumKey(m.path, v)]; old != "" && old != sum {
+			if m.mirror != "" {
+				return fmt.Errorf("%s %s: checksum mismatch: %s is not what %s records; the mirror's copy was changed, or %s is wrong", m.path, m.version, m.mirror, SumName, SumName)
+			}
 			return fmt.Errorf("%s %s: checksum mismatch: the download is not what %s records; the version was moved upstream", m.path, m.version, SumName)
 		}
 	}
@@ -157,7 +160,7 @@ func Download(dir string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	g, err := newFetcher()
+	g, err := newFetcher(log)
 	if err != nil {
 		return err
 	}
@@ -184,7 +187,7 @@ func Get(dir, arg string, log io.Writer) (string, error) {
 	if sub, ok := within(path, p.Main.Path); ok && (sub == "" || ownPackage(p.Root, sub)) {
 		return "", fmt.Errorf("%s is part of this module", path)
 	}
-	g, err := newFetcher()
+	g, err := newFetcher(log)
 	if err != nil {
 		return "", err
 	}
@@ -459,7 +462,7 @@ func Tidy(dir string, log io.Writer) error {
 		}
 		used[best] = true
 	}
-	g, err := newFetcher()
+	g, err := newFetcher(log)
 	if err != nil {
 		return err
 	}

@@ -76,14 +76,20 @@ type fetcher struct {
 	stops  []func()
 	repos  map[string]*repository // by URL
 	fails  map[string]error
+	mirror string    // base URL of a mirror to ask first, or empty
+	log    io.Writer // for what the person should know though it works
 }
 
-func newFetcher() (*fetcher, error) {
+func newFetcher(log io.Writer) (*fetcher, error) {
+	mirror, err := mirrorBase()
+	if err != nil {
+		return nil, err
+	}
 	tmp, err := os.MkdirTemp("", "alloyc-git-")
 	if err != nil {
 		return nil, err
 	}
-	g := &fetcher{tmp: tmp, repos: map[string]*repository{}, fails: map[string]error{}}
+	g := &fetcher{tmp: tmp, repos: map[string]*repository{}, fails: map[string]error{}, mirror: mirror, log: log}
 	// An interrupt stops git and lets the caller remove what it wrote. A
 	// second one ends alloyc at once.
 	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}

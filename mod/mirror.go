@@ -3,6 +3,8 @@ package mod
 import (
 	"archive/zip"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -10,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 // A mirror holds one zip per module version, so a version can still be
@@ -17,39 +20,122 @@ import (
 // it is read only when an exact version is asked for: nothing else can be
 // answered from it.
 //
-// mirrorBase parses ALLOY_MIRROR. The second result is false when it is not
-// set, in which case fetching is exactly as it was without a mirror.
-func mirrorBase() (string, bool, error) {
+// mirrorBase parses ALLOY_MIRROR. It is empty when that is not set, in which
+// case fetching is exactly as it was without a mirror. The errors leave out the
+// value, which can hold a password or a token.
+func mirrorBase() (string, error) {
 	raw := os.Getenv("ALLOY_MIRROR")
 	if raw == "" {
-		return "", false, nil
+		return "", nil
+	}
+	fail := func(problem string) (string, error) {
+		return "", errors.New("ALLOY_MIRROR " + problem)
 	}
 	u, err := url.Parse(raw)
-	if err != nil {
-		return "", true, fmt.Errorf("ALLOY_MIRROR %q: %w", raw, err)
+	switch {
+	case err != nil:
+		return fail("is not a valid URL")
+	case u.User != nil:
+		return fail("must not have a user name or password")
+	case u.RawQuery != "" || u.ForceQuery:
+		return fail("must not have a query")
+	case u.Fragment != "":
+		return fail("must not have a fragment")
+	case u.Hostname() == "":
+		return fail("must be a URL with a host, such as https://mirrors.example.com/alloy")
+	case !safeScheme(u):
+		return fail("must be an https URL, or http on this machine")
 	}
-	if u.User != nil {
-		return "", true, fmt.Errorf("ALLOY_MIRROR %q: it must not have user information", raw)
-	}
-	if u.RawQuery != "" || u.ForceQuery {
-		return "", true, fmt.Errorf("ALLOY_MIRROR %q: it must not have a query", raw)
-	}
-	if u.Fragment != "" {
-		return "", true, fmt.Errorf("ALLOY_MIRROR %q: it must not have a fragment", raw)
-	}
-	if u.Host == "" {
-		return "", true, fmt.Errorf("ALLOY_MIRROR %q: it must have a host", raw)
-	}
-	switch scheme := strings.ToLower(u.Scheme); scheme {
+	return strings.TrimSuffix(raw, "/"), nil
+}
+
+// safeScheme reports whether nobody on the network can change what u answers.
+func safeScheme(u *url.URL) bool {
+	switch strings.ToLower(u.Scheme) {
 	case "https":
+		return true
 	case "http":
-		if !loopback(u.Hostname()) {
-			return "", true, fmt.Errorf("ALLOY_MIRROR %q: the scheme must be https, or http on this machine", raw)
-		}
-	default:
-		return "", true, fmt.Errorf("ALLOY_MIRROR %q: the scheme must be https, or http on this machine", raw)
+		return loopback(u.Hostname())
 	}
-	return strings.TrimSuffix(raw, "/"), true, nil
+	return false
+}
+
+// mirrorClient follows a redirect only where ALLOY_MIRROR itself could point,
+// and never from https to http: the first download of a module is compared with
+// nothing, so whoever could change it on the way would be trusted for good.
+var mirrorClient = &http.Client{CheckRedirect: func(to *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	from := via[len(via)-1].URL
+	if !safeScheme(to.URL) || from.Scheme == "https" && to.URL.Scheme != "https" {
+		return fmt.Errorf("it redirects to %s on %s, which is not https", to.URL.Scheme, to.URL.Host)
+	}
+	return nil
+}}
+
+// A mirror that sends less than mirrorBytes in mirrorTime is given up. They
+// are variables for tests.
+var (
+	mirrorTime        = 30 * time.Second
+	mirrorBytes int64 = 30000
+)
+
+// errNotFound is that a mirror doesn't have a version, which is nothing to
+// warn about.
+var errNotFound = errors.New("not found")
+
+// errUnreachable is that a mirror didn't answer, or not to the end. It isn't
+// asked again by the same command.
+var errUnreachable = errors.New("the mirror can't be used")
+
+// mirrorFile reads the file at where. The time limit starts again with every
+// mirrorBytes, so that a large module on a slow line still arrives, and covers
+// the connection and all redirects.
+func (g *fetcher) mirrorFile(where string) ([]byte, error) {
+	ctx, cancel := context.WithCancelCause(g.ctx)
+	defer cancel(nil)
+	slow := time.AfterFunc(mirrorTime, func() {
+		cancel(fmt.Errorf("it sent less than %d bytes in %s", mirrorBytes, mirrorTime))
+	})
+	defer slow.Stop()
+	unreachable := func(err error) error {
+		if cause := context.Cause(ctx); cause != nil {
+			err = cause
+		}
+		return fmt.Errorf("%w: %s: %w", errUnreachable, where, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", where, err)
+	}
+	resp, err := mirrorClient.Do(req)
+	if err != nil {
+		if e := (*url.Error)(nil); errors.As(err, &e) {
+			err = e.Err // without the URL, which where names
+		}
+		return nil, unreachable(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%s: %w", where, errNotFound)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s: %s", where, resp.Status)
+	}
+	var data bytes.Buffer
+	for limit := int64(2*maxBytes + 1); limit > 0; {
+		n, err := io.CopyN(&data, resp.Body, min(mirrorBytes, limit))
+		limit -= n
+		if err == io.EOF {
+			return data.Bytes(), nil
+		}
+		if err != nil {
+			return nil, unreachable(err)
+		}
+		slow.Reset(mirrorTime)
+	}
+	return nil, fmt.Errorf("%s: larger than %d MiB", where, (2*maxBytes)>>20)
 }
 
 // loopback reports whether host is this machine: localhost, 127.0.0.0/8 or
@@ -68,27 +154,9 @@ func loopback(host string) bool {
 // files in git.go.
 func (g *fetcher) fromMirror(base, path, version string) (*found, error) {
 	where := base + "/" + escapedName(path, version) + ".zip"
-	req, err := http.NewRequestWithContext(g.ctx, http.MethodGet, where, nil)
+	data, err := g.mirrorFile(where)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", where, err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", where, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("%s: not found", where)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", where, resp.Status)
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 2*maxBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", where, err)
-	}
-	if len(data) > 2*maxBytes {
-		return nil, fmt.Errorf("%s: larger than %d MiB", where, (2*maxBytes)>>20)
+		return nil, err
 	}
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -147,5 +215,10 @@ func (g *fetcher) fromMirror(base, path, version string) (*found, error) {
 		total += int64(len(data))
 		files = append(files, blob{f.Name, data})
 	}
-	return finish(path, version, files)
+	m, err := finish(path, version, files)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", where, err)
+	}
+	m.mirror = where
+	return m, nil
 }
