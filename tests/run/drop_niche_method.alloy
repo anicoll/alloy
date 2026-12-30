@@ -1,0 +1,36 @@
+package main
+
+import "fmt"
+
+// One pointer, null if Empty, and a drop method that runs for both.
+type Slot enum {
+	Empty
+	Full(*int)
+}
+
+func (s mut Slot) drop() {
+	match s {
+		Empty => fmt.Println("drop empty")
+		Full(p) => fmt.Println("drop full", *p)
+	}
+}
+
+type Pair struct {
+	a Slot
+	b Slot
+	c Option[*int]
+	d Option[Slot]
+}
+
+func main() {
+	{
+		p := Pair{Empty, Full(box(7)), None, Some(Empty)}
+		fmt.Println("struct", p.c.is_none())
+	}
+	{
+		t := (Slot.Empty, 1, Slot.Full(box(8)))
+		fmt.Println("tuple", t.1)
+	}
+	xs := []Slot{Full(box(9)), Empty}
+	fmt.Println("list", len(xs))
+}
