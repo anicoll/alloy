@@ -183,34 +183,92 @@ type point struct {
 // call that goes through it may already be waiting: it would then change
 // another place than the defer statement named.
 func (c *fn) checkPoints() {
-	bad := map[ast.Pos]bool{}
+	// A variable that is also pointed elsewhere has a bit.
+	bit := map[*hir.Local]int{}
+	for _, p := range c.points {
+		if _, ok := bit[p.local]; !ok {
+			bit[p.local] = len(bit)
+		}
+	}
+	closure := map[ast.Pos]bool{}
+	gen := map[*mir.Block][]point{}
+	roots := []*mir.Block{c.f.Blocks[0]}
 	for _, d := range c.through {
 		if t := d.local.Type; t.Kind != types.Ref && t.Kind != types.Box {
 			continue
 		}
-		if d.local.ClosurePoints && !bad[d.pos] {
-			bad[d.pos] = true
+		if d.local.ClosurePoints && !closure[d.pos] {
+			closure[d.pos] = true
 			c.d.Errorf(d.pos, "a deferred call can't go through %s: a func literal or local function points it elsewhere", d.local.Name)
 		}
-		// from is how much of a block has been looked at, from its start.
-		from := map[*mir.Block]int{}
-		work := []point{d}
-		for len(work) > 0 {
-			w := work[len(work)-1]
-			work = work[:len(work)-1]
-			if n, ok := from[w.b]; ok && n <= w.i {
-				continue
+		if _, ok := bit[d.local]; ok {
+			gen[d.b] = append(gen[d.b], d)
+			roots = append(roots, d.b)
+		}
+	}
+	if len(gen) == 0 {
+		return
+	}
+	// The variables with a call waiting where each block starts, found in one
+	// flow over the graph: the number of passes grows with how deep loops
+	// nest, not with how many variables there are.
+	order := postorder(roots)
+	in := map[*mir.Block][]uint64{}
+	words := (len(bit) + 63) / 64
+	for _, b := range order {
+		in[b] = make([]uint64, words)
+	}
+	out := make([]uint64, words)
+	for changed := true; changed; {
+		changed = false
+		for _, b := range slices.Backward(order) {
+			copy(out, in[b])
+			for _, d := range gen[b] {
+				n := bit[d.local]
+				out[n/64] |= 1 << (n % 64)
 			}
-			from[w.b] = w.i
-			for _, p := range c.points {
-				if p.local == d.local && p.b == w.b && p.i >= w.i && !bad[p.pos] {
-					bad[p.pos] = true
-					c.d.Errorf(p.pos, "can't point %s elsewhere: a deferred call above uses what it points to", p.local.Name)
+			for _, s := range mir.Succs(b.Term) {
+				to := in[s]
+				for i, w := range out {
+					if w&^to[i] != 0 {
+						to[i] |= w
+						changed = true
+					}
 				}
-			}
-			for _, s := range mir.Succs(w.b.Term) {
-				work = append(work, point{b: s})
 			}
 		}
 	}
+	bad := map[ast.Pos]bool{}
+	for _, p := range c.points {
+		n := bit[p.local]
+		waiting := in[p.b] != nil && in[p.b][n/64]&(1<<(n%64)) != 0
+		for _, d := range gen[p.b] {
+			waiting = waiting || d.local == p.local && d.i <= p.i
+		}
+		if waiting && !bad[p.pos] {
+			bad[p.pos] = true
+			c.d.Errorf(p.pos, "can't point %s elsewhere: a deferred call above uses what it points to", p.local.Name)
+		}
+	}
+}
+
+// postorder lists the blocks that the roots reach, each after its successors
+// apart from those that lead back to it.
+func postorder(roots []*mir.Block) (order []*mir.Block) {
+	seen := map[*mir.Block]bool{}
+	var visit func(b *mir.Block)
+	visit = func(b *mir.Block) {
+		if seen[b] {
+			return
+		}
+		seen[b] = true
+		for _, s := range mir.Succs(b.Term) {
+			visit(s)
+		}
+		order = append(order, b)
+	}
+	for _, b := range roots {
+		visit(b)
+	}
+	return order
 }

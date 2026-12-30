@@ -1,0 +1,50 @@
+package main
+
+import "fmt"
+
+type D struct {
+	s string
+}
+
+func (d D) close() { fmt.Println("close", d.s) }
+
+func (d mut D) grow() {
+	d.s = d.s + "+"
+	fmt.Println("grown", d.s)
+}
+
+func open(i int) D {
+	fmt.Println("open", i)
+	return D{fmt.Sprintf("d%d", i)}
+}
+
+func show(d D, i int) { fmt.Println("show", d.s, i) }
+
+func take(d own D) { fmt.Println("take", d.s) }
+
+// A temporary of a deferred call in a loop is made at the defer, and the call
+// takes it.
+func loops(ok bool) {
+	for i := range 2 {
+		defer open(i).close()
+		defer fmt.Println("field", open(10+i).s)
+		defer show(open(20+i), i)
+		defer open(30+i).grow()
+		defer func(d D) { fmt.Println("lit", d.s) }(open(40+i))
+		if ok {
+			defer open(50+i).close()
+		}
+	}
+	// Outside the loop, in the same function.
+	defer open(60).close()
+	if ok {
+		defer open(70).close()
+		defer fmt.Println(open(80).s)
+	}
+	fmt.Println("body")
+}
+
+func main() {
+	loops(true)
+	loops(false)
+}

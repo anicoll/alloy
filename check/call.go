@@ -1775,8 +1775,9 @@ func (f *fn) deferValue(e ast.Expr, refOnly bool) ast.Expr {
 func (f *fn) bindDeferred(o *opd, e ast.Expr) (string, bool) {
 	// The borrow checker names the local, other messages the variable.
 	h, let := f.hiddenLet("a deferred call", o)
-	// In a loop the deferred calls are closures, which hold what they read.
-	let.ForDefer = f.top().defers == nil
+	// Where a function or literal has a defer in a loop, its deferred calls
+	// are closures, which hold what they read.
+	let.ForDefer = f.defers == nil
 	if h.v == nil {
 		return "", false // no value: the call itself is wrong
 	}
@@ -1784,6 +1785,7 @@ func (f *fn) bindDeferred(o *opd, e ast.Expr) (string, bool) {
 	name := fmt.Sprintf("$d%d", f.c.deferred)
 	f.bindHidden(name, h)
 	h.v.name = exprString(e)
+	h.v.give = f.defers != nil
 	return name, true
 }
 

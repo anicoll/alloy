@@ -96,6 +96,7 @@ type variable struct {
 	recast  bool       // a &mut Iface made from a value of another interface
 	whole   string     // a pattern binding: the owned local it is a part of
 	fields  *fieldsVar // a fields/variants loop variable (check/fields.go)
+	give    bool       // a deferred call's temporary that its closure takes
 }
 
 type cloKind int
@@ -443,6 +444,11 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 			v.up = up
 		}
 		f.holds = true
+	case outer.give && !c.isCopy(outer.t):
+		// A temporary made for a deferred call in a loop: the closure that
+		// makes the call takes it.
+		x = p.moveOf(from).x
+		v.up = func() { f.mutates = true }
 	case needMut:
 		x = p.borrow(from, true)
 		v.byRef, f.holds = true, true
