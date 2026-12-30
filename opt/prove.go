@@ -33,14 +33,12 @@ type prover struct {
 	// same is the reference a local is a copy of, if both are set once.
 	same map[mir.LocalID]mir.LocalID
 	// muts lists the places a local may hold a mutable borrow of.
-	muts map[mir.LocalID][]mir.Place
-	// lent are the locals that are borrowed mutably somewhere: whoever holds
-	// the borrow writes them without an assignment to see.
-	lent    []bool
+	muts    map[mir.LocalID][]mir.Place
 	defs    []int
 	exposed []bool // address taken: nothing about it is tracked
-	// lent locals are borrowed somewhere: a write through a mut borrow is no
-	// definition that scan counts, so evenProduct leaves them alone.
+	// lent locals are borrowed mutably somewhere: a write through such a borrow
+	// is no definition that scan counts, so evenProduct and midpoint leave them
+	// alone.
 	lent   []bool
 	places []mir.Place
 	ids    map[string]int
@@ -130,7 +128,7 @@ func (p *prover) scan() {
 	for _, b := range p.g.Order {
 		for i, s := range b.Stmts {
 			flow.Stmt(s, func(q mir.Place, a flow.Acc, _ *mir.Operand) {
-				if a == flow.Borrow || a == flow.BorrowMut {
+				if a == flow.BorrowMut {
 					p.lent[q.Local] = true
 				}
 			})
@@ -147,9 +145,6 @@ func (p *prover) scan() {
 					if r, ok := s.X.(*mir.Ref); ok {
 						p.src[s.Dst.Local] = r.Place
 					}
-				}
-				if r, ok := s.X.(*mir.Ref); ok && r.Mut {
-					p.lent[r.Place.Local] = true
 				}
 			case *mir.Call:
 				if len(s.Dst.Proj) == 0 {
@@ -751,7 +746,7 @@ func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, boo
 }
 
 // wholeSigned names a signed local held whole that only assignments and calls
-// write: it is never borrowed, and defs counts every value it has, so not a
+// write: it is never lent mutably, and defs counts every value it has, so not a
 // parameter that is assigned to.
 func (p *prover) wholeSigned(o mir.Operand) (mir.LocalID, bool) {
 	l := o.Place.Local
