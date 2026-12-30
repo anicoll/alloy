@@ -179,7 +179,11 @@ func (f *fn) errf(pos ast.Pos, format string, args ...any) *diag.Diag {
 	d := f.c.errf(pos, format, args...)
 	f.c.fnDiags = append(f.c.fnDiags, len(f.c.d.Diags)-1)
 	if f.note != "" {
-		d.Msg += " (in " + f.note + ")"
+		in := f.note
+		if from := f.c.from; from != nil && from.field != "" {
+			in += ", for field " + from.field
+		}
+		d.Msg += " (in " + in + ")"
 	}
 	return d
 }

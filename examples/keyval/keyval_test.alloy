@@ -110,3 +110,30 @@ func BenchEncodeHand(b mut testing.B) {
 	}
 	testing.Keep(sum)
 }
+
+// The package names none of these.
+type Row struct {
+	Cells []int
+	Note  Option[string] `kv:"note"`
+}
+
+type Sheet struct {
+	Title string
+	Done  bool
+	Rows  []Row
+	First Option[Row]
+}
+
+func TestAnyStruct(t mut testing.T) {
+	s := Sheet{Title: "a", Done: true, Rows: []Row{Row{Cells: []int{1, 2}, Note: Some("n")}, Row{Cells: []int{3}}}, First: Some(Row{Cells: []int{4}})}
+	enc := Encode(s)
+	want := "Title=a\nDone=true\nRows.0.Cells.0=1\nRows.0.Cells.1=2\nRows.0.note=n\nRows.1.Cells.0=3\nFirst.Cells.0=4\n"
+	if enc != want {
+		t.Errorf("encoded:\n%s\nwant:\n%s", enc, want)
+	}
+	var got Sheet
+	Decode(enc, got)
+	if Encode(got) != want || len(got.Rows) != 2 {
+		t.Errorf("round trip differs: %+v", got)
+	}
+}

@@ -1017,7 +1017,7 @@ func (f *fn) forStmt(s *ast.ForStmt) bool {
 			if s.Pat != nil {
 				out := f.never(s.Pos, &hir.Break{Label: loop.Label})
 				loop.Body = f.block(func() {
-					f.matchPattern(s.Pat, s.X, s.Pos, func() hir.Expr {
+					f.matchPattern(s.Pat, s.X, s.Pos, s.Body, func() hir.Expr {
 						b, term := f.stmtBlock(s.Body)
 						return f.stmtsExpr(b, term, s.Pos)
 					}, out)

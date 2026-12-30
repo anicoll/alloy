@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -132,23 +133,20 @@ func (s *server) rename(path string, p position, name string) (any, error) {
 		return nil, failed("\"" + name + "\" is not a name")
 	}
 	// Nothing inside a generic function that is never used has been looked at,
-	// so an occurrence there would be missed.
+	// nor inside a shape pattern's arm that no type takes, so an occurrence
+	// there would be missed.
 	for _, fn := range x.a.Info.Unchecked {
-		ts := x.toks(fn.Pos.File)
-		depth, opened := 0, false
-		for i := tokenFrom(ts, fn.Pos.Line, fn.Pos.Col); i < len(ts); i++ {
-			switch ts[i].Text {
-			case "{":
-				depth++
-				opened = true
-			case "}":
-				depth--
-			case sym.name:
-				return nil, failed("can't rename safely: the generic function " + fn.Name + " is never used, so it can't be checked whether its " + sym.name + " is this one")
-			}
-			if opened && depth == 0 {
-				break
-			}
+		s := check.Span{Pos: fn.Pos}
+		if fn.Body != nil {
+			s.End = fn.Body.End
+		}
+		if x.mentions(s, sym.name) {
+			return nil, failed("can't rename safely: the generic function " + fn.Name + " is never used, so it can't be checked whether its " + sym.name + " is this one")
+		}
+	}
+	for _, s := range x.a.Info.Skipped {
+		if pos := s.Pos; x.mentions(s, sym.name) {
+			return nil, failed(fmt.Sprintf("can't rename safely: no type takes the arm at %s:%d, so it can't be checked whether its %s is this one", filepath.Base(pos.File), pos.Line, sym.name))
 		}
 	}
 	edits := map[string][]textEdit{}
@@ -182,6 +180,28 @@ func (s *server) rename(path string, p position, name string) (any, error) {
 		return nil, failed("renaming " + sym.name + " to " + name + " would break the program: " + msg)
 	}
 	return map[string]any{"changes": edits}, nil
+}
+
+// mentions reports whether name is written in s.
+func (x *index) mentions(s check.Span, name string) bool {
+	ts := x.toks(s.Pos.File)
+	depth := 0
+	for _, t := range ts[tokenFrom(ts, s.Pos.Line, s.Pos.Col):] {
+		if s.End.Line > 0 && (t.Line > s.End.Line || t.Line == s.End.Line && t.Col >= s.End.Col) {
+			break
+		}
+		switch t.Text {
+		case "{", "(", "[":
+			depth++
+		case "}", ")", "]":
+			if depth--; depth < 0 {
+				return false
+			}
+		case name:
+			return true
+		}
+	}
+	return false
 }
 
 // newErrors reports an error of after that before didn't have.

@@ -1,6 +1,8 @@
 package check
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -8,6 +10,10 @@ import (
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/types"
 )
+
+// Span is a stretch of a file, from Pos up to End. A zero End leaves it to the
+// reader to find the bracket that closes what Pos is in.
+type Span struct{ Pos, End ast.Pos }
 
 // Info is what editor tools want to know about a program. Set Input.Info to
 // have Check fill it in; it stays usable when the program has errors. The
@@ -20,6 +26,9 @@ type Info struct {
 	// Unchecked lists generic functions that nothing instantiates, so nothing
 	// inside them was looked at.
 	Unchecked []*ast.FuncDecl
+	// Skipped lists, in order, the arms of shape patterns that no instance has
+	// checked: the arm of a match, the block of an if or for.
+	Skipped []Span
 	// FuncUses works out what each declared function reaches of the system,
 	// by where it is declared, the first time it is asked: it lowers the
 	// program, which is too slow for every analysis. Generic functions that
@@ -182,6 +191,15 @@ func (c *checker) finishInfo() {
 			}
 		}
 	}
+	for s, checked := range c.arms {
+		if !checked {
+			c.ix.Skipped = append(c.ix.Skipped, s)
+		}
+	}
+	slices.SortFunc(c.ix.Skipped, func(s, t Span) int {
+		a, b := s.Pos, t.Pos
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Col, b.Col))
+	})
 }
 
 // Member is something that can follow "x.".

@@ -1137,6 +1137,10 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 	}
 	if len(targs)+len(recvArgs) > 0 {
 		in.note = prettySym(name)
+		in.from = c.from
+		if in.from == nil {
+			in.from = &instFrom{pos: pos, call: fo.pkg.prefix + d.Name}
+		}
 	}
 	in.params = append(in.params, c.paramTypes(s, fo.params)...)
 	in.result = c.resolve(s, d.Result)

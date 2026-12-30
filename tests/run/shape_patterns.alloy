@@ -1,0 +1,103 @@
+// Shape patterns: an arm that doesn't fit the type of the instance isn't
+// checked, so a general function can go over the fields of what is a struct.
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type Celsius struct {
+	deg int
+}
+
+type Text interface {
+	Text() string
+}
+
+func (c Celsius) Text() string { return strconv.Itoa(c.deg) + "C" }
+
+type Node struct {
+	V    int
+	Next Option[*Node]
+	Kids []Node
+}
+
+type All struct {
+	Name  string
+	Root  Node
+	Temp  Celsius
+	Boxed *Node
+	Ages  map[string]int
+	Named Text
+}
+
+// Only the struct arm calls it.
+func dot(a string, b string) string {
+	if a == "" {
+		return b.clone()
+	}
+	return a + "." + b
+}
+
+func dump[T any](path string, v T) {
+	match v {
+		s string => { fmt.Println(path, s) },
+		n int => { fmt.Println(path, n) },
+		t Text => { fmt.Println(path, t.Text()) },
+		o Option[_] => {
+			if Some(x) := o {
+				dump(path, x)
+			}
+		},
+		xs []_ => {
+			for i, x := range xs {
+				dump(dot(path, strconv.Itoa(i)), x)
+			}
+		},
+		m map[_]_ => {
+			for k, x := range m {
+				dump(dot(path, k), x)
+			}
+		},
+		s struct => {
+			for f := range fields(s) {
+				dump(dot(path, f.name), f.value)
+			}
+		}
+	}
+}
+
+func isStruct[T any](v T) bool {
+	if _ struct := v {
+		return true
+	} else {
+		return false
+	}
+}
+
+func bump[T any](v mut T) {
+	match v {
+		n int => { n++ },
+		xs []_ => {
+			for i := range len(xs) {
+				bump(xs[i])
+			}
+		},
+		s struct => {
+			for f := range fields(s) {
+				bump(f.value)
+			}
+		},
+		_ => {}
+	}
+}
+
+func main() {
+	leaf := Node{V: 2}
+	a := All{Name: "a", Root: Node{V: 1, Next: Some(&Node{V: 3}), Kids: []Node{leaf}}, Temp: Celsius{21}, Boxed: &Node{V: 4}, Ages: map[string]int{"bo": 7}, Named: Celsius{5}}
+	dump("", a)
+	bump(a.Root)
+	fmt.Println(a.Root.V, a.Root.Kids[0].V)
+	fmt.Println(isStruct(a), isStruct(1), isStruct(a.Ages), isStruct(a.Named), isStruct(a.Temp))
+}

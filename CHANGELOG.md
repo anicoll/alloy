@@ -144,6 +144,10 @@ promises.
   `hmac` accepts. `Key` takes a new hash, as `hmac.New` does, and is a `Result`:
   a non-positive iteration count or key length is an `Err`. This is the first
   step of SCRAM-SHA-256 logins, as PostgreSQL and MongoDB use.
+- Shape patterns: a match on a type parameter's value or `f.value` can ask for
+  `s struct`, `xs []_`, `m map[_]_` or a generic type such as `o Option[_]`. An
+  arm that doesn't fit the type isn't checked, so one generic function can go
+  over any value.
 
 ### Fixed
 

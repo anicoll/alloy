@@ -191,7 +191,7 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, call *ast.Call) {
 
 	var visible []int
 	for i, fd := range base.Named.Fields {
-		if origin(base) != nil && origin(base).pkg == f.pkg || exported(fd.Name) {
+		if f.shown(base, fd) {
 			visible = append(visible, i)
 		}
 	}
@@ -202,6 +202,18 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, call *ast.Call) {
 		fd := base.Named.Fields[idx]
 		fv := &fieldsVar{name: fd.Name, tag: fieldTag(base, idx), vt: fd.Type, whole: whole,
 			makeValue: func() *opd { return f.field(place, idx) }}
+		// What the round instantiates is for this field.
+		outer := c.from
+		from := instFrom{pos: pos}
+		if outer != nil {
+			from = *outer
+		}
+		if from.field == "" {
+			from.field = c.ts(base)
+		}
+		from.field += "." + fd.Name
+		c.from = &from
+		defer func() { c.from = outer }()
 		return f.block(func() {
 			f.declareFieldsVar(varName, pos, fv)
 			f.stmt(s.Body)

@@ -1403,6 +1403,8 @@ func (c *checker) checkBody(in *inst) {
 	}
 	inf := newInfo()
 	start := in.hf
+	c.from = in.from
+	defer func() { c.from = nil }()
 	for pass := 1; ; pass++ {
 		inf.again = false
 		n, nf := len(c.d.Diags), len(c.funcs)

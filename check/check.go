@@ -153,6 +153,7 @@ type inst struct {
 	params []*types.Type // lowered, receiver first
 	result *types.Type
 	note   string // "Max[User]" when the function is generic
+	from   *instFrom
 	deps   []*hir.Func
 }
 
@@ -168,8 +169,11 @@ type methodHit struct {
 }
 
 type checker struct {
-	ix       *Info // nil when compiling
-	deferred int   // hidden locals made for deferred arguments
+	ix *Info // nil when compiling
+	// arms says, for each arm of a match on a type, whether any instance has
+	// checked it. Only kept for ix.
+	arms     map[Span]bool
+	deferred int // hidden locals made for deferred arguments
 	U        *types.Universe
 	d        *diag.List
 	in       *Input
@@ -241,6 +245,7 @@ type checker struct {
 	promos      map[promoKey]*promotion
 	jsonInsts   map[jsonKey]*inst           // the functions written for std/json
 	fieldsTypes map[*types.Type]*types.Type // synthetic fields loop variable types
+	from        *instFrom                   // of the instance being checked
 	loopBinds   map[ast.Pos]*ast.BindPat    // see operandBind
 
 	ifaces    map[*types.Type]*ifaceInfo
