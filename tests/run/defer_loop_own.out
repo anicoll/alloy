@@ -1,0 +1,108 @@
+-- loop 2
+open finish 0
+open take 0
+open keep 0
+open peek 0
+rm 0
+open try 0
+open some 0
+open some 10
+open lit 0
+open arg 0
+open finish 1
+open take 1
+open keep 1
+open peek 1
+rm 1
+open try 1
+open some 1
+open some 11
+open lit 1
+open arg 1
+body
+option Some(1)
+borrowed arg1 2
+drop arg1
+take lit1
+drop lit1
+take some11
+drop some11
+finish some1
+drop some1
+peek try1
+drop try1
+peek peek1
+drop peek1
+keep keep1 1
+drop keep1
+take take1
+drop take1
+finish finish1
+drop finish1
+option Some(1)
+borrowed arg0 0
+drop arg0
+take lit0
+drop lit0
+take some10
+drop some10
+finish some0
+drop some0
+peek try0
+drop try0
+peek peek0
+drop peek0
+keep keep0 0
+drop keep0
+take take0
+drop take0
+finish finish0
+drop finish0
+-- loop 0
+body
+-- beside true
+open branch 0
+open branchtake 0
+open branch 1
+open branchtake 1
+open after 0
+open aftertake 0
+open if 0
+open iflit 0
+body
+take iflit0
+drop iflit0
+finish if0
+drop if0
+take aftertake0
+drop aftertake0
+finish after0
+drop after0
+take branchtake1
+drop branchtake1
+finish branch1
+drop branch1
+end 1
+take branchtake0
+drop branchtake0
+finish branch0
+drop branch0
+end 0
+-- beside false
+open after 0
+open aftertake 0
+body
+take aftertake0
+drop aftertake0
+finish after0
+drop after0
+end 1
+end 0
+-- early 3
+open early 0
+open early 1
+finish early1
+drop early1
+finish early0
+drop early0
+true

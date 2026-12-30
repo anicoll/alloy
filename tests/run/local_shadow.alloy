@@ -1,0 +1,147 @@
+package main
+
+import "fmt"
+
+func apply(f func(int), n int) { f(n) }
+
+// g calls itself before it is known to reach the outer x, which its own x
+// shadows.
+func one() {
+	x := 0
+	func f() { x += 1 }
+	{
+		x := "s"
+		func g(n int) {
+			if n > 0 {
+				g(n - 1)
+			}
+			f()
+		}
+		g(3)
+		fmt.Println(x)
+	}
+	fmt.Println(x)
+}
+
+// Two of one type: passing one for the other would be silent.
+func two() {
+	x, y := 0, 1000
+	func f() { x += 1 }
+	func h() { y += 1 }
+	{
+		x, y := 500, "s"
+		func g(n int) {
+			if n > 0 {
+				g(n - 1)
+			}
+			x += 7
+			f()
+		}
+		func k(n int) {
+			if n > 0 {
+				k(n - 1)
+			}
+			h()
+			g(n)
+		}
+		k(2)
+		fmt.Println(x, y)
+	}
+	fmt.Println(x, y)
+}
+
+func deep() {
+	x := 0
+	func f() { x += 1 }
+	func outer() {
+		x := 50
+		func mid() {
+			x := []int{}
+			func g(n int) {
+				if n > 0 {
+					g(n - 1)
+				}
+				f()
+				x.append(n)
+			}
+			g(2)
+			fmt.Println(len(x))
+		}
+		mid()
+		mid()
+		fmt.Println(x)
+	}
+	outer()
+	fmt.Println(x)
+}
+
+func values() {
+	x := 0
+	func f(int) { x += 1 }
+	{
+		x := 10
+		func g(n int) {
+			if n > 0 {
+				apply(g, n-1)
+			}
+			apply(f, n)
+			x += 100
+		}
+		apply(g, 2)
+		h := g
+		h(1)
+		c := func() { g(0) }
+		c()
+		fmt.Println(x)
+	}
+	fmt.Println(x)
+}
+
+// Through a func literal, and a task.
+func literal() {
+	x := 0
+	func f() { x += 1 }
+	run := func() {
+		x := 5
+		func g(n int) {
+			if n > 0 {
+				g(n - 1)
+			}
+			f()
+			x += 1
+		}
+		g(1)
+		fmt.Println(x)
+	}
+	run()
+	fmt.Println(x)
+}
+
+// A constant or a local function can do the shadowing too.
+func others() {
+	x, y := 0, 0
+	func f() { x += 1; y += 1 }
+	{
+		const x = 5
+		func y() {}
+		func g(n int) {
+			if n > 0 {
+				g(n - 1)
+			}
+			f()
+			y()
+		}
+		g(1)
+		fmt.Println(x)
+	}
+	fmt.Println(x, y)
+}
+
+func main() {
+	others()
+	one()
+	two()
+	deep()
+	values()
+	literal()
+}

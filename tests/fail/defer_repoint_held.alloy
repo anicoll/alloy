@@ -1,0 +1,14 @@
+// error: cannot change "xs" while a deferred call still refers to it
+package main
+
+type C struct{ v int }
+
+func (c mut C) inc() { c.v += 1 }
+
+func get(xs mut []C) &mut C { return xs[0] }
+
+func main() {
+	xs := []C{C{1}}
+	defer get(xs).inc()
+	xs.append(C{2})
+}

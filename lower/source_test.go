@@ -46,6 +46,13 @@ func fromSource(t *testing.T, name string, src []byte) {
 		t.Skip("does not check: " + d.Diags[0].Msg)
 	}
 	out := lower.LowerDiag(p, d)
+	// Some programs under tests/fail are refused here, by what their first
+	// line says.
+	if line, _, _ := strings.Cut(string(src), "\n"); d.HasErrors() {
+		if want, ok := strings.CutPrefix(line, "// error: "); ok && strings.Contains(d.Diags[0].Msg, want) {
+			return
+		}
+	}
 	for _, x := range d.Diags {
 		t.Errorf("%s: %s", x.Pos, x.Msg)
 	}

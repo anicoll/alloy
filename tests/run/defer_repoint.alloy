@@ -1,0 +1,83 @@
+// A reference or box that a deferred call goes through may be pointed elsewhere
+// where that can't change which place the call was given.
+package main
+
+import "fmt"
+
+type C struct{ v int }
+
+func (c C) show()    { fmt.Println("show", c.v) }
+func (c mut C) inc() { c.v += 1; fmt.Println("inc", c.v) }
+
+func shown(c C, n int) { fmt.Println("shown", c.v, n) }
+
+func look(xs []C, i int) &C { return xs[i] }
+
+// A shared reference is fixed when the defer statement runs.
+func shared(xs []C, c bool) {
+	p := look(xs, 0)
+	defer p.show()
+	defer shown(p, 1)
+	defer fmt.Println("field", p.v)
+	if c {
+		defer p.show()
+	}
+	p = look(xs, 1)
+	for i := range 2 {
+		p = look(xs, i)
+	}
+	fmt.Println("now", p.v)
+}
+
+func elsewhere(c bool) {
+	p := box(C{1})
+	if c {
+		defer p.inc()
+	} else {
+		p = box(C{2})
+	}
+	fmt.Println(p.v)
+}
+
+func returns(c bool) {
+	p := box(C{3})
+	if c {
+		defer p.inc()
+		return
+	}
+	p = box(C{4})
+	fmt.Println(p.v)
+}
+
+// Before the defer statement is fine, also in a loop.
+func before() {
+	p := box(C{5})
+	for i := range 3 {
+		p = box(C{i})
+	}
+	q := box(C{9})
+	swap(p, q)
+	defer p.inc()
+	q = box(C{7})
+	fmt.Println(p.v, q.v)
+}
+
+// Changing what it points to is not pointing it elsewhere.
+func through() {
+	p := box(C{20})
+	defer p.show()
+	f := func() { p.v += 1 }
+	f()
+	p.inc()
+}
+
+func main() {
+	xs := []C{C{10}, C{11}}
+	for _, c := range []bool{false, true} {
+		shared(xs, c)
+		elsewhere(c)
+		returns(c)
+	}
+	before()
+	through()
+}

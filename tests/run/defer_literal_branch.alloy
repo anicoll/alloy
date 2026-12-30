@@ -1,0 +1,64 @@
+package main
+
+import "fmt"
+
+type C struct {
+	v    int
+	name string
+}
+
+func (c mut C) inc() {
+	c.v++
+	fmt.Println("inc", c.name, c.v)
+}
+
+func name(i int) string { return fmt.Sprintf("n%d", i) }
+
+func local(cs mut []C, ok bool) {
+	for i := range 2 {
+		defer fmt.Println("local end", i)
+	}
+	func each(cs mut []C, ok bool) {
+		if ok {
+			defer cs[len(cs)-1].inc()
+			defer fmt.Println(name(1))
+		}
+		fmt.Println("in local")
+	}
+	each(&mut cs, ok)
+}
+
+// The defers of a literal are its own: a defer in a loop around it doesn't
+// change them.
+func main() {
+	cs := []C{C{1, "a"}, C{2, "b"}}
+	for i := range 2 {
+		defer fmt.Println("end", i)
+	}
+	each := func(i int, ok bool) {
+		if ok {
+			defer cs[i].inc()
+			defer fmt.Println(name(i))
+		}
+		inner := func() {
+			if ok {
+				defer cs[i].inc()
+			}
+			fmt.Println("in inner", i)
+		}
+		inner()
+		fmt.Println("in", i)
+	}
+	each(0, true)
+	each(1, false)
+	local(&mut cs, true)
+	local(&mut cs, false)
+	scope {
+		go func() {
+			if len(name(2)) > 0 {
+				defer fmt.Println(name(3))
+			}
+			fmt.Println("in task")
+		}()
+	}
+}

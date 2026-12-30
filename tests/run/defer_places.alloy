@@ -1,0 +1,85 @@
+package main
+
+import "fmt"
+
+type S struct {
+	n, a, b int
+	s, t    string
+}
+
+func (s mut S) f() {
+	s.n = 5
+	defer replace(s.n, 7)
+}
+
+func (s mut S) g() {
+	defer swap(s.a, s.b)
+}
+
+func (s mut S) h() {
+	defer swap(s.s, s.t)
+}
+
+func incr(n mut int) { n += 1 }
+
+type C struct{ v int }
+
+func (c mut C) inc() { c.v += 1 }
+
+
+
+func idx(xs mut []int) {
+	i := 0
+	defer replace(xs[i], 100)
+	i = 1
+	_ = i
+}
+
+func idxm(xs mut []C) {
+	i := 0
+	defer xs[i].inc()
+	i = 1
+	_ = i
+}
+
+func sw(xs mut []int) {
+	i, j := 0, 1
+	defer swap(xs, i, j)
+	i, j = 2, 3
+	_, _ = i, j
+}
+
+func sw2(xs mut []int) {
+	i := 0
+	defer swap(xs[i], xs[i+1])
+	i = 2
+	_ = i
+}
+
+type P struct{ i int }
+
+func fld(xs mut []int) {
+	p := P{0}
+	defer replace(xs[p.i], 100)
+	p.i = 1
+}
+
+func main() {
+	s := S{a: 1, b: 2, s: "x", t: "y"}
+	s.f()
+	s.g()
+	s.h()
+	fmt.Println(s.n, s.a, s.b, s.s, s.t)
+	x := []int{1, 2, 3, 4}
+	cs := []C{C{1}, C{2}, C{3}}
+	idx(x)
+	fmt.Println(x)
+	idxm(cs)
+	fmt.Println(cs[0].v, cs[1].v, cs[2].v)
+	sw(x)
+	fmt.Println(x)
+	sw2(x)
+	fmt.Println(x)
+	fld(x)
+	fmt.Println(x)
+}

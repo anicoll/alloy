@@ -28,10 +28,17 @@ func (c *fn) stmt(s hir.Stmt) {
 	case *hir.Let:
 		c.pos = s.Pos
 		id := c.variable(s.Local)
+		fr := c.varFrame()
+		n := len(fr.items)
 		if s.Init != nil {
 			c.initial(s.Init, mir.L(id), s.Extend)
 		}
 		c.declareVar(s.Local, id)
+		if s.ForDefer {
+			for _, it := range fr.items[n:] {
+				c.forDefer = append(c.forDefer, it.id)
+			}
+		}
 	case *hir.LetTuple:
 		c.pos = s.Pos
 		c.letTuple(s)
@@ -87,6 +94,8 @@ func (c *fn) stmt(s hir.Stmt) {
 	case *hir.Defer:
 		c.pos = s.Pos
 		c.deferStmt(s)
+	case *hir.Repoint:
+		c.points = append(c.points, point{s.Local, c.b, len(c.b.Stmts), s.Pos})
 	default:
 		panic("lower: unknown statement")
 	}
