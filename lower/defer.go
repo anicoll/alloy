@@ -272,3 +272,75 @@ func postorder(roots []*mir.Block) (order []*mir.Block) {
 	}
 	return order
 }
+
+// held is a local that stands for the copies deferred calls have of a
+// variable: what it holds stays borrowed however often it is added to.
+type held struct{ by, of mir.LocalID }
+
+func (c *fn) hold(s *hir.Hold) {
+	for _, e := range s.Places {
+		if isVoid(e.Type()) {
+			continue
+		}
+		p := c.place(e)
+		t := c.u.Ref(e.Type())
+		by := c.f.NewLocal("defers.copy", t, s.Pos)
+		c.init = append(c.init, &mir.Assign{Dst: mir.L(by), X: &mir.Use{X: constant(t, nil)}})
+		ref := c.temp(t)
+		c.assign(mir.L(ref), &mir.Ref{Place: p})
+		c.emit(&mir.Hold{Holder: by, Args: []mir.Operand{use(ref, t)}, Pos: s.Pos})
+		c.held = append(c.held, held{by, p.Local})
+	}
+}
+
+// newRound lets go of what is held of the variable in of.
+func (c *fn) newRound(of mir.LocalID) {
+	for _, h := range c.held {
+		if h.of == of {
+			c.b.Stmts = append(append(c.b.Stmts, &mir.Keep{Local: h.by}), c.letGo(h.by)...)
+		}
+	}
+}
+
+func (c *fn) letGo(by mir.LocalID) []mir.Stmt {
+	t := c.f.Locals[by].Type
+	return []mir.Stmt{&mir.Forget{Local: by}, &mir.Assign{Dst: mir.L(by), X: &mir.Use{X: constant(t, nil)}}}
+}
+
+// keepHeld keeps what is held up to where its variable ends, on every way
+// there: a change in between is then one to something borrowed.
+func (c *fn) keepHeld() {
+	if len(c.held) == 0 {
+		return
+	}
+	of := map[mir.LocalID][]mir.LocalID{}
+	for _, h := range c.held {
+		of[h.of] = append(of[h.of], h.by)
+	}
+	dies := map[mir.LocalID]bool{}
+	for _, b := range c.f.Blocks {
+		stmts := make([]mir.Stmt, 0, len(b.Stmts))
+		for _, s := range b.Stmts {
+			if d, ok := s.(*mir.StorageDead); ok {
+				for _, by := range of[d.Local] {
+					stmts = append(stmts, &mir.Keep{Local: by})
+					stmts = append(stmts, c.letGo(by)...)
+					dies[d.Local] = true
+				}
+			}
+			stmts = append(stmts, s)
+		}
+		b.Stmts = stmts
+	}
+	// A parameter lives until the function returns.
+	for _, b := range c.f.Blocks {
+		if _, ok := b.Term.(*mir.Return); !ok {
+			continue
+		}
+		for _, h := range c.held {
+			if !dies[h.of] {
+				b.Stmts = append(b.Stmts, &mir.Keep{Local: h.by})
+			}
+		}
+	}
+}

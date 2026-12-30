@@ -540,7 +540,11 @@ as a `mut *T` parameter can still point it elsewhere, as can an assignment to a
 `*T` field on the way, and the call then finds its place in the new value. A
 place that the call reaches through a method call, as in
 `defer w.first().inc()`, borrows the method's whole receiver until the function
-returns. A trailing comma may follow the last match arm.
+returns. A func literal deferred in a loop is kept until the function
+returns, and copies the variables it captures at the `defer`. So that it never
+sees an older value than Go would, a variable it copied can't be changed after
+that for as long as the variable lives; the variables that a `for` statement
+declares are new in each round. A trailing comma may follow the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and

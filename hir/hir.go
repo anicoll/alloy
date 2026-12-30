@@ -443,6 +443,10 @@ type (
 		Label      *Label
 		Cond       Expr
 		Body, Post *Block
+		// Vars are those the loop's init statement declares: each round has
+		// its own, so what a deferred call copied in one is free to change
+		// from Post on.
+		Vars []*Local
 	}
 	Break    struct{ Label *Label }
 	Continue struct{ Label *Label }
@@ -473,6 +477,13 @@ type (
 	Repoint struct {
 		Local *Local
 		Pos   ast.Pos
+	}
+	// Hold says that a func literal deferred in a loop has copies of what
+	// Places name, so none may change while that variable still lives: the
+	// call would see the old value, and not the one at exit.
+	Hold struct {
+		Places []Expr
+		Pos    ast.Pos
 	}
 )
 

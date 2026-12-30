@@ -178,6 +178,7 @@ func (d *dumper) stmt(s hir.Stmt) {
 		d.block(s.Body)
 		d.line("}")
 	case *hir.Repoint:
+	case *hir.Hold:
 	case *hir.Defer:
 		d.line("defer %s", d.x(s.Call))
 	default:

@@ -1596,6 +1596,19 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		}
 		o.borrows = false
 		f.emitCall(s.Pos, f.callMethod(home.defers, "append", []arg{{o: o}}, nil, s.Pos))
+		// A literal outside a loop reads its variables when it runs. One in
+		// the list copies them now.
+		if cl, ok := o.x.(*hir.Closure); ok && isLit {
+			hold := &hir.Hold{Pos: s.Pos}
+			for _, x := range cl.Captured {
+				if x, ok := x.(*hir.Copy); ok {
+					hold.Places = append(hold.Places, x.Place)
+				}
+			}
+			if len(hold.Places) > 0 {
+				f.emit(hold)
+			}
+		}
 		return
 	}
 	through := f.through

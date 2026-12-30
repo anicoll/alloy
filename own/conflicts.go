@@ -272,6 +272,11 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 		b.report(l.pos, fmt.Sprintf("%q does not live long enough: %s still refers to it after it is gone", src, ref), help)
 		return
 	}
+	if holder > 0 && b.sticky[holder] && b.f.Locals[holder].Name == "defers.copy" && a != flow.Read {
+		b.report(where.pos, fmt.Sprintf("cannot change %q after a func deferred in a loop copied it: the call would not see the change", name),
+			fmt.Sprintf("the defer on line %d copies %q, and its call runs when the function returns; make the change before the defer, or give the func a copy of its own, declared in the loop body", l.pos.Line, src))
+		return
+	}
 	var msg string
 	switch {
 	case a == flow.Move:

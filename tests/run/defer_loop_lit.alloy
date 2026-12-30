@@ -1,0 +1,133 @@
+package main
+
+import "fmt"
+
+// A func literal deferred in a loop copies its variables. Nothing here changes
+// one that was copied while it lives, so it sees what it would at exit.
+
+type P struct { a, b int }
+
+func f(p int, q P, xs []int) Result[void] {
+	k := p
+	k++
+	n := 0
+	for i := range 2 {
+		x := i * 10
+		x++
+		defer func() { fmt.Println(i, x, k, p, q.a, n) }()
+	}
+	for i := 0; i < 2; i++ {
+		defer func() { fmt.Println("three", i) }()
+	}
+	for i := 0; i < 3; {
+		i++
+		defer func() { fmt.Println("nopost", i) }()
+	}
+	for i, j := 0, 10; i < 2; i, j = i+1, j-1 {
+		if i == 0 {
+			defer func() { fmt.Println("two", i, j) }()
+			continue
+		}
+		defer func() { fmt.Println("two'", i, j) }()
+	}
+	for _, v := range xs {
+		v2 := v
+		defer func() { fmt.Println("range", v, v2) }()
+	}
+	for j := range 2 {
+		y := j
+		y += 100
+		defer func() { fmt.Println("y", y) }()
+		if j == 0 {
+			continue
+		}
+		break
+	}
+	if len(xs) > 1 {
+		return Err(errorf("early"))
+	}
+	return Ok()
+}
+
+func g(n int) {
+	k := 1
+	k = 3
+	if n == 0 {
+		for range 1 {
+			defer func() { fmt.Println("g", k) }()
+		}
+		return
+	}
+	k = 2
+	fmt.Println("g changed", k)
+}
+
+func main() {
+	binds()
+	_ = f(3, P{1, 2}, []int{4, 5})
+	g(0)
+	g(1)
+	for round := range 3 {
+		m := round
+		m += 1
+		for range 2 {
+			defer func() { fmt.Println("m", m) }()
+		}
+	}
+}
+
+type S enum {
+	N(int)
+	Z
+}
+
+func pair(i int) (int, int) { return i, i + 1 }
+
+func get(i int) Option[int] { return Some(i) }
+
+func binds() {
+	ch := make(chan int, 4)
+	ch <- 1
+	ch <- 2
+	close(ch)
+	for x := range ch {
+		defer func() { fmt.Println("chan", x) }()
+	}
+	m := map[int]int{1: 2, 3: 4}
+	for k, v := range m {
+		defer func() { fmt.Println("map", k, v) }()
+	}
+	for _, r := range "ab" {
+		defer func() { fmt.Println("rune", r) }()
+	}
+	for i := range 2 {
+		a, b := pair(i)
+		(c, d) := pair(i + 5)
+		defer func() { fmt.Println("pair", a, b, c, d) }()
+		if Some(v) := get(i) {
+			defer func() { fmt.Println("iflet", v) }()
+		}
+		match get(i + 10) {
+			Some(w) => { defer func() { fmt.Println("match", w) }() }
+			None => {}
+		}
+		switch n := i * 2; {
+		case n > 0:
+			defer func() { fmt.Println("switch", n) }()
+		}
+		defer func(a int) { fmt.Println("arg", a, b) }(i + 100)
+		defer func(f func()) { f() }(func() { fmt.Println("fnarg", a) })
+		if q := i + 7; q > 0 {
+			defer func() { fmt.Println("ifinit", q) }()
+		}
+		for Some(u) := get(i + 20) {
+			defer func() { fmt.Println("forlet", u) }()
+			break
+		}
+		select {
+		default:
+			s := i
+			defer func() { fmt.Println("select", s) }()
+		}
+	}
+}
