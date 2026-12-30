@@ -2811,7 +2811,7 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 	for ; i < n; i++ {
 		c := s[i]
 		if c == '_' {
-			if base != 0 || !lastDigit || i+1 >= n || __digit(s[i+1]) >= 36 {
+			if base != 0 || !lastDigit || i+1 >= n || __fDigitInBase(s[i+1], b) == 99 {
 				return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
 			}
 			lastDigit = false
@@ -2862,6 +2862,7 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 		}
 		estart := i
 		expVal := 0
+		tooBig := false
 		for ; i < n; i++ {
 			if s[i] == '_' {
 				if base != 0 || i == estart || i+1 >= n || s[i+1] < '0' || s[i+1] > '9' {
@@ -2872,22 +2873,27 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 			if s[i] < '0' || s[i] > '9' {
 				break
 			}
-			expVal = expVal*10 + int(s[i]-'0')
-			if expVal > 4000000000 {
-				expVal = 4000000000
+			d := int(s[i] - '0')
+			// As in Go, the digits have to fit in an int64.
+			if expVal > (9223372036854775807-d)/10 {
+				tooBig = true
+			} else {
+				expVal = expVal*10 + d
 			}
 		}
-		if i == estart {
+		if i == estart || tooBig {
 			return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
 		}
+		// Anything this large is out of range, and adding it to the
+		// bit count below must not wrap.
+		if expVal > 100000000000 {
+			expVal = 100000000000
+		}
 		expVal *= esign
-		if isP {
-			exp2 += expVal
-		} else {
-			exp2 += expVal
-			if b == 10 {
-				exp5 += expVal
-			}
+		exp2 += expVal
+		// An 'e' exponent is a power of ten in every base.
+		if !isP {
+			exp5 += expVal
 		}
 	}
 	if i != n {
@@ -2914,41 +2920,43 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 		__fNormalise(z, mag, mantExp, neg)
 		return Ok(z.clone())
 	}
-	// Apply 5**exp5 at prec+64 bits via binary exponentiation,
-	// then round to prec, as in Go.
-	wide := prec + 64
-	var w Float
-	w.SetPrec(wide)
-	__fNormalise(w, mag.clone(), mantExp, neg)
-	w.mode = z.mode
+	// Apply 5**exp5 to the unrounded mantissa, so that the result is
+	// rounded only once, as in Go.
+	var x Float
+	x.prec = __fBitLen(mag)
+	__fNormalise(x, mag, mantExp, neg)
 	if exp5 < 0 {
-		w.Quo(w.clone(), __fPow5(-exp5, wide).clone())
+		z.Quo(x, __fPow5(-exp5, prec+64))
 	} else {
-		w.Mul(w.clone(), __fPow5(exp5, wide).clone())
+		z.Mul(x, __fPow5(exp5, prec+64))
 	}
-	w.SetPrec(prec)
-	z.Copy(w)
 	return Ok(z.clone())
 }
 
-// __fPow5 returns 5**n at the given precision, by binary
-// exponentiation. n must not be negative.
+// __fPow5 returns 5**n at the given precision, of 64 bits or more. n
+// must not be negative. The steps and their precisions are Go's, so
+// that an inexact power has the same bits as in Go.
 func __fPow5(n int, prec int) Float {
+	// 5**27 is the largest power of five in a uint64.
+	first := n
+	if first > 27 {
+		first = 27
+	}
+	small := uint64(1)
+	for i := 0; i < first; i++ {
+		small *= 5
+	}
 	var r Float
 	r.SetPrec(prec)
-	r.SetInt64(1)
-	var base Float
-	base.SetPrec(prec)
-	base.SetInt64(5)
-	m := n
-	for m > 0 {
+	r.SetUint64(small)
+	var f Float
+	f.SetPrec(prec + 64)
+	f.SetInt64(5)
+	for m := n - first; m > 0; m >>= 1 {
 		if m&1 == 1 {
-			r.Mul(r.clone(), base.clone())
+			r.Mul(r.clone(), f.clone())
 		}
-		m >>= 1
-		if m > 0 {
-			base.Mul(base.clone(), base.clone())
-		}
+		f.Mul(f.clone(), f.clone())
 	}
 	return r
 }
