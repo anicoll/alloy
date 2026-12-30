@@ -1,0 +1,304 @@
+// Package sqlite is a driver for SQLite, over the C library.
+//
+// A database is opened by name, ":memory:" for one that lives only in the
+// program, and used with Exec for statements that change something and
+// Query or QueryRow for statements that read:
+//
+//	db := sqlite.Open("app.db")?
+//	_, _ = db.Exec("create table if not exists t (n integer, name text)")?
+//	_ = db.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"))?
+//	rows := db.Query("select n, name from t where n > ?", sqlite.Value.Int(0))?
+//	for rows.Next() {
+//		row := rows.Row()?
+//		fmt.Println(row.Int(0)?, row.Text(1)?)
+//	}
+//
+// Parameters are Value, bound in order to ? placeholders, so they never
+// reach the SQL text. A DB is not safe for use by two tasks at once, as
+// with pgx's Conn: use one at a time, and do not copy it. Begin starts
+// a transaction on a DB, and Begin on a transaction starts a savepoint
+// inside it.
+package sqlite
+
+import (
+	"errors"
+	"ffi"
+	"strconv"
+)
+
+type db ffi.Ptr
+type stmt ffi.Ptr
+
+// The result codes of the C library that matter here.
+const (
+	__ok   = 0
+	__row  = 100
+	__done = 101
+)
+
+// The column types of the C library.
+const (
+	__integer = 1
+	__float   = 2
+	__text    = 3
+	__blob    = 4
+	__null    = 5
+)
+
+extern func sqlite3_open(name ffi.Ptr, d mut db) int32
+extern func sqlite3_close(d db) int32
+extern func sqlite3_prepare_v2(d db, sql ffi.Ptr, n int32, s mut stmt, tail mut ffi.Ptr) int32
+extern func sqlite3_bind_null(s stmt, i int32) int32
+extern func sqlite3_bind_int64(s stmt, i int32, v int) int32
+extern func sqlite3_bind_double(s stmt, i int32, v float64) int32
+extern func sqlite3_bind_text(s stmt, i int32, v string, d ffi.Ptr) int32
+extern func sqlite3_bind_blob(s stmt, i int32, v []byte, d ffi.Ptr) int32
+extern func sqlite3_step(s stmt) int32
+extern func sqlite3_finalize(s stmt) int32
+extern func sqlite3_column_count(s stmt) int32
+extern func sqlite3_column_name(s stmt, i int32) ffi.Ptr
+extern func sqlite3_column_type(s stmt, i int32) int32
+extern func sqlite3_column_int64(s stmt, i int32) int
+extern func sqlite3_column_double(s stmt, i int32) float64
+extern func sqlite3_column_text(s stmt, i int32) ffi.Ptr
+extern func sqlite3_column_blob(s stmt, i int32) ffi.Ptr
+extern func sqlite3_column_bytes(s stmt, i int32) int32
+extern func sqlite3_errcode(d db) int32
+extern func sqlite3_errmsg(d db) ffi.Ptr
+extern func sqlite3_total_changes(d db) int32
+extern func sqlite3_last_insert_rowid(d db) int
+extern func sqlite3_busy_timeout(d db, ms int) int32
+
+// DB is an open database. Dropping it closes it.
+type DB struct {
+	d db
+}
+
+func (d mut DB) drop() {
+	d.__close()
+}
+
+// Close closes the database now rather than when d is dropped.
+func (d mut DB) Close() {
+	d.__close()
+}
+
+func (d mut DB) __close() {
+	if d.d != db(0) {
+		_ = sqlite3_close(d.d)
+		d.d = db(0)
+	}
+}
+
+// Open opens the database at name, creating it if it does not exist.
+// ":memory:" opens a database that lives only in the program.
+func Open(name string) Result[DB] {
+	c := ffi.NewCString(name)?
+	d := db(0)
+	if rc := sqlite3_open(c.Ptr(), d); rc != __ok {
+		msg := "sqlite: cannot open " + strconv.Quote(name)
+		if d != db(0) {
+			msg = "sqlite: open " + strconv.Quote(name) + ": " + ffi.Text(sqlite3_errmsg(d))
+			_ = sqlite3_close(d)
+		}
+		return Err(errors.New(msg))
+	}
+	return Ok(DB{d: d})
+}
+
+// Ping reports whether the database answers. It runs
+// "select count(*) from sqlite_master", whose prepare reads the
+// schema, so a damaged file is an error here.
+func (d DB) Ping() Result[void] {
+	_ = d.Exec("select count(*) from sqlite_master")?
+	return Ok()
+}
+
+// LastInsertRowID is the rowid of the last row inserted on this database,
+// or 0 if none has been.
+func (d DB) LastInsertRowID() int {
+	return sqlite3_last_insert_rowid(d.d)
+}
+
+// BusyTimeout makes a locked database wait up to ms milliseconds before
+// reporting an error, instead of failing at once. 0 is the default: no
+// waiting.
+func (d DB) BusyTimeout(ms int) Result[void] {
+	if sqlite3_busy_timeout(d.d, ms) != __ok {
+		return Err(d.__error("busy_timeout"))
+	}
+	return Ok()
+}
+
+// __error makes an error from the library's message and code for d.
+func (d DB) __error(op string) error {
+	return __err(d.d, op)
+}
+
+// __err makes an error from the library's message and code for h, for
+// callers that hold the handle itself rather than a DB.
+func __err(h db, op string) error {
+	return errors.New("sqlite: " + op + ": " + ffi.Text(sqlite3_errmsg(h)) + " (code " + strconv.Itoa(int(sqlite3_errcode(h))) + ")")
+}
+
+// __prepare prepares sql on d and binds params to its ? placeholders in
+// order. The statement is the caller's to finalize.
+func __prepare(d db, sql string, params []Value) Result[stmt] {
+	c := ffi.NewCString(sql)?
+	s := stmt(0)
+	tail := ffi.Ptr(0)
+	if rc := sqlite3_prepare_v2(d, c.Ptr(), -1, s, tail); rc != __ok {
+		if s != stmt(0) {
+			_ = sqlite3_finalize(s)
+		}
+		return Err(errors.New("sqlite: prepare: " + ffi.Text(sqlite3_errmsg(d))))
+	}
+	if s == stmt(0) {
+		return Err(errors.New("sqlite: prepare: empty statement"))
+	}
+	if __rest(ffi.Text(tail)) {
+		_ = sqlite3_finalize(s)
+		return Err(errors.New("sqlite: multiple statements in one call are not supported"))
+	}
+	for i := 0; i < len(params); i++ {
+		if rc := __bind(s, int32(i+1), params[i]); rc != __ok {
+			_ = sqlite3_finalize(s)
+			return Err(errors.New("sqlite: bind parameter " + strconv.Itoa(i+1) + ": " + ffi.Text(sqlite3_errmsg(d))))
+		}
+	}
+	return Ok(s)
+}
+
+// __rest reports whether rest, the text sqlite3_prepare_v2 left after
+// the first statement of a call, holds anything but white space and
+// semicolons. One call runs one statement, so a second one is refused
+// rather than silently dropped.
+func __rest(rest string) bool {
+	for i := 0; i < len(rest); i++ {
+		c := rest[i]
+		if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != ';' {
+			return true
+		}
+	}
+	return false
+}
+
+// __bind binds one parameter to the 1-based placeholder i. -1 is
+// SQLITE_TRANSIENT: the library copies the text or bytes.
+func __bind(s stmt, i int32, v Value) int32 {
+	match v {
+		Null => return sqlite3_bind_null(s, i)
+		Int(n) => return sqlite3_bind_int64(s, i, n)
+		Float(f) => return sqlite3_bind_double(s, i, f)
+		Text(t) => return sqlite3_bind_text(s, i, t, ffi.Ptr(-1))
+		Bytes(b) => {
+			if len(b) == 0 {
+				// A zero-length blob needs a non-null pointer, or the
+				// library binds NULL instead.
+				dummy := []byte{0}
+				return sqlite3_bind_blob(s, i, dummy[:0], ffi.Ptr(-1))
+			}
+			return sqlite3_bind_blob(s, i, b, ffi.Ptr(-1))
+		}
+		Bool(b) => {
+			if b {
+				return sqlite3_bind_int64(s, i, 1)
+			}
+			return sqlite3_bind_int64(s, i, 0)
+		}
+	}
+}
+
+// __column reads column i of the current row, copying any text or bytes
+// out before the next step.
+func __column(s stmt, i int) Value {
+	match int(sqlite3_column_type(s, int32(i))) {
+		__integer => return Value.Int(sqlite3_column_int64(s, int32(i)))
+		__float => return Value.Float(sqlite3_column_double(s, int32(i)))
+		__text => {
+			p := sqlite3_column_text(s, int32(i))
+			n := int(sqlite3_column_bytes(s, int32(i)))
+			return Value.Text(string(ffi.Bytes(p, n)))
+		}
+		__blob => {
+			p := sqlite3_column_blob(s, int32(i))
+			n := int(sqlite3_column_bytes(s, int32(i)))
+			return Value.Bytes(ffi.Bytes(p, n))
+		}
+		_ => return Value.Null
+	}
+}
+
+// Exec runs one statement that changes something, or a SELECT whose rows
+// are discarded, binding params to its ? placeholders. It reports how
+// many rows it changed; a SELECT changes none.
+func (d DB) Exec(sql string, params ...Value) Result[CommandTag] {
+	s := __prepare(d.d, sql, params)?
+	r := __exec_step(d.d, s)
+	_ = sqlite3_finalize(s)
+	return r
+}
+
+// __exec_step steps s to the end, discarding any rows. The statement is
+// the caller's to finalize.
+func __exec_step(h db, s stmt) Result[CommandTag] {
+	// sqlite3_total_changes only grows, so the difference is what this
+	// statement changed: a SELECT changes nothing, however many rows the
+	// last update did.
+	before := sqlite3_total_changes(h)
+	for {
+		rc := sqlite3_step(s)
+		if rc == __done {
+			return Ok(CommandTag{RowsAffected: int(sqlite3_total_changes(h)) - int(before)})
+		}
+		if rc != __row {
+			return Err(__err(h, "step"))
+		}
+	}
+}
+
+// Query runs one statement and reads all of its rows, binding params to
+// its ? placeholders. The rows are buffered, so the database is free for
+// the next query as soon as Query returns.
+func (d DB) Query(sql string, params ...Value) Result[Rows] {
+	s := __prepare(d.d, sql, params)?
+	r := __query_step(d.d, s)
+	_ = sqlite3_finalize(s)
+	return r
+}
+
+// __query_step reads every row of s. The statement is the caller's to
+// finalize.
+func __query_step(h db, s stmt) Result[Rows] {
+	n := int(sqlite3_column_count(s))
+	columns := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		columns.append(ffi.Text(sqlite3_column_name(s, int32(i))))
+	}
+	rows := []Row{}
+	for {
+		rc := sqlite3_step(s)
+		if rc == __done {
+			return Ok(Rows{columns: columns, rows: rows, at: -1})
+		}
+		if rc != __row {
+			return Err(__err(h, "step"))
+		}
+		values := make([]Value, 0, n)
+		for i := 0; i < n; i++ {
+			values.append(__column(s, i))
+		}
+		rows.append(Row{Columns: columns.clone(), Values: values})
+	}
+}
+
+// QueryRow runs one statement and gives its first row, binding params to
+// its ? placeholders. NoRows is the error when it returns no row; if it
+// returns more, the rest are dropped.
+func (d DB) QueryRow(sql string, params ...Value) Result[Row] {
+	rows := d.Query(sql, params...)?
+	if rows.Next() {
+		return rows.Row()
+	}
+	return Err(NoRows{})
+}

@@ -16,6 +16,35 @@
 //			testing.Keep(sum(testing.Opaque(1000)))
 //		}
 //	}
+//
+// t.MaxAllocs(limit, f) runs f twice (once uncounted) and fails the test if
+// the counted run allocates more than limit times; benchmarks print
+// allocs/op and B/op. Only allocations Alloy code makes count.
+//
+// A property test calls t.Check once with a function that draws its inputs
+// from a testing.Tape, and calls g.Fail(msg) when a rule breaks. "alloyc
+// test" runs the check on many tapes, shrinks a failure to a small one and
+// prints a replay token holding the tape and the scheduler seed:
+//
+//	func TestNoRepeat(t mut testing.T) {
+//		t.Check(func(g mut testing.Tape) {
+//			xs := g.List(12, func(g mut testing.Tape) int { return g.Int(0, 9) })
+//			for i := 0; i < len(xs); i++ {
+//				for j := i + 1; j < len(xs); j++ {
+//					if xs[i] == xs[j] {
+//						g.Fail("repeated element")
+//					}
+//				}
+//			}
+//		})
+//	}
+//
+//	alloyc test -run TestNoRepeat -replay at1_...
+//
+// The token is one argument: prefix at1_, then the version, the seed and
+// the draws. A token from another version is refused by name. In a check
+// the process ends as soon as the check ends, so code after Check does not
+// run in a search attempt or a replay.
 package testing
 
 import (
@@ -28,6 +57,7 @@ import (
 // T is the state of one running test.
 type T struct {
 	failed bool
+	checks int
 }
 
 func (t mut T) __line(msg string) {
@@ -72,6 +102,37 @@ func (t T) Failed() bool {
 	return t.failed
 }
 
+// MaxAllocs runs f twice, once uncounted as a warm-up, and fails the test
+// when the counted run allocates more than limit times. Allocations by
+// tasks f spawns count too (they run in this process); runtime-internal
+// ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
+// is not supported.
+// Uses: stdio
+func (t mut T) MaxAllocs(limit int, f func()) {
+	if limit < 0 {
+		panic("testing: MaxAllocs needs limit >= 0")
+	}
+	f()
+	rt_count_reset(limit)
+	f()
+	rt_count_off()
+	n := 0
+	nBytes := 0
+	rt_count_get(n, nBytes)
+	if n > limit {
+		msg := fmt.Sprintf("allocated %d bytes in %d allocations, but at most %d allocations are allowed", nBytes, n, limit)
+		file := ptr_null[byte]()
+		fileLen := 0
+		line := 0
+		col := 0
+		rt_count_over(file, fileLen, line, col)
+		if fileLen > 0 {
+			msg = msg + "\n    " + __str_copy(file, fileLen) + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(col)
+		}
+		t.Error(msg)
+	}
+}
+
 extern func rt_test_begin()
 extern func rt_test_end()
 
@@ -92,6 +153,200 @@ func RunEnd(t T) {
 	}
 }
 
+// Tape is the input source of one check run: a list of draws handed out in
+// order. A draw past the end of the tape reads as 0, so removing draws from
+// a tape is always a valid smaller check, and draw 0 gives the simplest
+// value of every mapping below.
+type Tape struct {
+	tape   []uint64
+	pos    int
+	draws  []uint64
+	failed bool
+	msg    string
+}
+
+// next hands out the next draw and records it.
+func (g mut Tape) next() uint64 {
+	v := uint64(0)
+	if g.pos < len(g.tape) {
+		v = g.tape[g.pos]
+	}
+	g.draws.append(v)
+	g.pos++
+	return v
+}
+
+// Fail records msg as the reason this run failed. Only the first counts.
+func (g mut Tape) Fail(msg string) {
+	if !g.failed {
+		g.failed = true
+		g.msg = msg.clone()
+	}
+}
+
+// Int draws a whole number from lo to hi, both ends included. It panics
+// when hi < lo.
+func (g mut Tape) Int(lo int, hi int) int {
+	if hi < lo {
+		panic("testing: Tape.Int needs hi >= lo")
+	}
+	span := uint64(hi) - uint64(lo) + 1
+	d := g.next()
+	if span == 0 {
+		return int(d)
+	}
+	return lo + int(d%span)
+}
+
+// Bool draws true or false, true when the draw is odd.
+func (g mut Tape) Bool() bool {
+	return g.next()%2 == 1
+}
+
+// Bytes draws a slice of at most max bytes.
+func (g mut Tape) Bytes(max int) []byte {
+	if max < 0 {
+		panic("testing: Tape.Bytes needs max >= 0")
+	}
+	n := int(g.next() % uint64(max+1))
+	out := make([]byte, 0, n)
+	for i := 0; i < n; i++ {
+		out.append(byte(g.next() % 256))
+	}
+	return out
+}
+
+// Text draws a string of at most max bytes, any byte values included.
+func (g mut Tape) Text(max int) string {
+	b := g.Bytes(max)
+	s := str_from_raw(list_ptr(b), len(b), list_cap(b))
+	forget(b)
+	return s
+}
+
+// Pick draws one element of xs. It panics on an empty list.
+func (g mut Tape) Pick[T any](xs []T) T {
+	if len(xs) == 0 {
+		panic("testing: Tape.Pick of an empty list")
+	}
+	return xs[int(g.next()%uint64(len(xs)))].clone()
+}
+
+// List draws a slice of at most max elements, each drawn by f.
+func (g mut Tape) List[T any](max int, f func(mut Tape) T) []T {
+	if max < 0 {
+		panic("testing: Tape.List needs max >= 0")
+	}
+	n := int(g.next() % uint64(max+1))
+	out := make([]T, 0, n)
+	for i := 0; i < n; i++ {
+		out.append(f(g))
+	}
+	return out
+}
+
+const __hexdigits = "0123456789abcdef"
+
+// __hexDraws writes each draw as 8 little-endian bytes in hex.
+func __hexDraws(draws []uint64) string {
+	buf := make([]byte, 0, len(draws)*16)
+	for _, d := range draws {
+		for b := 0; b < 8; b++ {
+			v := byte((d >> uint64(8*b)) & 0xff)
+			buf.append(__hexdigits[int(v>>4)])
+			buf.append(__hexdigits[int(v & 15)])
+		}
+	}
+	s := str_from_raw(list_ptr(buf), len(buf), list_cap(buf))
+	forget(buf)
+	return s
+}
+
+func __hexVal(c byte) uint64 {
+	if c >= '0' && c <= '9' {
+		return uint64(c - '0')
+	}
+	if c >= 'a' && c <= 'f' {
+		return uint64(c-'a') + 10
+	}
+	if c >= 'A' && c <= 'F' {
+		return uint64(c-'A') + 10
+	}
+	panic("testing: Check got a bad tape")
+}
+
+func __unhex(s string) []uint64 {
+	if len(s)%16 != 0 {
+		panic("testing: Check got a bad tape")
+	}
+	out := make([]uint64, 0, len(s)/16)
+	for i := 0; i < len(s); i += 16 {
+		v := uint64(0)
+		for b := 0; b < 8; b++ {
+			hi := __hexVal(s[i+2*b])
+			lo := __hexVal(s[i+2*b+1])
+			v |= (hi<<4 | lo) << uint64(8*b)
+		}
+		out.append(v)
+	}
+	return out
+}
+
+// __seedArg checks the scheduler seed argument of an attempt, which the
+// driver sets for real through ALLOY_SCHED_SEED.
+func __seedArg(args []string) {
+	if len(args) > 4 {
+		s := args[4]
+		if len(s) == 0 {
+			panic("testing: Check got a bad scheduler seed")
+		}
+		for i := 0; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				panic("testing: Check got a bad scheduler seed " + strconv.Quote(s))
+			}
+		}
+	}
+}
+
+// Check runs f once on a tape of drawn inputs and reports the draws it
+// used and whether f called g.Fail. "alloyc test" owns the verdict: it
+// searches and shrinks from here and replays a failure from one token.
+//
+// A test makes at most one Check call; a second panics. In an attempt (a
+// search or replay run) the process ends when the check ends, so code
+// after Check does not run there. A panic inside f propagates.
+// Uses: stdio, process
+func (t mut T) Check(f func(mut Tape)) {
+	t.checks++
+	if t.checks > 1 {
+		panic("testing: alloyc test supports one Check per test")
+	}
+	_ = os.Stdout().WriteString("ALLOYCHECK1 begin\n")
+	args := os.Args()
+	attempt := len(args) > 3 && args[2] == "--check"
+	tape := []uint64{}
+	if attempt {
+		__seedArg(args)
+		tape = __unhex(args[3])
+	}
+	g := Tape{tape: tape, pos: 0, draws: make([]uint64, 0), failed: false, msg: ""}
+	f(g)
+	verdict := "pass"
+	msg := ""
+	if g.failed {
+		verdict = "fail"
+		msg = g.msg.clone()
+	}
+	_ = os.Stdout().WriteString("ALLOYCHECK1 done " + __hexDraws(g.draws) + " " + verdict + " " + strconv.Quote(msg) + "\n")
+	if attempt {
+		rt_test_end()
+		if g.failed {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+}
+
 // B is the state of one running benchmark.
 type B struct {
 	// N is how many times the benchmark has to do its work.
@@ -109,6 +364,7 @@ func (b mut B) StartTimer() {
 	if !b.running {
 		b.running = true
 		b.since = time.Now()
+		rt_count_on()
 	}
 }
 
@@ -117,6 +373,7 @@ func (b mut B) StartTimer() {
 func (b mut B) StopTimer() {
 	if b.running {
 		b.spent += time.Since(b.since)
+		rt_count_off()
 		b.running = false
 	}
 }
@@ -126,6 +383,10 @@ func (b mut B) StopTimer() {
 func (b mut B) ResetTimer() {
 	b.spent = 0
 	b.since = time.Now()
+	rt_count_zero()
+	if b.running {
+		rt_count_on()
+	}
 }
 
 // SetBytes says how many bytes one round handles, to have MB/s printed too.
@@ -155,6 +416,14 @@ func (b mut B) Fatal(msg string) {
 
 extern func rt_keep(p rawptr[byte])
 
+// Allocation counting (runtime/alloc_count.c); only test builds count.
+extern func rt_count_reset(limit int)
+extern func rt_count_zero()
+extern func rt_count_on()
+extern func rt_count_off()
+extern func rt_count_get(n mut int, bytes mut int)
+extern func rt_count_over(file mut rawptr[byte], fileLen mut int, line mut int, col mut int)
+
 // Keep makes the optimiser treat v as used, at no other cost.
 func Keep[T any](v T) {
 	rt_keep(ptr_cast[byte](ptr_of(v)))
@@ -176,6 +445,7 @@ func RunBenchmark(name string, nanos string, f func(mut B)) {
 	n := 1
 	for {
 		b := B{N: n, failed: false, running: false, since: time.Now(), spent: 0, bytes: 0}
+		rt_count_reset(-1)
 		b.StartTimer()
 		f(b)
 		b.StopTimer()
@@ -188,6 +458,12 @@ func RunBenchmark(name string, nanos string, f func(mut B)) {
 			fmt.Printf("%s\t%d\t%.2f ns/op", name, n, per)
 			if b.bytes > 0 && spent > 0 {
 				fmt.Printf("\t%.2f MB/s", float64(b.bytes) * float64(n) * 1000.0 / float64(spent))
+			}
+			nalloc := 0
+			nbytes := 0
+			rt_count_get(nalloc, nbytes)
+			if nalloc >= 0 {
+				fmt.Printf("\t%v allocs/op\t%v B/op", float64(nalloc)/float64(n), float64(nbytes)/float64(n))
 			}
 			fmt.Println()
 			return

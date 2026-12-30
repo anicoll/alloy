@@ -27,6 +27,7 @@ func init() {
 	builtins = map[string]builtinFn{"len": biLen, "cap": biCap, "make": biMake, "append": biAppend, "min": biMinMax, "max": biMinMax,
 		"panic": biPanic, "move": biMove, "box": biBox, "replace": biReplace, "swap": biSwap, "close": biMethod1("close"),
 		"delete": biDelete, "clear": biClear, "copy": biCopy, "new": biNew, "recover": biNew, "complex": biNew, "real": biNew, "imag": biNew, "print": biNew, "println": biNew,
+		"fields": biFieldsHead, "variants": biFieldsHead,
 		"errorf": func(f *fn, b *bcall) *opd { return f.fmtCall("Errorf", b.args, b.pos) }}
 	// SPEC 9, only in std.
 	p, v, n := "p", "v", "n" // argument kinds: rawptr, a value of the pointer's type, int
@@ -968,6 +969,9 @@ func (f *fn) moveField(e ast.Expr, o *opd) *opd {
 		return nil
 	}
 	v := f.lookupVar(id.Name, id.Pos)
+	if v != nil && v.fields != nil {
+		v = v.fields.whole // move(f.value) is move of the receiver's field
+	}
 	if v == nil || !v.owned || v.byRef || v.t.Kind != types.Struct || v.t.Named.DropFn != "" {
 		return nil
 	}

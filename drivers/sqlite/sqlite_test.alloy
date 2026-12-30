@@ -1,0 +1,206 @@
+package sqlite
+
+import (
+	"errors"
+	"slices"
+	"testing"
+)
+
+func __open(t mut testing.T) DB {
+	return Open(":memory:").unwrap()
+}
+
+func __exec(t mut testing.T, db DB, sql string, params ...Value) CommandTag {
+	return db.Exec(sql, params...).unwrap()
+}
+
+func TestRoundTrip(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer, name text, score real, data blob, flag integer, note text)")
+	__exec(t, db, "insert into t values (?, ?, ?, ?, ?, ?)", Value.Int(1), Value.Text("Ann"), Value.Float(9.5), Value.Bytes([]byte{1, 2, 3}), Value.Bool(true), Value.Null)
+	__exec(t, db, "insert into t values (?, ?, ?, ?, ?, ?)", Value.Int(2), Value.Text("Bob"), Value.Float(7.25), Value.Bytes([]byte{}), Value.Bool(false), Value.Text("hi"))
+	if db.LastInsertRowID() != 2 {
+		t.Errorf("last insert rowid %d, want 2", db.LastInsertRowID())
+	}
+	rows := db.Query("select n, name, score, data, flag, note from t order by n").unwrap()
+	if rows.Columns().join(" ") != "n name score data flag note" {
+		t.Error("columns are wrong")
+	}
+	count := 0
+	for rows.Next() {
+		row := rows.Row().unwrap()
+		if count == 0 {
+			if row.Int(0).unwrap() != 1 || row.Text(1).unwrap() != "Ann" || row.Float(2).unwrap() != 9.5 || !slices.Equal(row.Bytes(3).unwrap(), []byte{1, 2, 3}) || !row.Bool(4).unwrap() || !row.IsNull(5) {
+				t.Error("first row wrong")
+			}
+			if row.Index("name").unwrap() != 1 {
+				t.Error("index of name wrong")
+			}
+		}
+		if count == 1 {
+			if row.Int(0).unwrap() != 2 || row.Text(1).unwrap() != "Bob" || row.Float(2).unwrap() != 7.25 || len(row.Bytes(3).unwrap()) != 0 || row.Bool(4).unwrap() || row.IsNull(5) || row.Text(5).unwrap() != "hi" {
+				t.Error("second row wrong")
+			}
+		}
+		count++
+	}
+	if count != 2 {
+		t.Errorf("got %d rows, want 2", count)
+	}
+	if rows.Next() {
+		t.Error("Next after the last row")
+	}
+	rows.Close()
+	rows.Close()
+}
+
+func TestQueryRow(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (name text)")
+	__exec(t, db, "insert into t values (?)", Value.Text("Ann"))
+	row := db.QueryRow("select name from t").unwrap()
+	if row.Text(0).unwrap() != "Ann" {
+		t.Error("query row gave the wrong name")
+	}
+	if Ok(_) := db.QueryRow("select name from t where name = ?", Value.Text("nobody")) {
+		t.Error("query row with no match gave a row")
+	}
+	if Err(e) := db.QueryRow("select name from t where name = ?", Value.Text("nobody")) {
+		if !errors.Is(e, errors.Kind.NotFound) || !errors.Has[NoRows](e) {
+			t.Errorf("no-row error is not NoRows: %s", e)
+		}
+	}
+}
+
+func TestErrors(t mut testing.T) {
+	db := __open(t)
+	if Ok(_) := db.Exec("select nothing") {
+		t.Error("bad SQL gave no error")
+	}
+	if Ok(_) := db.Exec("select ?", Value.Int(1), Value.Int(2)) {
+		t.Error("too many parameters gave no error")
+	}
+	__exec(t, db, "create table t (n integer, note text)")
+	__exec(t, db, "insert into t values (?, ?)", Value.Int(1), Value.Null)
+	row := db.QueryRow("select n, note from t").unwrap()
+	if Ok(_) := row.Text(1) {
+		t.Error("Text of a NULL gave no error")
+	}
+	if Ok(_) := row.Int(1) {
+		t.Error("Int of a NULL gave no error")
+	}
+	if Ok(_) := row.Text(0) {
+		t.Error("Text of an Int gave no error")
+	}
+	if Ok(_) := row.Int(9) {
+		t.Error("column 9 gave no error")
+	}
+	if Ok(_) := row.Index("missing") {
+		t.Error("a missing column gave no error")
+	}
+	if Ok(_) := db.Exec("insert into t values (2, 'x'); insert into t values (3, 'y')") {
+		t.Error("two statements in one Exec gave no error")
+	}
+	count := db.QueryRow("select count(*) from t").unwrap()
+	if count.Int(0).unwrap() != 1 {
+		t.Error("a refused Exec changed the table")
+	}
+	if Err(e) := db.BusyTimeout(100) {
+		t.Errorf("BusyTimeout: %s", e)
+	}
+	if Err(e) := db.Query("select 1") {
+		t.Errorf("select 1 after BusyTimeout: %s", e)
+	}
+}
+
+func TestChanged(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer)")
+	__exec(t, db, "insert into t values (?)", Value.Int(1))
+	__exec(t, db, "insert into t values (?)", Value.Int(2))
+	if tag := __exec(t, db, "delete from t where n > ?", Value.Int(1)); tag.RowsAffected != 1 {
+		t.Errorf("delete changed %d rows, want 1", tag.RowsAffected)
+	}
+	if tag := __exec(t, db, "select 1"); tag.RowsAffected != 0 {
+		t.Errorf("select changed %d rows, want 0", tag.RowsAffected)
+	}
+}
+
+// __count is how many rows t holds.
+func __count(db DB) int {
+	return db.QueryRow("select count(*) from t").unwrap().Int(0).unwrap()
+}
+
+// __abandon begins a transaction on db, inserts a row, and lets the Tx
+// go out of scope without committing or rolling back.
+func __abandon(db DB) {
+	tx := db.Begin().unwrap()
+	_ = tx.Exec("insert into t values (?)", Value.Int(99)).unwrap()
+}
+
+func TestTx(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer)")
+
+	tx := db.Begin().unwrap()
+	_ = tx.Exec("insert into t values (?)", Value.Int(1)).unwrap()
+	if row := tx.QueryRow("select count(*) from t").unwrap(); row.Int(0).unwrap() != 1 {
+		t.Error("query inside a transaction did not see its uncommitted insert")
+	}
+	tx.Commit().unwrap()
+	if __count(db) != 1 {
+		t.Error("committed insert is not visible through the DB afterwards")
+	}
+
+	txb := db.Begin().unwrap()
+	_ = txb.Exec("insert into t values (?)", Value.Int(2)).unwrap()
+	txb.Rollback().unwrap()
+	if __count(db) != 1 {
+		t.Error("rolled-back insert is present")
+	}
+
+	__abandon(db)
+	if __count(db) != 1 {
+		t.Error("insert from a dropped transaction is present")
+	}
+
+	outer := db.Begin().unwrap()
+	_ = outer.Exec("insert into t values (?)", Value.Int(3)).unwrap()
+	inner := outer.Begin().unwrap()
+	_ = inner.Exec("insert into t values (?)", Value.Int(4)).unwrap()
+	inner.Rollback().unwrap()
+	outer.Commit().unwrap()
+	if __count(db) != 2 {
+		t.Error("nested rollback kept or lost the wrong rows")
+	}
+	if Ok(_) := db.QueryRow("select n from t where n = ?", Value.Int(4)) {
+		t.Error("row from a rolled-back savepoint is present")
+	}
+
+	outer2 := db.Begin().unwrap()
+	_ = outer2.Exec("insert into t values (?)", Value.Int(5)).unwrap()
+	inner2 := outer2.Begin().unwrap()
+	_ = inner2.Exec("insert into t values (?)", Value.Int(6)).unwrap()
+	inner2.Commit().unwrap()
+	outer2.Rollback().unwrap()
+	if __count(db) != 2 {
+		t.Error("outer rollback kept a row from a committed savepoint")
+	}
+
+	txe := db.Begin().unwrap()
+	txe.Commit().unwrap()
+	if Ok(_) := txe.Exec("insert into t values (?)", Value.Int(7)) {
+		t.Error("Exec after Commit gave no error")
+	}
+	if Ok(_) := txe.Commit() {
+		t.Error("second Commit gave no error")
+	}
+	txe2 := db.Begin().unwrap()
+	txe2.Rollback().unwrap()
+	if Ok(_) := txe2.Begin() {
+		t.Error("nested Begin after Rollback gave no error")
+	}
+	if __count(db) != 2 {
+		t.Error("ended-transaction checks changed the table")
+	}
+}

@@ -440,6 +440,16 @@ func (e *fn) where(p ast.Pos) string {
 	return fmt.Sprintf("ptr %s, i64 %d, i32 %d", e.g.str(p.File), len(p.File), p.Line)
 }
 
+// allocCall names an allocation call at pos. With CountAllocs on it is the
+// _loc variant and extra holds its site arguments; with it off both are the
+// plain call, byte-identical to before.
+func (e *fn) allocCall(name string, pos ast.Pos) (call, extra string) {
+	if !e.g.o.CountAllocs {
+		return e.g.rt(name), ""
+	}
+	return e.g.rt(name + "_loc"), fmt.Sprintf(", ptr %s, i64 %d, i32 %d, i32 %d", e.g.str(pos.File), len(pos.File), pos.Line, pos.Col)
+}
+
 func (e *fn) panicString(msg mir.Operand, pos ast.Pos) {
 	var ptr, n string
 	switch {

@@ -150,6 +150,9 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 		}
 	}
 	if fo, _ := f.funcRef(fun); fo != nil {
+		if r, ok := f.foldStringsIndex(fo, args, fun.Position()); ok {
+			return r
+		}
 		return f.callFunc(fo, nil, nil, args, nil, want, fun.Position())
 	}
 	switch fun := fun.(type) {
@@ -219,6 +222,36 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 	return f.callValue(o, args, e.Pos)
 }
 
+// foldStringsIndex folds a call to the std strings.Index on two constant
+// string arguments to the constant byte index, matching the std
+// implementation (__find with from 0): the first index of sub in s, 0 for
+// an empty sub, -1 when absent. It keys on the resolved function's origin
+// package, never on the written import name, so a user package's own Index
+// never folds. ok is false when the call isn't that Index or an argument
+// isn't a constant string; the arguments are still checked and cached for
+// the ordinary call path.
+func (f *fn) foldStringsIndex(fo *funcObj, args []arg, pos ast.Pos) (*opd, bool) {
+	if fo.pkg == nil || fo.pkg.kind != pkgStd || fo.pkg.path != "strings" || fo.d == nil || fo.d.Name != "Index" || len(args) != 2 {
+		return nil, false
+	}
+	for i := range args {
+		if args[i].spread || args[i].pack != nil {
+			return nil, false
+		}
+	}
+	var ss [2]string
+	for i := range args {
+		o := f.argOpd(&args[i], f.c.tString)
+		s, ok := constStringValue(o)
+		if o.isBad(f.c) || !ok {
+			return nil, false
+		}
+		ss[i] = s
+	}
+	f.c.noteFunc(fo, pos)
+	return konst(constant.MakeInt64(int64(strings.Index(ss[0], ss[1]))), utNone, f.c.tInt, pos), true
+}
+
 // callValue calls a func value.
 func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 	name := o.text()
@@ -236,9 +269,56 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		return f.bad(pos, "%s takes %s, got %d", name, plural(len(t.Elems), "argument"), len(args))
 	}
 	call := &hir.Call{T: ht(t.Result, pos), Ptr: f.borrow(o, false)}
+	argOps := make([]*opd, len(args))
 	for i := range args {
 		a := f.argOpd(&args[i], t.Elems[i])
+		argOps[i] = a
 		call.Args = append(call.Args, f.use(a, t.Elems[i], "argument "+itoa(i+1)+" of "+name))
+	}
+	if pi, ok := f.paramIndex(o); ok {
+		// Calling a func value that is exactly a parameter: the unknown
+		// is explained by that parameter, so a caller that supplied a
+		// literal for it does not inherit it (see funcUses).
+		f.c.seedIndirectParam(f.hf, pi)
+	} else if tgt := f.directTarget(o); tgt != nil && len(tgt.Params) == len(t.Elems) {
+		// Calling a value that unwraps to a known function: record the
+		// arguments like a direct call, so a forwarded caller parameter
+		// is not hidden by literal-only recorded calls to it.
+		for i, a := range argOps {
+			f.recordCallArg(tgt, i, a)
+		}
+	} else if loc := varLocal(o); loc != nil {
+		// A local func value: its target is known once the body is
+		// complete. Pend the call for funcUses to resolve and record.
+		p := pendCall{from: f.hf, local: loc, lit: make([]bool, len(args)), litFn: make([]*hir.Func, len(args)), param: make([]int, len(args))}
+		for i, a := range argOps {
+			p.param[i] = -1
+			if pj, ok := f.paramIndex(a); ok {
+				p.param[i] = pj
+				if typeMayCall(a.t) {
+					p.anyParamCall = true
+				}
+			}
+			p.lit[i] = f.isLiteralFunc(a)
+			if p.lit[i] {
+				p.litFn[i] = f.directTarget(a)
+			}
+		}
+		f.c.pend = append(f.c.pend, p)
+	} else if !f.isLiteralFunc(o) {
+		// A func value from a field, a local holding an unknown func, or
+		// anything else whose body funcUses did not walk through a dep
+		// edge here: opaque, and never explained by a parameter.
+		f.c.seedIndirectRest(f.hf)
+	} else {
+		// A literal-ish func value we cannot resolve (a capture): a
+		// forwarded caller parameter escapes recording here.
+		for _, a := range argOps {
+			if _, ok := f.paramIndex(a); ok && typeMayCall(a.t) {
+				f.c.seedIndirectRest(f.hf)
+				break
+			}
+		}
 	}
 	if o.clo == cloMut && f.parent != nil && o.v != nil && f.isCapture(o.v) {
 		f.mutates = true
@@ -310,6 +390,15 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 		c.noteFunc(h.obj, pos)
 	}
 	if h == nil {
+		// A constant string receiver clones to itself: cloning a constant
+		// is the constant, including a window over a constant base with
+		// constant in-range bounds. Checked before an untyped receiver is
+		// materialised below, which would drop its cv and allocate.
+		if name == "clone" && len(args) == 0 {
+			if s, ok := constStringValue(o); ok {
+				return konst(constant.MakeString(s), utNone, c.tString, pos)
+			}
+		}
 		if o.t == nil {
 			x := f.toValue(o)
 			n := o.name
@@ -452,6 +541,31 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	ps := in.params
 	pass := func(o *opd, i int, what string) {
 		p := ps[i]
+		f.recordCallArg(in.hf, i, o)
+		if typeMayCall(p) && calleeTerminal(fo) {
+			// A callable handed to a terminal: the terminal may call
+			// it where funcUses cannot see (os.Walk calls its
+			// callback, http.Server.ListenAndServe serves the
+			// server's handler), so this function is opaque there
+			// too. Exactly a parameter of this function, it is
+			// explained by that parameter, so a caller that supplied
+			// a literal for it does not inherit the unknown. Anything
+			// else that is not a literal func value — an alias local
+			// of a parameter, a func from a field, an index, a match
+			// binding, or a composite literal — is opaque outright:
+			// no parameter explains it, and the literal's body is
+			// never walked here. A literal func value (a func
+			// literal, a named function, or a local holding one)
+			// passes instead: its body funcUses walks through a dep
+			// edge. A non-terminal callee that calls a func value it
+			// was given is opaque itself, which reaches this
+			// function through the call edge without a seed here.
+			if pi, ok := f.paramIndex(o); ok {
+				c.seedIndirectParam(f.hf, pi)
+			} else if !f.isLiteralFunc(o) {
+				c.seedIndirectRest(f.hf)
+			}
+		}
 		x := f.use(o, p, what)
 		if x.Type() == c.bad {
 			call.T.Ty = c.bad
@@ -498,6 +612,285 @@ func holdsFunc(t *types.Type) bool {
 		return slices.ContainsFunc(t.Elems, holdsFunc)
 	case types.Struct, types.Enum:
 		return slices.ContainsFunc(t.Named.Args, holdsFunc)
+	}
+	return false
+}
+
+// calleeTerminal reports whether fo is a function funcUses cannot see
+// through: a std or prelude function with a "Uses:" line, or a declared
+// extern of the program's own.
+func calleeTerminal(fo *funcObj) bool {
+	if fo == nil || fo.d == nil || fo.pkg == nil {
+		return false
+	}
+	if fo.d.Extern && fo.pkg.kind == pkgUser {
+		return true
+	}
+	if fo.pkg.kind == pkgUser {
+		return false
+	}
+	_, ok := usesNote(fo.d.Doc)
+	return ok
+}
+
+// isParamArg reports whether o is exactly one of f's parameters, borrowed
+// or not.
+func (f *fn) isParamArg(o *opd) bool {
+	_, ok := f.paramIndex(o)
+	return ok
+}
+
+// paramIndex returns the index in f.hf.Params of the parameter o is exactly,
+// through borrows and derefs, if any.
+func (f *fn) paramIndex(o *opd) (int, bool) {
+	if o == nil || f.hf == nil {
+		return 0, false
+	}
+	x := o.x
+	for {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		default:
+			goto done
+		}
+	}
+done:
+	v, ok := x.(*hir.Var)
+	if !ok || v == nil || v.Local == nil {
+		return 0, false
+	}
+	for i, p := range f.hf.Params {
+		if p == v.Local {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// isLiteralFunc reports whether o is a func value whose body is written in
+// this program and was walked through a dep edge where it was made: a func
+// literal or named function used as a value (a FuncRef or Closure), or a
+// local holding one (cloPure or cloMut, which parameter and capture-of-
+// parameter values never carry). A parameter forwarded as-is is not one.
+func (f *fn) isLiteralFunc(o *opd) bool {
+	if o == nil || o.isBad(f.c) {
+		return false
+	}
+	x := o.x
+	for x != nil {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		case *hir.BlockExpr:
+			if len(e.Block.Stmts) > 0 || e.Value == nil {
+				x = nil
+				break
+			}
+			x = e.Value
+		default:
+			goto done
+		}
+	}
+done:
+	switch x.(type) {
+	case *hir.FuncRef, *hir.Closure:
+		return true
+	}
+	if o.fparam >= 0 {
+		return false
+	}
+	if _, ok := f.paramIndex(o); ok {
+		return false
+	}
+	return o.clo == cloPure || o.clo == cloMut
+}
+
+// directTarget unwraps a func value that is directly a known function: a
+// FuncRef or Closure, through borrows, derefs and a bare block. Nil when
+// the value is anything else (a variable, a field, a parameter).
+func (f *fn) directTarget(o *opd) *hir.Func {
+	if o == nil || o.isBad(f.c) {
+		return nil
+	}
+	x := o.x
+	for x != nil {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		case *hir.Temp:
+			x = e.X
+		case *hir.BlockExpr:
+			if len(e.Block.Stmts) > 0 || e.Value == nil {
+				return nil
+			}
+			x = e.Value
+		case *hir.FuncRef:
+			return e.Fn
+		case *hir.Closure:
+			return e.Fn
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+// varLocal returns the local o is exactly, through borrows, derefs, copies,
+// moves and temps: a capture read by copy of a borrowed func value is still
+// exactly that local (see funcUses' resolvePendings seeding).
+func varLocal(o *opd) *hir.Local {
+	if o == nil {
+		return nil
+	}
+	x := o.x
+	for {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		case *hir.Copy:
+			x = e.Place
+		case *hir.Move:
+			x = e.Place
+		case *hir.Temp:
+			x = e.X
+		default:
+			if v, ok := x.(*hir.Var); ok {
+				return v.Local
+			}
+			return nil
+		}
+	}
+}
+
+// callRec returns the record for (from, to), creating it if needed.
+func (c *checker) callRec(from, to *hir.Func) *callArgsRec {
+	if c.callArgs == nil {
+		c.callArgs = map[callEdge]*callArgsRec{}
+	}
+	rec := c.callArgs[callEdge{from, to}]
+	if rec == nil {
+		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}, litFns: map[int]map[*hir.Func]bool{}}
+		c.callArgs[callEdge{from, to}] = rec
+	}
+	return rec
+}
+
+// add notes one supplied argument for callee parameter i.
+func (rec *callArgsRec) add(i int, lit bool, litFn *hir.Func, paramIdx int) {
+	if !rec.seen[i] {
+		rec.seen[i], rec.allLit[i] = true, lit
+	} else if !lit {
+		rec.allLit[i] = false
+	}
+	if lit {
+		if litFn != nil {
+			m := rec.litFns[i]
+			if m == nil {
+				m = map[*hir.Func]bool{}
+				rec.litFns[i] = m
+			}
+			m[litFn] = true
+		}
+		return
+	}
+	if paramIdx >= 0 {
+		m := rec.paramSrc[i]
+		if m == nil {
+			m = map[int]bool{}
+			rec.paramSrc[i] = m
+		}
+		m[paramIdx] = true
+	} else {
+		rec.otherSrc[i] = true
+	}
+}
+
+// recordCallArg notes what a direct call supplied for callee parameter i:
+// a literal closure, one of the caller's own parameters, or anything else.
+// Repeated calls from the same caller to the same callee accumulate: a
+// parameter counts as literal only when every recorded call supplied one.
+func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
+	if to == nil || f.hf == nil {
+		return
+	}
+	lit := f.isLiteralFunc(o)
+	var litFn *hir.Func
+	if lit {
+		litFn = f.directTarget(o)
+	}
+	pi, isParam := f.paramIndex(o)
+	if !isParam {
+		pi = -1
+	}
+	f.c.callRec(f.hf, to).add(i, lit, litFn, pi)
+}
+
+// seedIndirectParam marks h as calling through its parameter i.
+func (c *checker) seedIndirectParam(h *hir.Func, i int) {
+	if c.indirectParam == nil || h == nil {
+		return
+	}
+	m := c.indirectParam[h]
+	if m == nil {
+		m = map[int]bool{}
+		c.indirectParam[h] = m
+	}
+	m[i] = true
+}
+
+// seedIndirectRest marks h as opaque through a func value or stub that no
+// parameter of h explains.
+func (c *checker) seedIndirectRest(h *hir.Func) {
+	if c.indirectRest != nil && h != nil {
+		c.indirectRest[h] = true
+	}
+}
+
+// typeMayCall reports whether a value of type t carries something callable
+// from outside: a func, an interface to dispatch through, or a struct or
+// container holding one.
+func typeMayCall(t *types.Type) bool {
+	return mayCall(t, map[*types.Type]bool{})
+}
+
+func mayCall(t *types.Type, seen map[*types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch t.Kind {
+	case types.Func:
+		return true
+	case types.Ref, types.Box, types.List, types.Array:
+		return mayCall(t.Elem, seen)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, func(e *types.Type) bool { return mayCall(e, seen) })
+	case types.Struct, types.Enum:
+		if t.Named != nil && t.Named.Iface {
+			return true
+		}
+		if t.Named == nil {
+			return false
+		}
+		for _, a := range t.Named.Args {
+			if mayCall(a, seen) {
+				return true
+			}
+		}
+		for _, fd := range t.Named.Fields {
+			if mayCall(fd.Type, seen) {
+				return true
+			}
+		}
 	}
 	return false
 }
