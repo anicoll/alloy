@@ -39,8 +39,11 @@ type prover struct {
 	lent    []bool
 	defs    []int
 	exposed []bool // address taken: nothing about it is tracked
-	places  []mir.Place
-	ids     map[string]int
+	// lent locals are borrowed somewhere: a write through a mut borrow is no
+	// definition that scan counts, so evenProduct leaves them alone.
+	lent   []bool
+	places []mir.Place
+	ids    map[string]int
 	// home is the only block that mentions an unnamed temporary; its facts
 	// are dropped on leaving so that the sets stay small.
 	home []*mir.Block
@@ -103,9 +106,13 @@ func prove(f *mir.Func, o Options) {
 			case *mir.Assign:
 				// x / 2^k is x >> k when x >= 0 is known: one shift in
 				// place of the bias sequence a signed division needs.
-				if b, ok := st.X.(*mir.Binary); ok && b.Op == "/" && !o.NoBoundsElim {
-					if a, aok := p.term(b.X); aok && s.nonNeg(a) && b.Y.Kind == mir.OpConst {
-						if c, isC := b.Y.Const.(int64); isC && c >= 2 && c&(c-1) == 0 {
+				// For /2 an even numerator does as well, sign aside: an
+				// even value divides exactly, so truncating division
+				// and the arithmetic shift agree.
+				if b, ok := st.X.(*mir.Binary); ok && b.Op == "/" && !o.NoBoundsElim && b.Y.Kind == mir.OpConst {
+					if c, isC := b.Y.Const.(int64); isC && c >= 2 && c&(c-1) == 0 {
+						a, aok := p.term(b.X)
+						if (aok && s.nonNeg(a)) || (c == 2 && p.evenProduct(b.X)) {
 							b.Op = ">>"
 							b.Y.Const = int64(bits.TrailingZeros64(uint64(c)))
 						}
@@ -122,6 +129,11 @@ func prove(f *mir.Func, o Options) {
 func (p *prover) scan() {
 	for _, b := range p.g.Order {
 		for i, s := range b.Stmts {
+			flow.Stmt(s, func(q mir.Place, a flow.Acc, _ *mir.Operand) {
+				if a == flow.Borrow || a == flow.BorrowMut {
+					p.lent[q.Local] = true
+				}
+			})
 			switch s := s.(type) {
 			case *mir.Assign:
 				if len(s.Dst.Proj) == 0 {
@@ -736,6 +748,170 @@ func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, boo
 		return tb, th, s.less(tb, th, true), lens, true
 	}
 	return term{}, term{}, false, nil, false
+}
+
+// wholeSigned names a signed local held whole that only assignments and calls
+// write: it is never borrowed, and defs counts every value it has, so not a
+// parameter that is assigned to.
+func (p *prover) wholeSigned(o mir.Operand) (mir.LocalID, bool) {
+	l := o.Place.Local
+	return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && !p.lent[l] &&
+		(int(l) > p.f.NParams || p.defs[l] == 0) && signed(p.f.Locals[l].Type)
+}
+
+// chase follows single-definition copies (t = u) from l and returns the
+// local finally read, with every local passed through.
+func (p *prover) chase(l mir.LocalID) (mir.LocalID, []mir.LocalID, bool) {
+	chain := []mir.LocalID{l}
+	seen := map[mir.LocalID]bool{l: true}
+	for {
+		u, ok := p.defn[chain[len(chain)-1]].(*mir.Use)
+		if !ok {
+			return chain[len(chain)-1], chain, true
+		}
+		m, ok := p.wholeSigned(u.X)
+		if !ok || seen[m] {
+			return 0, nil, false
+		}
+		seen[m] = true
+		chain = append(chain, m)
+	}
+}
+
+// resolve names the local operand o finally reads, through copies.
+func (p *prover) resolve(o mir.Operand) (mir.LocalID, []mir.LocalID, bool) {
+	l, ok := p.wholeSigned(o)
+	if !ok {
+		return 0, nil, false
+	}
+	return p.chase(l)
+}
+
+// evenConst reports whether operand o is a known even constant.
+func (p *prover) evenConst(o mir.Operand) bool {
+	if o.Kind == mir.OpConst {
+		v, ok := o.Const.(int64)
+		return ok && signed(o.Type) && v%2 == 0
+	}
+	if l, ok := p.wholeSigned(o); ok {
+		if u, ok := p.defn[l].(*mir.Use); ok && u.X.Kind == mir.OpConst {
+			v, cok := u.X.Const.(int64)
+			return cok && signed(u.X.Type) && v%2 == 0
+		}
+	}
+	return false
+}
+
+// evenProduct reports whether o is provably even through a product with an
+// even factor: a constant even operand, or consecutive factors t and t+1,
+// one of which is even whatever t is. Parity survives wrapping, so no
+// sign or bound facts are needed.
+func (p *prover) evenProduct(o mir.Operand) bool {
+	if p.evenConst(o) {
+		return true
+	}
+	pl, ok := p.wholeSigned(o)
+	if !ok {
+		return false
+	}
+	pr, _, ok := p.chase(pl)
+	if !ok {
+		return false
+	}
+	prod, ok := p.defn[pr].(*mir.Binary)
+	if !ok || prod.Op != "*" {
+		return false
+	}
+	if p.evenConst(prod.X) || p.evenConst(prod.Y) {
+		return true
+	}
+	for _, pair := range [2][2]mir.Operand{{prod.X, prod.Y}, {prod.Y, prod.X}} {
+		if p.consecutive(pair[0], pair[1], pr) {
+			return true
+		}
+	}
+	return false
+}
+
+// consecutive reports whether fa reads t and fb reads t+1, with t unwritten
+// between the t+1 and the product pr (both in this block, before the
+// statement being rewritten), so fa*fb is even.
+func (p *prover) consecutive(fa, fb mir.Operand, pr mir.LocalID) bool {
+	l, lchain, ok := p.resolve(fa)
+	if !ok {
+		return false
+	}
+	m, mchain, ok := p.resolve(fb)
+	if !ok {
+		return false
+	}
+	plus, ok := p.defn[m].(*mir.Binary)
+	if !ok || plus.Op != "+" {
+		return false
+	}
+	one := func(o mir.Operand) bool {
+		v, ok := o.Const.(int64)
+		return o.Kind == mir.OpConst && ok && v == 1 && signed(o.Type)
+	}
+	var base mir.Operand
+	switch {
+	case one(plus.X):
+		base = plus.Y
+	case one(plus.Y):
+		base = plus.X
+	default:
+		return false
+	}
+	b, bchain, ok := p.resolve(base)
+	if !ok || b != l {
+		return false
+	}
+	pp, okP := p.defAt[pr]
+	mp, okM := p.defAt[m]
+	if !okP || !okM || pp.block != p.cur.block || mp.block != p.cur.block || mp.idx >= pp.idx || pp.idx >= p.cur.idx {
+		return false
+	}
+	// The product reads the t+1 itself or copies made of it since.
+	for _, c := range mchain[:len(mchain)-1] {
+		if d, ok := p.defAt[c]; !ok || d.block != p.cur.block || d.idx <= mp.idx || d.idx >= pp.idx {
+			return false
+		}
+	}
+	// Every copy of t was defined in this block before
+	// the t+1, and t was not written after the earliest of them: the
+	// product still holds t*(t+1) for one t. The final t itself may have
+	// no single definition (a parameter, or written more than once); the
+	// scan below covers its writes inside the window.
+	start := mp.idx
+	chain := append(append([]mir.LocalID{}, lchain...), bchain...)
+	for _, c := range chain {
+		d, ok := p.defAt[c]
+		if !ok {
+			if c != l {
+				return false
+			}
+			continue
+		}
+		if d.block != p.cur.block || d.idx >= mp.idx {
+			return false
+		}
+		if d.idx < start {
+			start = d.idx
+		}
+	}
+	for i := start + 1; i < pp.idx; i++ {
+		switch w := p.cur.block.Stmts[i].(type) {
+		case *mir.Assign:
+			if w.Dst.Local == l {
+				return false
+			}
+		case *mir.Call:
+			if w.Dst.Local == l {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 var negate = map[string]string{"<": ">=", ">=": "<", ">": "<=", "<=": ">", "==": "!=", "!=": "=="}

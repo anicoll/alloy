@@ -6,9 +6,10 @@
 // always unsigned with no limbs. The zero value is ready to use.
 //
 // The arithmetic methods overwrite the receiver and take no result back:
-// z.Add(x, y) leaves the sum in z, and x and y are read, never changed,
-// so z.Add(z, z) doubles z. There is no aliasing to get wrong: every
-// result is built in fresh limbs before the receiver is overwritten.
+// z.Add(x, y) leaves the sum in z, and x and y are read, never changed.
+// Unlike in Go, the receiver can't also be an operand: the compiler
+// refuses z.Add(z, z) and sum.Add(sum, x). Pass a copy, as in
+// sum.Add(sum.clone(), x).
 // Division by zero, a negative exponent, a non-positive modulus and the
 // other damaged inputs panic, as in Go; Int's SetString returns an Err
 // for text it can't read, and Rat's reports failure with false.
@@ -167,13 +168,7 @@ func (x Int) BitLen() int {
 	if n == 0 {
 		return 0
 	}
-	top := x.limbs[n-1]
-	bits := 0
-	for top != 0 {
-		top >>= 1
-		bits++
-	}
-	return 64*(n-1) + bits
+	return 64*(n-1) + __len64(x.limbs[n-1])
 }
 
 // Int64 returns x as an int64, and whether it fits.
@@ -183,7 +178,7 @@ func (x Int) Int64() (int64, bool) {
 			return 0, false
 		}
 		m := __magAsUint64(x.limbs)
-		if x.BitLen() == 64 && m < 9223372036854775808 {
+		if m > 9223372036854775808 {
 			return 0, false
 		}
 		return int(uint64(0) - m), true
@@ -223,15 +218,29 @@ func (x Int) Text(base int) string {
 	if base < 2 || base > 36 {
 		panic("math/big: Text: base out of range")
 	}
+	// One long division takes off as many digits as fit in a uint64:
+	// 19 of them in decimal.
+	b := uint64(base)
+	chunk := b
+	width := 1
+	for chunk <= ^uint64(0)/b {
+		chunk *= b
+		width++
+	}
 	mag := __copyMag(x.limbs)
 	digits := []byte{}
 	for len(mag) > 0 {
-		q, d := __divModSmall(mag, uint64(base))
+		q, r := __divModSmall(mag, chunk)
 		mag = q
-		if d < 10 {
-			digits.append(byte('0' + d))
-		} else {
-			digits.append(byte('a' + d - 10))
+		// The chunk at the top has no leading zeros.
+		for i := 0; i < width && (len(mag) > 0 || r > 0); i++ {
+			d := r % b
+			r /= b
+			if d < 10 {
+				digits.append(byte('0' + d))
+			} else {
+				digits.append(byte('a' + d - 10))
+			}
 		}
 	}
 	if len(digits) == 0 {
@@ -392,14 +401,13 @@ func (z mut Int) ExpMod(x Int, y Int, m Int) {
 	result.Mod(result.clone(), m.clone())
 	base := __zero()
 	base.Mod(x.clone(), m.clone())
-	exp := y.clone()
-	for exp.Sign() > 0 {
-		if exp.limbs[0]&1 == 1 {
+	n := y.BitLen()
+	for i := 0; i < n; i++ {
+		if __fBit(y.limbs, i) == 1 {
 			result.Mul(result.clone(), base.clone())
 			result.Mod(result.clone(), m.clone())
 		}
-		exp.Quo(exp.clone(), __two())
-		if exp.Sign() > 0 {
+		if i+1 < n {
 			base.Mul(base.clone(), base.clone())
 			base.Mod(base.clone(), m.clone())
 		}
@@ -1088,9 +1096,6 @@ func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
 			divisor = __shiftLeftBig(d.limbs, -s)
 		}
 		qm, rm = __divModMag(dividend, divisor)
-		// An unnormalised all-zero remainder comes back as zero limbs
-		// when the division needed no normalisation shift.
-		rm = __norm(rm)
 		qm = __roundQuo(qm, rm, divisor)
 		qv := __fromMag(false, qm)
 		if qv.BitLen() == prec+1 {
@@ -1104,9 +1109,6 @@ func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
 	} else {
 		dividend := __shiftLeftBig(nm.limbs, (prec-1)-emin)
 		qm, rm = __divModMag(dividend, d.limbs)
-		// An unnormalised all-zero remainder comes back as zero limbs
-		// when the division needed no normalisation shift.
-		rm = __norm(rm)
 		qm = __roundQuo(qm, rm, d.limbs)
 		k = emin - (prec - 1)
 	}
@@ -1118,7 +1120,7 @@ func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
 		// fits in prec significand bits at any exponent.
 		s2 := (prec + 1) - e
 		q2, r2 := __divModMag(__shiftLeftBig(nm.limbs, s2), d.limbs)
-		exact = len(__norm(r2)) == 0 && (q2[0]&3) == 0
+		exact = len(r2) == 0 && (q2[0]&3) == 0
 	}
 	qv := __fromMag(false, qm)
 	qu, _ := qv.Uint64()
@@ -1223,9 +1225,10 @@ func (x Float) Acc() Accuracy {
 	return x.acc
 }
 
-// SetPrec sets z's precision to prec and returns z, rounding if the
-// mantissa cannot be represented in prec bits. SetPrec(0) maps every
-// finite value to ±0; infinities are unchanged. It panics if prec < 0.
+// SetPrec sets z's precision to prec, rounding if the mantissa cannot
+// be represented in prec bits; Acc reports the rounding. SetPrec(0)
+// maps every finite value to ±0; infinities are unchanged. Unlike Go's,
+// it does not return z. It panics if prec < 0.
 func (z mut Float) SetPrec(prec int) {
 	if prec < 0 {
 		panic("math/big: Float.SetPrec: negative precision")
@@ -1261,9 +1264,10 @@ func (z mut Float) SetMode(mode RoundingMode) {
 	z.acc = Exact
 }
 
-// Set sets z to x, rounding to z's precision if z.prec is smaller
-// than x.prec, or adopting x.prec if z.prec is 0. Its mode is
-// unchanged; its accuracy is set to Exact.
+// Set sets z to x, rounding to z's precision under z's mode if that
+// precision is smaller than x's, or adopting x's precision if z's is 0.
+// The mode is unchanged. The accuracy is Exact unless x was rounded,
+// and then reports the rounding.
 func (z mut Float) Set(x Float) {
 	z.acc = Exact
 	if z.prec == 0 {
@@ -2038,7 +2042,7 @@ func __divModSmall(a []uint64, d uint64) ([]uint64, uint64) {
 			out[i] = a[i] / d
 			rem = a[i] % d
 		} else {
-			q, r, _ := __divmod128(rem, a[i], d)
+			q, r := __divmod128(rem, a[i], d)
 			out[i] = q
 			rem = r
 		}
@@ -2051,40 +2055,58 @@ func __modSmall(x Int, d uint64) uint64 {
 	return r
 }
 
-// __divmod128 divides (hi, lo) by d, by binary long division. The
-// quotient fits in a uint64 unless over is set, in which case the
-// quotient is 2^64 or more and q holds its low 64 bits; r is exact
-// either way.
-func __divmod128(hi uint64, lo uint64, d uint64) (uint64, uint64, bool) {
-	rem_hi := uint64(0)
-	rem_lo := uint64(0)
-	q := uint64(0)
-	over := false
-	for bit := 127; bit >= 0; bit-- {
-		var b uint64
-		if bit >= 64 {
-			b = (hi >> uint64(bit-64)) & 1
-		} else {
-			b = (lo >> uint64(bit)) & 1
-		}
-		carry := rem_lo >> 63
-		rem_lo = rem_lo<<1 | b
-		rem_hi = rem_hi<<1 | carry
-		if rem_hi != 0 || rem_lo >= d {
-			borrow := uint64(0)
-			if rem_lo < d {
-				borrow = 1
-			}
-			rem_lo -= d
-			rem_hi -= borrow
-			if bit >= 64 {
-				over = true
-			} else {
-				q |= uint64(1) << uint64(bit)
-			}
+// __len64 is the number of bits in x: 0 for zero.
+func __len64(x uint64) int {
+	v := x
+	n := 0
+	for s := 32; s > 0; s >>= 1 {
+		if v>>uint(s) != 0 {
+			v >>= uint(s)
+			n += s
 		}
 	}
-	return q, rem_lo, over
+	if v != 0 {
+		n++
+	}
+	return n
+}
+
+// __divmod128 divides (hi, lo) by d and returns the quotient and the
+// remainder. hi must be less than d, so that the quotient fits in a
+// uint64. It is Knuth's Algorithm D with two digits of 32 bits, as in
+// Go's bits.Div64.
+func __divmod128(hi uint64, lo uint64, d uint64) (uint64, uint64) {
+	// Shift until the top bit of the divisor is set.
+	s := 64 - __len64(d)
+	v := d << uint(s)
+	top := hi
+	if s > 0 {
+		top = hi<<uint(s) | lo>>uint(64-s)
+	}
+	low := lo << uint(s)
+	q1, mid := __divHalf(top, low>>32, v)
+	q0, r := __divHalf(mid, low&0xffffffff, v)
+	return q1<<32 | q0, r >> uint(s)
+}
+
+// __divHalf divides top*2^32 + next by v, where v has its top bit set,
+// top is less than v and next is less than 2^32. It returns the
+// quotient, which is less than 2^32, and the remainder.
+func __divHalf(top uint64, next uint64, v uint64) (uint64, uint64) {
+	vh := v >> 32
+	vl := v & 0xffffffff
+	q := top / vh
+	rhat := top - q*vh
+	// The estimate from the high half is at most two too large.
+	for q >= (uint64(1)<<32) || q*vl > (rhat<<32 | next) {
+		q--
+		rhat += vh
+		if rhat >= (uint64(1) << 32) {
+			break
+		}
+	}
+	// The true value is below v, so the wrapping arithmetic gives it.
+	return q, (top<<32 | next) - q*v
 }
 
 // __divModMag divides magnitudes, Knuth Algorithm D. It panics if v is zero.
@@ -2102,12 +2124,7 @@ func __divModMag(u []uint64, v []uint64) ([]uint64, []uint64) {
 	n := len(v)
 	m := len(u) - n
 	// Normalise: shift until the top limb of v has its top bit set.
-	shift := 0
-	top := v[n-1]
-	for top&(1<<63) == 0 {
-		top <<= 1
-		shift++
-	}
+	shift := 64 - __len64(v[n-1])
 	var uu []uint64
 	var vv []uint64
 	if shift > 0 {
@@ -2127,17 +2144,21 @@ func __divModMag(u []uint64, v []uint64) ([]uint64, []uint64) {
 		if j+n < len(uu) {
 			num_hi = uu[j+n]
 		}
-		qhat, rhat, over := __divmod128(num_hi, uu[j+n-1], vv[n-1])
-		// Correct qhat: it can be out by one, or two when it overflowed.
-		if over {
-			// The estimate was 2^64 or more: cap it, and credit the
-			// divisor back to rhat, as the estimate's remainder lost it.
-			qhat = ^uint64(0)
-			rhat += vv[n-1]
-			// If rhat wrapped, the loop below is skipped: the
-			// product check surely passes.
+		// Estimate the digit from the top limbs. num_hi is at most
+		// vv[n-1]; when they are equal the estimate would be 2^64 or
+		// more, so take 2^64-1.
+		qhat := ^uint64(0)
+		rhat := uint64(0)
+		capped := num_hi >= vv[n-1]
+		if capped {
+			// The remainder that goes with the capped digit. If it
+			// wraps, the loop below is skipped: the digit is right.
+			rhat = uu[j+n-1] + vv[n-1]
+		} else {
+			qhat, rhat = __divmod128(num_hi, uu[j+n-1], vv[n-1])
 		}
-		for !over || rhat >= vv[n-1] {
+		// Correct qhat: it can be out by two.
+		for !capped || rhat >= vv[n-1] {
 			ph := mul_hi(qhat, vv[n-2])
 			pl := qhat * vv[n-2]
 			if ph > rhat || (ph == rhat && pl > uu[j+n-2]) {
@@ -2212,7 +2233,7 @@ func __shiftLeft(a []uint64, s int) []uint64 {
 
 func __shiftRight(a []uint64, s int) []uint64 {
 	if s == 0 {
-		return __copyMag(a)
+		return __norm(a)
 	}
 	out := make([]uint64, len(a))
 	for i := 0; i < len(a); i++ {
@@ -2269,13 +2290,7 @@ func __fBitLen(a []uint64) int {
 	if n == 0 {
 		return 0
 	}
-	top := a[n-1]
-	bits := 0
-	for top != 0 {
-		top >>= 1
-		bits++
-	}
-	return 64*(n-1) + bits
+	return 64*(n-1) + __len64(a[n-1])
 }
 
 // __fTrailingZeros counts zero bits at the low end of a magnitude.
@@ -2336,12 +2351,17 @@ func __fShiftRightBits(a []uint64, s int) ([]uint64, bool) {
 	if s == 0 {
 		return __copyMag(a), false
 	}
+	// sticky is whether any of bits 0 to s-2 is set.
 	sticky := false
-	for pos := 0; pos < s-1 && pos < __fBitLen(a); pos++ {
-		if __fBit(a, pos) != 0 {
+	whole := (s - 1) / 64
+	for i := 0; i < whole && i < len(a); i++ {
+		if a[i] != 0 {
 			sticky = true
 			break
 		}
+	}
+	if whole < len(a) && a[whole]&((uint64(1)<<uint((s-1)%64))-1) != 0 {
+		sticky = true
 	}
 	if s >= __fBitLen(a) {
 		return []uint64{}, sticky
@@ -2817,7 +2837,7 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 	for ; i < n; i++ {
 		c := s[i]
 		if c == '_' {
-			if base != 0 || !lastDigit || i+1 >= n || __digit(s[i+1]) >= 36 {
+			if base != 0 || !lastDigit || i+1 >= n || __fDigitInBase(s[i+1], b) == 99 {
 				return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
 			}
 			lastDigit = false
@@ -2868,6 +2888,7 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 		}
 		estart := i
 		expVal := 0
+		tooBig := false
 		for ; i < n; i++ {
 			if s[i] == '_' {
 				if base != 0 || i == estart || i+1 >= n || s[i+1] < '0' || s[i+1] > '9' {
@@ -2878,22 +2899,27 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 			if s[i] < '0' || s[i] > '9' {
 				break
 			}
-			expVal = expVal*10 + int(s[i]-'0')
-			if expVal > 4000000000 {
-				expVal = 4000000000
+			d := int(s[i] - '0')
+			// As in Go, the digits have to fit in an int64.
+			if expVal > (9223372036854775807-d)/10 {
+				tooBig = true
+			} else {
+				expVal = expVal*10 + d
 			}
 		}
-		if i == estart {
+		if i == estart || tooBig {
 			return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
 		}
+		// Anything this large is out of range, and adding it to the
+		// bit count below must not wrap.
+		if expVal > 100000000000 {
+			expVal = 100000000000
+		}
 		expVal *= esign
-		if isP {
-			exp2 += expVal
-		} else {
-			exp2 += expVal
-			if b == 10 {
-				exp5 += expVal
-			}
+		exp2 += expVal
+		// An 'e' exponent is a power of ten in every base.
+		if !isP {
+			exp5 += expVal
 		}
 	}
 	if i != n {
@@ -2920,41 +2946,43 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 		__fNormalise(z, mag, mantExp, neg)
 		return Ok(z.clone())
 	}
-	// Apply 5**exp5 at prec+64 bits via binary exponentiation,
-	// then round to prec, as in Go.
-	wide := prec + 64
-	var w Float
-	w.SetPrec(wide)
-	__fNormalise(w, mag.clone(), mantExp, neg)
-	w.mode = z.mode
+	// Apply 5**exp5 to the unrounded mantissa, so that the result is
+	// rounded only once, as in Go.
+	var x Float
+	x.prec = __fBitLen(mag)
+	__fNormalise(x, mag, mantExp, neg)
 	if exp5 < 0 {
-		w.Quo(w.clone(), __fPow5(-exp5, wide).clone())
+		z.Quo(x, __fPow5(-exp5, prec+64))
 	} else {
-		w.Mul(w.clone(), __fPow5(exp5, wide).clone())
+		z.Mul(x, __fPow5(exp5, prec+64))
 	}
-	w.SetPrec(prec)
-	z.Copy(w)
 	return Ok(z.clone())
 }
 
-// __fPow5 returns 5**n at the given precision, by binary
-// exponentiation. n must not be negative.
+// __fPow5 returns 5**n at the given precision, of 64 bits or more. n
+// must not be negative. The steps and their precisions are Go's, so
+// that an inexact power has the same bits as in Go.
 func __fPow5(n int, prec int) Float {
+	// 5**27 is the largest power of five in a uint64.
+	first := n
+	if first > 27 {
+		first = 27
+	}
+	small := uint64(1)
+	for i := 0; i < first; i++ {
+		small *= 5
+	}
 	var r Float
 	r.SetPrec(prec)
-	r.SetInt64(1)
-	var base Float
-	base.SetPrec(prec)
-	base.SetInt64(5)
-	m := n
-	for m > 0 {
+	r.SetUint64(small)
+	var f Float
+	f.SetPrec(prec + 64)
+	f.SetInt64(5)
+	for m := n - first; m > 0; m >>= 1 {
 		if m&1 == 1 {
-			r.Mul(r.clone(), base.clone())
+			r.Mul(r.clone(), f.clone())
 		}
-		m >>= 1
-		if m > 0 {
-			base.Mul(base.clone(), base.clone())
-		}
+		f.Mul(f.clone(), f.clone())
 	}
 	return r
 }
@@ -3079,30 +3107,17 @@ func __fExpSign(e int) string {
 // nonzero Float: digits (no trailing zeros) and decExp, such that
 // the value is digits * 10**decExp.
 func __fDecimalDigits(x Float) ([]byte, int) {
-	shift := x.exp - x.prec // value = mag * 2**shift
-	var mag []uint64
-	if shift >= 0 {
-		mag = __fShiftLeftBits(x.mag, shift)
-		return __fTrimZeros([]byte(__fIntOfMag(mag).Text(10)), 0)
-	}
-	// value = mag * 5**(-shift) * 10**shift
-	mag = __copyMag(x.mag)
-	for j := 0; j < -shift; j++ {
-		mag = __mulMagSmall(mag, 5)
-	}
-	return __fTrimZeros([]byte(__fIntOfMag(mag).Text(10)), shift)
+	return __fDecimalDigitsFromMag(x.mag, x.exp-x.prec)
 }
 
 // __fTrimZeros drops trailing zeros from a digit string,
 // increasing decExp per zero dropped so the value is unchanged.
 func __fTrimZeros(digits []byte, decExp int) ([]byte, int) {
-	d := digits.clone()
-	e := decExp
-	for len(d) > 1 && d[len(d)-1] == '0' {
-		d = d[:len(d)-1].clone()
-		e++
+	n := len(digits)
+	for n > 1 && digits[n-1] == '0' {
+		n--
 	}
-	return d, e
+	return digits[:n].clone(), decExp + len(digits) - n
 }
 
 // __fDecimalDigitsFromMag returns the exact decimal digits of
@@ -3112,9 +3127,15 @@ func __fDecimalDigitsFromMag(mag []uint64, shift int) ([]byte, int) {
 	if shift >= 0 {
 		return __fTrimZeros([]byte(__fIntOfMag(__fShiftLeftBits(mag, shift)).Text(10)), 0)
 	}
+	// value = mag * 5**(-shift) * 10**shift, and 5**27 is the largest
+	// power of five in a uint64.
 	m := __copyMag(mag)
-	for j := 0; j < -shift; j++ {
-		m = __mulMagSmall(m, 5)
+	for left := -shift; left > 0; left -= 27 {
+		p := uint64(1)
+		for j := 0; j < 27 && j < left; j++ {
+			p *= 5
+		}
+		m = __mulMagSmall(m, p)
 	}
 	return __fTrimZeros([]byte(__fIntOfMag(m).Text(10)), shift)
 }
