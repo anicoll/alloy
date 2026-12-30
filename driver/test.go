@@ -3,7 +3,6 @@ package driver
 import (
 	"bytes"
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -31,6 +29,7 @@ type TestOptions struct {
 	Run     string // only tests whose name contains this
 	Verbose bool
 	Timeout time.Duration // per test
+	Group   bool          // tests may share a process, one after another
 
 	Parallel  int           // how many builds and tests may run at once
 	Bench     string        // run the benchmarks whose name contains this; "." is all, "" none
@@ -121,16 +120,18 @@ func (l *loader) testMain(input string) (names, benches []string, err error) {
 	names, benches = append(names, wbNames...), append(benches, wbBenches...)
 	sort.Strings(names)
 	sort.Strings(benches)
-	var cases, runs strings.Builder
-	for _, n := range names {
-		fmt.Fprintf(&cases, "\tcase %q:\n\t\t__run_%s()\n", n, n)
-		fmt.Fprintf(&runs, "\nfunc __run_%s() {\n\tt := testing.RunBegin()\n\t%s(t)\n\ttesting.RunEnd(t)\n}\n", n, call(n))
+	// A worker gets two arguments, its own name and a directory, and is told what to
+	// run (see testworker.go). A benchmark is run by name.
+	var tests, benchCases, runs strings.Builder
+	for i, n := range names {
+		fmt.Fprintf(&tests, "\t\tcase %d:\n\t\t\t__run_%s()\n", i, n)
+		fmt.Fprintf(&runs, "\nfunc __run_%s() {\n\tt := testing.T{}\n\t%s(t)\n\ttesting.RunEnd(t)\n}\n", n, call(n))
 	}
 	for _, n := range benches {
-		fmt.Fprintf(&cases, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s)\n", n, call(n))
+		fmt.Fprintf(&benchCases, "\tcase %q:\n\t\ttesting.RunBenchmark(args[1], args[2], %s)\n", n, call(n))
 	}
 	src := "package main\n\nfunc main() {}\n"
-	if cases.Len() > 0 {
+	if len(names)+len(benches) > 0 {
 		imports := "\t\"os\"\n\t\"testing\"\n"
 		// The white-box package, when it has tests to call. "os" and "testing" are
 		// imported already under their own names.
@@ -141,8 +142,9 @@ func (l *loader) testMain(input string) (names, benches []string, err error) {
 			}
 			imports += fmt.Sprintf("\t%s%q\n", name, l.stdImp)
 		}
-		src = "package main\n\nimport (\n" + imports + ")\n\nfunc main() {\n\targs := os.Args()\n\tswitch args[1] {\n" +
-			cases.String() + "\t}\n}\n" + runs.String()
+		src = "package main\n\nimport (\n" + imports + ")\n\nfunc main() {\n\targs := os.Args()\n" +
+			"\tfor len(args) == 2 {\n\t\tn := testing.RunNext()\n\t\tif n < 0 {\n\t\t\treturn\n\t\t}\n\t\tswitch n {\n" + tests.String() + "\t\t}\n\t}\n" +
+			"\tswitch args[1] {\n" + benchCases.String() + "\t}\n}\n" + runs.String()
 	}
 	l.in.User[""] = append(l.in.User[""], l.parse(filepath.Join(input, "alloyc_test_main.alloy"), []byte(src)))
 	return names, benches, nil
@@ -157,7 +159,7 @@ func isTestName(name, prefix string) bool {
 }
 
 // Test builds the package in each directory with its tests and runs each test in
-// a process of its own. Builds and tests take turns on t.Parallel places, so
+// a process of its own, or with t.Group in one that it takes turns on. Builds and tests take turns on t.Parallel places, so
 // that one package's tests run while others are still being compiled. The
 // reports come in the order of dirs. Test reports whether nothing failed.
 func Test(dirs []string, o Options, t TestOptions) bool {
@@ -167,19 +169,25 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 			return false
 		}
 	}
+	tmp, err := os.MkdirTemp("", "alloyc")
+	if err != nil {
+		fmt.Fprintln(o.Stderr, "alloyc:", err)
+		return false
+	}
 	t.Parallel = max(t.Parallel, 1)
 	places := &places{free: t.Parallel}
 	pkgs := make([]*testPackage, len(dirs))
 	for i, dir := range dirs {
-		p := &testPackage{o: o, t: t, places: places, built: make(chan struct{}), done: make(chan struct{})}
+		p := &testPackage{o: o, t: t, places: places, tmp: filepath.Join(tmp, fmt.Sprint(i)), idle: map[pool][]*worker{}, built: make(chan struct{}), done: make(chan struct{})}
 		p.o.Input, p.o.Stdout, p.o.Stderr = dir, &p.errs, &p.errs
 		pkgs[i] = p
 		places.enter(build, func() { p.build(); places.leave() })
 	}
+	defer removeAll(tmp)
+	defer onInterrupt(tmp)()
 	defer func() {
 		for _, p := range pkgs {
 			<-p.done
-			os.RemoveAll(p.tmp)
 		}
 	}()
 	if t.Bench != "" { // a benchmark has the machine to itself
@@ -250,30 +258,41 @@ type testPackage struct {
 	built   chan struct{} // closed when results is filled in
 	results []*testResult // in the order of their names
 	left    atomic.Int32  // how many haven't finished
+	loners  map[string]bool
+	mu      sync.Mutex
+	idle    map[pool][]*worker
 	began   time.Time
 	took    time.Duration
 	done    chan struct{} // closed when nothing of it runs any more
 }
 
 type testResult struct {
-	name     string
-	out      string
-	failed   bool
-	timedOut bool
-	note     string        // on a failure, by alloyc
-	check    *checkFailure // of a property check
-	took     time.Duration
-	done     chan struct{}
+	name    string
+	number  int
+	apart   apart
+	out     string
+	failed  bool
+	why     string        // if the test didn't say
+	stopped bool          // by the time limit
+	attempt *attempt      // of its property check, that runs now
+	check   *checkFailure // how that failed
+	took    time.Duration
+	done    chan struct{}
 }
 
 func (p *testPackage) build() {
 	p.began = time.Now()
 	p.err = p.compile()
 	if p.err == nil {
-		for _, name := range p.o.testNames {
-			if strings.Contains(name, p.t.Run) {
-				p.results = append(p.results, &testResult{name: name, done: make(chan struct{})})
+		for i, name := range p.o.testNames {
+			if !strings.Contains(name, p.t.Run) {
+				continue
 			}
+			r := &testResult{name: name, number: i, apart: ownProcess(), done: make(chan struct{})}
+			if p.t.Group && !p.loners[name] {
+				r.apart = inGroup
+			}
+			p.results = append(p.results, r)
 		}
 	}
 	p.left.Store(int32(len(p.results)))
@@ -293,62 +312,30 @@ func (p *testPackage) build() {
 }
 
 func (p *testPackage) finish() {
+	for _, ws := range p.idle {
+		for _, w := range ws {
+			w.end()
+		}
+	}
 	p.took = time.Since(p.began)
 	close(p.done)
 }
 
 func (p *testPackage) compile() error {
-	tmp, err := os.MkdirTemp("", "alloyc-test-")
-	if err != nil {
+	if err := os.Mkdir(p.tmp, 0o700); err != nil {
 		return err
 	}
-	p.tmp = tmp
 	o := &p.o
-	o.Out, o.Emit, o.tests, o.countAllocs = filepath.Join(tmp, "tests"), "", true, true
+	o.Out, o.Emit, o.tests, o.countAllocs = filepath.Join(p.tmp, "tests"), "", true, true
 	clock := &timer{on: o.Time, w: o.Stderr, last: time.Now()}
 	prog, err := frontend(o, clock, stageAll)
 	if err != nil {
 		return err
 	}
+	if p.t.Group {
+		p.loners = loners(prog, o.testNames)
+	}
 	return backend(o, clock, prog)
-}
-
-// run runs one test in a process of its own. One that calls t.Check is run many
-// times (see property.go).
-func (p *testPackage) run(r *testResult) {
-	defer close(r.done)
-	if p.t.Replay != "" {
-		p.replay(r)
-		return
-	}
-	p.runOnce(r, nil)
-	if hasBegin(r.out) && !r.timedOut {
-		p.search(r)
-	}
-	r.out = stripProtocol(r.out)
-}
-
-// runOnce runs a test, or one attempt of its check.
-func (p *testPackage) runOnce(r *testResult, a *attempt) {
-	began := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), p.t.Timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, p.o.Out, r.name)
-	if a != nil {
-		cmd.Args = append(cmd.Args, "--check", tapeHex(a.tape), strconv.FormatUint(a.seed, 10))
-		cmd.Env = envWithSeed(a.seed)
-	}
-	cmd.Dir = p.o.Input // tests find their files beside them, as in Go
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	// The test prints what it has buffered and where it is, and ends. If it can't,
-	// it is killed.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGQUIT) }
-	cmd.WaitDelay = time.Second
-	err := cmd.Run()
-	r.out, r.failed = out.String(), err != nil
-	r.timedOut = ctx.Err() != nil && r.failed
-	r.took += time.Since(began)
 }
 
 // report prints the package's results as they come, and says whether all is
@@ -375,9 +362,9 @@ func (p *testPackage) report(stdout, stderr io.Writer) (ok bool, ran int) {
 			r.check.report(stdout, r.name)
 		case r.failed:
 			ok = false
-			fmt.Fprintf(stdout, "--- FAIL: %s (%.2fs)\n%s%s", r.name, r.took.Seconds(), r.out, r.note)
-			if r.timedOut {
-				fmt.Fprintf(stdout, "    stopped after %s\n", p.t.Timeout)
+			fmt.Fprintf(stdout, "--- FAIL: %s (%.2fs)\n%s", r.name, r.took.Seconds(), r.out)
+			if r.why != "" {
+				fmt.Fprintf(stdout, "    %s\n", r.why)
 			}
 		case p.t.Verbose:
 			fmt.Fprintf(stdout, "%s--- PASS: %s (%.2fs)\n", r.out, r.name, r.took.Seconds())

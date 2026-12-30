@@ -105,7 +105,9 @@ static void line(const char *name, const char *file, uint32_t no) {
   out(b, n);
 }
 
-RT_COLD void rt_print_trace(void) {
+RT_COLD void rt_print_trace(void) { rt_print_trace_as("stack trace:\n"); }
+
+RT_COLD void rt_print_trace_as(const char *title) {
   const char *env = getenv("ALLOY_BACKTRACE");
   if (env && env[0] == '0' && env[1] == 0) return;
   static struct table t;  // kept: a guarded panic isn't the last. Callers take turns.
@@ -120,7 +122,7 @@ RT_COLD void rt_print_trace(void) {
     const struct entry *e = find(&t, w.pc[i]);
     if (!e || e->frame < 0) continue;
     for (uint32_t f = (uint32_t)e->frame; f < t.nframes; f = t.frames[f].parent) {
-      if (printed == 0) out("stack trace:\n", 13);
+      if (printed == 0) out(title, strlen(title));
       if (++printed > MAX_PRINT) {
         out("  ...\n", 6);
         return;
@@ -131,4 +133,5 @@ RT_COLD void rt_print_trace(void) {
 }
 #else
 void rt_print_trace(void) {}
+void rt_print_trace_as(const char *title) { (void)title; }
 #endif

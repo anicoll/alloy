@@ -828,9 +828,11 @@ directory below. `t` has `Error`, `Errorf`, `Fatal`, `Fatalf`, `Log`, `Logf`,
 `Fail`, `FailNow` and `Failed`. Each test runs in its own process, and as many
 at once as there are CPUs. Two tests that write the same file or listen on the
 same port get in each other's way, unless `-parallel 1` runs them one by one.
+What a test leaves in `os.TempDir()` is removed after it.
 
 Tests are built without optimisation, which is quicker. For tests that compute a
-lot, `alloyc test -O2` may be.
+lot, `alloyc test -O2` may be. With thousands of small tests, `alloyc test -group`
+saves time by running many of them in one process.
 
 `func BenchX(b mut testing.B)` does its work `b.N` times and is timed by
 `alloyc test -bench .`.

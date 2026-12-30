@@ -86,15 +86,13 @@ func (t mut T) Fail() {
 // Uses: stdio, process
 func (t mut T) Fatal(msg string) {
 	t.__line(msg)
-	rt_test_end()
-	os.Exit(1)
+	rt_test_fatal()
 }
 
 // FailNow ends the test at once as failed.
 // Uses: process
 func (t mut T) FailNow() {
-	rt_test_end()
-	os.Exit(1)
+	rt_test_fatal()
 }
 
 // Failed reports whether the test has failed.
@@ -133,24 +131,22 @@ func (t mut T) MaxAllocs(limit int, f func()) {
 	}
 }
 
-extern func rt_test_begin()
-extern func rt_test_end()
+extern func rt_test_next() int
+extern func rt_test_end(failed bool)
+extern func rt_test_fatal()
+extern func rt_test_tape(n mut int) rawptr[byte]
 
-// RunBegin is what "alloyc test" calls before a test.
+// RunNext is what "alloyc test" calls to get the number of the next test, or -1.
 // Uses: process
-func RunBegin() T {
-	rt_test_begin()
-	return T{}
+func RunNext() int {
+	return rt_test_next()
 }
 
 // RunEnd is what "alloyc test" calls after a test, which can only pass by
 // getting here.
 // Uses: process
 func RunEnd(t T) {
-	rt_test_end()
-	if t.failed {
-		os.Exit(1)
-	}
+	rt_test_end(t.failed)
 }
 
 // Tape is the input source of one check run: a list of draws handed out in
@@ -292,22 +288,6 @@ func __unhex(s string) []uint64 {
 	return out
 }
 
-// __seedArg checks the scheduler seed argument of an attempt, which the
-// driver sets for real through ALLOY_SCHED_SEED.
-func __seedArg(args []string) {
-	if len(args) > 4 {
-		s := args[4]
-		if len(s) == 0 {
-			panic("testing: Check got a bad scheduler seed")
-		}
-		for i := 0; i < len(s); i++ {
-			if s[i] < '0' || s[i] > '9' {
-				panic("testing: Check got a bad scheduler seed " + strconv.Quote(s))
-			}
-		}
-	}
-}
-
 // Check runs f once on a tape of drawn inputs and reports the draws it
 // used and whether f called g.Fail. "alloyc test" owns the verdict: it
 // searches and shrinks from here and replays a failure from one token.
@@ -322,12 +302,11 @@ func (t mut T) Check(f func(mut Tape)) {
 		panic("testing: alloyc test supports one Check per test")
 	}
 	_ = os.Stdout().WriteString("ALLOYCHECK1 begin\n")
-	args := os.Args()
-	attempt := len(args) > 3 && args[2] == "--check"
+	n := 0
+	given := rt_test_tape(n)
 	tape := []uint64{}
-	if attempt {
-		__seedArg(args)
-		tape = __unhex(args[3])
+	if n >= 0 {
+		tape = __unhex(__str_copy(given, n))
 	}
 	g := Tape{tape: tape, pos: 0, draws: make([]uint64, 0), failed: false, msg: ""}
 	f(g)
@@ -338,11 +317,11 @@ func (t mut T) Check(f func(mut Tape)) {
 		msg = g.msg.clone()
 	}
 	_ = os.Stdout().WriteString("ALLOYCHECK1 done " + __hexDraws(g.draws) + " " + verdict + " " + strconv.Quote(msg) + "\n")
-	if attempt {
-		rt_test_end()
+	if n >= 0 {
 		if g.failed {
-			os.Exit(1)
+			rt_test_fatal()
 		}
+		rt_test_end(false)
 		os.Exit(0)
 	}
 }

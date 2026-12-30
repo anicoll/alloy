@@ -298,8 +298,8 @@ func attemptSignature(output string, done doneLine, hasDone bool) string {
 	return ""
 }
 
-// attempt is one check run in attempt mode: a process of its own that is given
-// the tape, and the seed for the order of its tasks.
+// attempt is one check run in attempt mode: the test is given the tape, and the
+// seed for the order of its tasks.
 type attempt struct {
 	tape []uint64
 	seed uint64
@@ -314,8 +314,10 @@ type attempt struct {
 
 func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt {
 	a := attempt{tape: tape, seed: seed}
-	p.runOnce(r, &a)
-	a.output, a.timedOut = r.out, r.timedOut
+	r.attempt = &a
+	p.runOnce(r)
+	r.attempt = nil
+	a.output, a.timedOut = r.out, r.stopped
 	var done doneLine
 	done, a.hasDone = parseDone(a.output)
 	if a.hasDone {
@@ -325,6 +327,9 @@ func (p *testPackage) attempt(r *testResult, tape []uint64, seed uint64) attempt
 		a.failed = r.failed && !a.timedOut
 	}
 	if a.failed {
+		if r.why != "" {
+			a.output += "    " + r.why + "\n"
+		}
 		a.signature = attemptSignature(a.output, done, a.hasDone)
 	}
 	return a
@@ -363,7 +368,7 @@ func (p *testPackage) replay(r *testResult) {
 // search goes on after the first run of a test, which has called t.Check: it
 // tries many tapes, one attempt at a time, and shrinks one that fails.
 func (p *testPackage) search(r *testResult) {
-	first, failed := r.out, r.failed
+	first, failed, why := r.out, r.failed, r.why
 	seed := seedForAttempts(p.t)
 	// shrink shrinks a tape known to fail with sig and records the report for it.
 	shrink := func(tape []uint64, sig string, inputs int) {
@@ -405,23 +410,10 @@ func (p *testPackage) search(r *testResult) {
 		}
 		failed = true
 		if hasDone {
-			r.note = fmt.Sprintf("    note: did not reproduce under ALLOY_SCHED_SEED=%d\n", seed)
+			why = fmt.Sprintf("note: did not reproduce under ALLOY_SCHED_SEED=%d", seed)
 		}
 	}
-	r.out, r.failed, r.timedOut = first, failed, false
-}
-
-// envWithSeed is the process environment with ALLOY_SCHED_SEED set to
-// seed, replacing any value already there.
-func envWithSeed(seed uint64) []string {
-	env := make([]string, 0, len(os.Environ())+1)
-	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "ALLOY_SCHED_SEED=") {
-			continue
-		}
-		env = append(env, e)
-	}
-	return append(env, "ALLOY_SCHED_SEED="+strconv.FormatUint(seed, 10))
+	r.out, r.failed, r.why, r.stopped = first, failed, why, false
 }
 
 // seedForAttempts is the seed attempts run under: the option, overridden

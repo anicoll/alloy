@@ -36,6 +36,8 @@ flags of test (and -O0 .. -O3, default -O0):
   -benchtime d   how long to time each benchmark (default 1s)
   -parallel n    how many builds and tests may run at once (default: one per CPU)
   -timeout d     time limit of one test (default 1m)
+  -group         run many tests in one process, one after another: faster with
+                 thousands of small ones, but C code's variables are shared
   -inputs n      inputs to try for each property check (default 100)
   -replay token  replay a failing property check from its token
   -seed n        scheduler seed for property checks (default 0)
