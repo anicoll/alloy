@@ -44,40 +44,19 @@ promises.
 - `alloyc test -orders n` runs each test in n orders of its tasks and prints how to
   see a failure again. `alloyc test -sanitize` and `-sanitize=thread` build tests with
   the sanitizers.
-- `math/big`: arbitrary-precision integers, `Int` only, for the places that
-  need exact arithmetic past 64 bits. It is a value holding its limbs as a
-  `[]uint64`, and the arithmetic methods overwrite the receiver
-  (`z.Add(x, y)`) with fresh limbs. The receiver can't also be an operand:
-  write `sum.Add(sum.clone(), x)`.
-  It covers `Add`, `Sub`, `Neg`, `Abs`, `Mul`, `Quo`/`Rem`, `Div`/`Mod`
-  (Euclidean), `Exp`, `ExpMod`, `GCD`, `ModInverse`, `ProbablePrime`, parsing
-  and formatting in bases 2 to 36, and conversion to and from `int64` and
-  `uint64`. Division by zero and the other damaged inputs panic, as in Go;
-  `SetString` returns an `Err` for text it can't read. A 2048-bit `ExpMod`
-  takes about 20 ms. The loops are variable-time, so prime generation and
-  private-key work built on it need a timing review before they are trusted
-  with secrets.
-- `math/big.Rat`: arbitrary-precision rationals a/b, always reduced with
-  a positive denominator and zero as 0/1, built on `Int` above. It covers
-  `SetInt`, `SetInt64`, `SetUint64`, `SetFrac`/`SetFrac64`, `SetFloat64`
-  (exact), `SetString` in base 10 only (fractions a/b and decimals with
-  exponents; other bases, spaces and underscores are refused), `Add`,
-  `Sub`, `Mul`, `Quo`, `Inv`, `Neg`, `Abs`, `Cmp`, `Sign`, `IsInt`,
-  `Num`/`Denom` (which return copies), `String`/`RatString`, and
-  `Float64`/`Float32`/`FloatPrec`. A zero denominator or divisor panics,
-  as in Go. The loops are variable-time, like `Int`'s.
-
-- `math/big.Float`: fixed-precision floating point, sign × mantissa ×
-  2**exp, with the six Go rounding modes and accuracy reporting. It is a
-  value like `Int`, with `mut` methods that overwrite the receiver into
-  fresh limbs, and covers `Add`, `Sub`, `Mul`, `Quo`, `Neg`, `Abs`, `Cmp`,
-  setters (`SetInt`, `SetInt64`, `SetUint64`, `SetFloat64`, `SetString`,
-  `Parse`, `SetPrec`, `SetMode`, `SetMantExp`), `Text` in formats
-  'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
-  `float32` and `float64`. Zero keeps its sign and there are infinities;
-  division by zero yields an infinity, as in Go. At precision 256 an
-  `Add` and a `Mul` take about 100 ns.
-
+- `math/big`: exact integers (`Int`), fractions (`Rat`) and floating point of any
+  precision (`Float`). They are values. Arithmetic returns a new value and leaves its
+  operands as they are: `sum = sum.Add(x)`. The names differ from Go's in places, see
+  [`docs/std/math/big.md`](docs/std/math/big.md).
+  - `Int`: arithmetic, `QuoRem` and `DivMod`, `Exp`, `ExpMod`, `GCD`, `ModInverse`,
+    `ProbablyPrime`, and text in bases 2 to 36. `ParseInt` returns an `Err` for text it
+    can't read. Division by zero panics. The time that `ExpMod` and the rest take
+    depends on the values, so don't use them with secret keys without a review.
+  - `Rat`: always reduced, with a positive denominator. `ParseRat` reads `a/b` and
+    decimals in base 10.
+  - `Float`: Go's six rounding modes, and `Acc` tells how a result was rounded.
+    `AddRound` and its like take a precision and a mode. It has infinities and a
+    negative zero, and `Text` writes the formats b, e, f, g and x.
 - `drivers/sqlite`: the SQLite driver gains transactions. `Begin` on a
   `DB` starts one, a nested `Begin` on a transaction is a savepoint
   inside it, and dropping a transaction that was neither committed nor
@@ -88,13 +67,14 @@ promises.
 - Property tests: `t.Check(func(g mut testing.Tape) { .. })` runs a test on 100
   inputs that it draws from `g`, edge values among them. A failing input is made
   smaller, and the report has a token for `alloyc test -run name -replay token` to
-  run it again, also for an input that hangs.
+  run it again, also for an input that hangs. `g.Text` draws valid UTF-8, with
+  characters of every length among it.
 - `t.MaxAllocs(limit, f)` fails a test if `f` allocates more often than that, and
   names the line on Linux. Without `-O`, a package that calls it is built with `-O1`.
   `alloyc test -bench` reports allocations.
 - `for f := range fields(v)` goes over the fields of a struct when compiling, with
   `f.name`, `f.tag` and `f.value`, each round with the type of its field, and can
-  assign them. `variants(v)` does so for an enum, to read it. See
+  assign them. See
   [`docs/SPEC.md`](docs/SPEC.md) §4.3.
 - `os.Mmap` and `File.Map` map a file into memory, to read it without a copy.
   A write to the file can change the bytes, and shortening it can stop the program.

@@ -44,12 +44,12 @@ func TestTokenRefusals(t *testing.T) {
 	summed := func(payload ...byte) string {
 		return token(binary.LittleEndian.AppendUint32(payload, crc32.ChecksumIEEE(payload))...)
 	}
-	refused("version 1", token(1, 0, 0), "version 1")
-	refused("version 3", token(3, 0, 0), "version 3")
+	refused("version 2", token(2, 0, 0), "version 2")
+	refused("version 4", token(4, 0, 0), "version 4")
 	refused("bad prefix", "nope", "prefix")
-	refused("short", token(2), "truncated")
-	refused("name past the end", summed(2, 9, 'x'), "truncated")
-	refused("trailing data", summed(2, 1, 'x', 0, 0, 0), "trailing")
+	refused("short", token(3), "truncated")
+	refused("name past the end", summed(3, 9, 'x'), "truncated")
+	refused("trailing data", summed(3, 1, 'x', 0, 0, 0), "trailing")
 	good := EncodeToken("TestX", 3, []uint64{9, 1 << 50, 7})
 	// Any one character mistyped, or left out at the end.
 	for i := len("at1_"); i < len(good); i++ {

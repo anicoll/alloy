@@ -22,7 +22,7 @@ import (
 // (little-endian).
 const (
 	replayPrefix  = "at1_"
-	replayVersion = 2
+	replayVersion = 3
 )
 
 // EncodeToken packs the test's name, seed and tape into one replay token.

@@ -749,12 +749,12 @@ func TestLength(t testing.T) {
 
 	t.Run("token from another version is refused", func(t *testing.T) {
 		dir := write(t, repeatSrc)
-		v2 := "at1_" + base64.RawURLEncoding.EncodeToString([]byte{3, 0, 0})
-		out, code := run(dir, "-run", "TestRepeat", "-replay", v2, ".")
+		other := "at1_" + base64.RawURLEncoding.EncodeToString([]byte{2, 0, 0})
+		out, code := run(dir, "-run", "TestRepeat", "-replay", other, ".")
 		if code == 0 {
 			t.Fatalf("exit 0, want nonzero:\n%s", out)
 		}
-		want(t, out, "unsupported version 3")
+		want(t, out, "unsupported version 2")
 		if strings.Contains(out, "=== RUN") || strings.Contains(out, "FAIL\t") {
 			t.Errorf("tests ran under a refused token:\n%s", out)
 		}
