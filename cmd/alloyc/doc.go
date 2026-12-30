@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -263,6 +265,8 @@ func lendsCommand(args []string) int {
 
 const usesUsage = "usage: alloyc doc -uses [-against file] [dir or import path]"
 
+var usesChain = regexp.MustCompile(` \(through [^)]*\)`)
+
 // usesCommand prints what the public functions of a package were found to
 // use of the system, or how that differs from an earlier listing.
 func usesCommand(args []string) int {
@@ -305,25 +309,36 @@ func usesCommand(args []string) int {
 	if len(unknownUses) > 0 {
 		fmt.Fprintln(os.Stderr, "alloyc: what these use isn't known, as the package doesn't use them itself:", strings.Join(unknownUses, ", "))
 	}
+	if !slices.ContainsFunc(slices.Concat(p.Symbols, p.Hidden), func(s doc.Symbol) bool { return s.Kind == "func" || s.Kind == "method" }) {
+		fmt.Fprintf(os.Stderr, "alloyc: package %s has no public functions, so there is nothing to list\n", p.Name)
+	}
 	now := p.UsesListing()
 	if against == "" {
 		fmt.Print(diag.Escape(now))
 		return 0
 	}
-	lines := func(s string) []string {
-		return strings.Split(strings.TrimSpace(strings.ReplaceAll(s, "\r", "")), "\n")
+	// A chain may go through private helpers, which can be renamed or moved
+	// without a change in what is used.
+	lines := func(s string) map[string]string {
+		out := map[string]string{}
+		for _, l := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				out[usesChain.ReplaceAllString(l, "")] = l
+			}
+		}
+		return out
 	}
 	was, is := lines(string(old)), lines(now)
 	same := true
-	for _, l := range was {
-		if l != "" && !slices.Contains(is, l) {
-			fmt.Println(diag.Escape("- " + l))
+	for _, k := range slices.Sorted(maps.Keys(was)) {
+		if _, ok := is[k]; !ok {
+			fmt.Println(diag.Escape("- " + was[k]))
 			same = false
 		}
 	}
-	for _, l := range is {
-		if l != "" && !slices.Contains(was, l) {
-			fmt.Println(diag.Escape("+ " + l))
+	for _, k := range slices.Sorted(maps.Keys(is)) {
+		if _, ok := was[k]; !ok {
+			fmt.Println(diag.Escape("+ " + is[k]))
 			same = false
 		}
 	}
