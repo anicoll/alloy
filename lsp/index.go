@@ -206,7 +206,7 @@ func (x *index) describe(s *symbol) (string, string) {
 			// so nothing is known of what it uses.
 			for _, u := range x.a.Info.Unchecked {
 				if u.Pos == fd.Pos {
-					note = appendNote(note, "Uses (found): "+doc.UsesText(nil, nil, true))
+					note = appendNote(note, "Uses: unknown — generic function nothing here uses")
 					break
 				}
 			}

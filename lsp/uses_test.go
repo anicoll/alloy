@@ -70,7 +70,10 @@ func main() {}
 	if e != nil {
 		t.Fatal(e)
 	}
-	if s := js(r); !strings.Contains(s, "Uses (found): unknown") {
+	if s := js(r); !strings.Contains(s, "Uses: unknown — generic function nothing here uses") {
 		t.Errorf("hover has no unknown Uses line: %s", s)
+	}
+	if s := js(r); strings.Contains(s, "Uses (found): unknown") {
+		t.Errorf("hover claims a found Uses for an unchecked generic: %s", s)
 	}
 }
