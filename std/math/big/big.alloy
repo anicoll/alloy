@@ -1088,9 +1088,6 @@ func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
 			divisor = __shiftLeftBig(d.limbs, -s)
 		}
 		qm, rm = __divModMag(dividend, divisor)
-		// An unnormalised all-zero remainder comes back as zero limbs
-		// when the division needed no normalisation shift.
-		rm = __norm(rm)
 		qm = __roundQuo(qm, rm, divisor)
 		qv := __fromMag(false, qm)
 		if qv.BitLen() == prec+1 {
@@ -1104,9 +1101,6 @@ func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
 	} else {
 		dividend := __shiftLeftBig(nm.limbs, (prec-1)-emin)
 		qm, rm = __divModMag(dividend, d.limbs)
-		// An unnormalised all-zero remainder comes back as zero limbs
-		// when the division needed no normalisation shift.
-		rm = __norm(rm)
 		qm = __roundQuo(qm, rm, d.limbs)
 		k = emin - (prec - 1)
 	}
@@ -1118,7 +1112,7 @@ func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
 		// fits in prec significand bits at any exponent.
 		s2 := (prec + 1) - e
 		q2, r2 := __divModMag(__shiftLeftBig(nm.limbs, s2), d.limbs)
-		exact = len(__norm(r2)) == 0 && (q2[0]&3) == 0
+		exact = len(r2) == 0 && (q2[0]&3) == 0
 	}
 	qv := __fromMag(false, qm)
 	qu, _ := qv.Uint64()
@@ -2212,7 +2206,7 @@ func __shiftLeft(a []uint64, s int) []uint64 {
 
 func __shiftRight(a []uint64, s int) []uint64 {
 	if s == 0 {
-		return __copyMag(a)
+		return __norm(a)
 	}
 	out := make([]uint64, len(a))
 	for i := 0; i < len(a); i++ {

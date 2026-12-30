@@ -298,6 +298,29 @@ func main() {
 			t.Fatalf("arith prec=%d mode=%d %s %s %s:\ngot:\n%s\nwant:\n%s", prec, mode, op, x, y, got, want)
 		}
 	}
+	// Exact quotients, and ones just short of exact, at precisions that
+	// fill whole limbs, where the division needs no shift and has to
+	// see that its remainder is zero.
+	for _, prec := range []int{64, 128, 192, 256, 512} {
+		bound := new(big.Int).Lsh(big.NewInt(1), uint(prec/2-1))
+		factor := new(big.Int).Sub(bound, big.NewInt(int64(rng.Intn(1000)+1)))
+		divisor := new(big.Int).Rsh(bound, uint(rng.Intn(prec/4)))
+		divisor.Add(divisor, big.NewInt(int64(rng.Intn(1000)*2+1)))
+		x := new(big.Int).Mul(factor, divisor)
+		for _, c := range [][2]string{
+			{"6", "3"},
+			{x.String(), divisor.String()},
+			{"-" + x.String(), factor.String()},
+			{new(big.Int).Add(x, big.NewInt(1)).String(), divisor.String()},
+		} {
+			for _, mode := range modes {
+				got := run("arith", strconv.Itoa(prec), strconv.Itoa(int(mode)), c[0], c[1], "Quo")
+				if want := wantGo(prec, mode, c[0], c[1], "Quo"); got != want {
+					t.Fatalf("Quo prec=%d mode=%d %s / %s:\ngot:\n%s\nwant:\n%s", prec, mode, c[0], c[1], got, want)
+				}
+			}
+		}
+	}
 	// SetInt at limb boundaries.
 	for _, s := range []string{"0", "1", "-1", "255", "9223372036854775807", "-9223372036854775808", "18446744073709551615", "18446744073709551616", "340282366920938463463374607431768211455"} {
 		for _, prec := range []int{0, 1, 8, 53, 64, 65, 128} {
