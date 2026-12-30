@@ -1,0 +1,27 @@
+// error: cannot change "d" while "tx" still refers to it
+package main
+
+import "fmt"
+
+type DB struct{ log []string }
+
+type Tx struct{ d &DB }
+
+func (t mut Tx) drop() { fmt.Println("drop, log has", len(t.d.log)) }
+
+func (d mut DB) Begin() Tx { return Tx{d: d} }
+
+func (t own Tx) Commit() {}
+
+func (d mut DB) Add(s string) { d.log.append(s.clone()) }
+
+func main() {
+	d := DB{log: []string{}}
+	tx := d.Begin()
+	if fmt.Sprint(1) == "1" {
+		fmt.Println("maybe")
+	} else {
+		tx.Commit()
+	}
+	d.Add("tx may still be dropped")
+}
