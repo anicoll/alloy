@@ -1192,25 +1192,24 @@ type RoundingMode enum {
 }
 
 // Accuracy describes the rounding error of the most recent operation that
-// generated a Float, relative to the exact result.
-type Accuracy int
-
-// Below reports a result below the exact value.
-const Below Accuracy = -1
-// Exact reports a result equal to the exact value.
-const Exact Accuracy = 0
-// Above reports a result above the exact value.
-const Above Accuracy = 1
+// generated a Float, relative to the exact result: the result is below
+// it, exactly it, or above it.
+type Accuracy enum {
+	Below
+	Exact
+	Above
+}
 
 // String returns "Below", "Exact" or "Above".
 func (a Accuracy) String() string {
-	if a == Below {
+	switch a {
+	case Accuracy.Below:
 		return "Below"
-	}
-	if a == Above {
+	case Accuracy.Above:
 		return "Above"
+	default:
+		return "Exact"
 	}
-	return "Exact"
 }
 
 // MaxExp is the largest supported Float exponent, as in Go.
@@ -1231,7 +1230,7 @@ type Float struct {
 	exp  int
 	prec int
 	mode int // RoundingMode, as an int so Float has a zero value
-	acc  Accuracy
+	acc  int // -1, 0 or 1, as an int so Float has a zero value
 }
 
 // NewFloat returns x with precision 53, as in Go.
@@ -1270,7 +1269,7 @@ func (x Float) Mode() RoundingMode {
 // Acc returns the accuracy of the most recent operation that
 // generated x.
 func (x Float) Acc() Accuracy {
-	return x.acc
+	return __accOf(x.acc)
 }
 
 // SetPrec sets z's precision to prec, rounding if the mantissa cannot
@@ -1281,7 +1280,7 @@ func (z mut Float) SetPrec(prec int) {
 	if prec < 0 {
 		panic("math/big: Float.SetPrec: negative precision")
 	}
-	z.acc = Exact
+	z.acc = __exact
 	if prec == 0 {
 		z.prec = 0
 		if !z.inf && len(z.mag) > 0 {
@@ -1309,7 +1308,7 @@ func (z mut Float) SetPrec(prec int) {
 // SetMode sets z's rounding mode and resets its accuracy to Exact.
 func (z mut Float) SetMode(mode RoundingMode) {
 	z.mode = __fModeInt(mode)
-	z.acc = Exact
+	z.acc = __exact
 }
 
 // Set sets z to x, rounding to z's precision under z's mode if that
@@ -1317,7 +1316,7 @@ func (z mut Float) SetMode(mode RoundingMode) {
 // The mode is unchanged. The accuracy is Exact unless x was rounded,
 // and then reports the rounding.
 func (z mut Float) Set(x Float) {
-	z.acc = Exact
+	z.acc = __exact
 	if z.prec == 0 {
 		z.prec = x.prec
 		z.neg = x.neg
@@ -1363,7 +1362,7 @@ func (z mut Float) SetInf(neg bool) {
 	z.neg = neg
 	z.mag = []uint64{}
 	z.exp = 0
-	z.acc = Exact
+	z.acc = __exact
 }
 
 // SetInt sets z to x. If z.prec is 0, it becomes max(x.BitLen(), 64).
@@ -1415,7 +1414,7 @@ func (z mut Float) SetFloat64(x float64) {
 	if expField == 0x7ff && frac != 0 {
 		panic("math/big: Float.SetFloat64(NaN)")
 	}
-	z.acc = Exact
+	z.acc = __exact
 	if expField == 0x7ff {
 		z.inf = true
 		z.neg = neg
@@ -1506,7 +1505,7 @@ func (x Float) QuoRound(y Float, prec int, mode RoundingMode) Float {
 func (x Float) Neg() Float {
 	z := x.clone()
 	z.neg = !z.neg
-	z.acc = Exact
+	z.acc = __exact
 	return z
 }
 
@@ -1514,7 +1513,7 @@ func (x Float) Neg() Float {
 func (x Float) Abs() Float {
 	z := x.clone()
 	z.neg = false
-	z.acc = Exact
+	z.acc = __exact
 	return z
 }
 
@@ -1620,36 +1619,36 @@ func (x Float) Cmp(y Float) int {
 func (x Float) Int64() (int64, Accuracy) {
 	if x.inf {
 		if x.neg {
-			return -9223372036854775808, Above
+			return -9223372036854775808, Accuracy.Above
 		}
-		return 9223372036854775807, Below
+		return 9223372036854775807, Accuracy.Below
 	}
 	if len(x.mag) == 0 {
-		return 0, Exact
+		return 0, Accuracy.Exact
 	}
 	if x.exp <= 0 {
-		return 0, __fMakeAcc(x.neg)
+		return 0, __accOf(__fMakeAcc(x.neg))
 	}
 	if x.exp <= 63 {
 		u := __fTruncUint(x)
 		if x.MinPrec() <= x.exp {
 			if x.neg {
-				return -int(u), Exact
+				return -int(u), Accuracy.Exact
 			}
-			return int(u), Exact
+			return int(u), Accuracy.Exact
 		}
 		if x.neg {
-			return -int(u), Above
+			return -int(u), Accuracy.Above
 		}
-		return int(u), Below
+		return int(u), Accuracy.Below
 	}
 	if x.neg {
 		if x.exp == 64 && x.MinPrec() == 1 {
-			return -9223372036854775808, Exact
+			return -9223372036854775808, Accuracy.Exact
 		}
-		return -9223372036854775808, Above
+		return -9223372036854775808, Accuracy.Above
 	}
-	return 9223372036854775807, Below
+	return 9223372036854775807, Accuracy.Below
 }
 
 // Uint64 returns the truncated value of x as a uint64, and the
@@ -1657,27 +1656,27 @@ func (x Float) Int64() (int64, Accuracy) {
 func (x Float) Uint64() (uint64, Accuracy) {
 	if x.inf {
 		if x.neg {
-			return 0, Above
+			return 0, Accuracy.Above
 		}
-		return 18446744073709551615, Below
+		return 18446744073709551615, Accuracy.Below
 	}
 	if x.neg && len(x.mag) > 0 {
-		return 0, Above
+		return 0, Accuracy.Above
 	}
 	if len(x.mag) == 0 {
-		return 0, Exact
+		return 0, Accuracy.Exact
 	}
 	if x.exp <= 0 {
-		return 0, Below
+		return 0, Accuracy.Below
 	}
 	if x.exp <= 64 {
 		u := __fTruncUint(x)
 		if x.MinPrec() <= 64 {
-			return u, Exact
+			return u, Accuracy.Exact
 		}
-		return u, Below
+		return u, Accuracy.Below
 	}
-	return 18446744073709551615, Below
+	return 18446744073709551615, Accuracy.Below
 }
 
 // Float32 returns the float32 value nearest to x, rounded to
@@ -1686,7 +1685,7 @@ func (x Float) Float32() (float32, Accuracy) {
 	bits, acc := __fToBits(x, 23, 127, 32)
 	var f float32
 	ptr_store(ptr_cast[uint32](ptr_cast[byte](ptr_of(f))), uint32(bits))
-	return f, acc
+	return f, __accOf(acc)
 }
 
 // Float64 returns the float64 value nearest to x, rounded to
@@ -1695,7 +1694,7 @@ func (x Float) Float64() (float64, Accuracy) {
 	bits, acc := __fToBits(x, 52, 1023, 64)
 	var f float64
 	ptr_store(ptr_cast[uint64](ptr_cast[byte](ptr_of(f))), bits)
-	return f, acc
+	return f, __accOf(acc)
 }
 
 // MantExp returns the mantissa of x in [0.5, 1.0) and the exponent
@@ -1727,9 +1726,9 @@ func (z mut Float) SetMantExp(mant Float, exp int) {
 		z.mag = []uint64{}
 		z.exp = 0
 		if mant.neg {
-			z.acc = Below
+			z.acc = __below
 		} else {
-			z.acc = Above
+			z.acc = __above
 		}
 		return
 	}
@@ -1739,14 +1738,14 @@ func (z mut Float) SetMantExp(mant Float, exp int) {
 		z.mag = []uint64{}
 		z.exp = 0
 		if mant.neg {
-			z.acc = Above
+			z.acc = __above
 		} else {
-			z.acc = Below
+			z.acc = __below
 		}
 		return
 	}
 	z.exp = newExp
-	z.acc = Exact
+	z.acc = __exact
 }
 
 // String returns x like Text('g', 10), as in Go.
@@ -2356,13 +2355,28 @@ func __fShiftRightBits(a []uint64, s int) ([]uint64, bool) {
 	return __norm(out), sticky
 }
 
+// The values of Float.acc.
+const __below = -1
+const __exact = 0
+const __above = 1
+
+func __accOf(acc int) Accuracy {
+	if acc < 0 {
+		return Accuracy.Below
+	}
+	if acc > 0 {
+		return Accuracy.Above
+	}
+	return Accuracy.Exact
+}
+
 // __fMakeAcc is the accuracy of truncating toward zero: Below for
 // a positive value, Above for a negative one.
-func __fMakeAcc(neg bool) Accuracy {
+func __fMakeAcc(neg bool) int {
 	if neg {
-		return Above
+		return __above
 	}
-	return Below
+	return __below
 }
 
 // __fModeInt and __fModeFromInt translate between the
@@ -2410,11 +2424,11 @@ func __fModeFromInt(i int) RoundingMode {
 // which case the caller adds 1 to the exponent). extraSticky
 // records a fractional remainder beyond the magnitude's bits
 // (used by division); it is only consulted when drop > 0.
-func __fRoundTo(mag []uint64, prec int, neg bool, mode int, extraSticky bool) ([]uint64, Accuracy, int) {
+func __fRoundTo(mag []uint64, prec int, neg bool, mode int, extraSticky bool) ([]uint64, int, int) {
 	bl := __fBitLen(mag)
 	drop := bl - prec
 	if drop <= 0 {
-		return __copyMag(mag), Exact, 0
+		return __copyMag(mag), __exact, 0
 	}
 	trunc, sticky := __fShiftRightBits(mag, drop)
 	sticky = sticky || extraSticky
@@ -2435,18 +2449,18 @@ func __fRoundTo(mag []uint64, prec int, neg bool, mode int, extraSticky bool) ([
 			inc = !neg
 		}
 	}
-	acc := Exact
+	acc := __exact
 	if rbit != 0 || sticky {
 		if inc {
 			if neg {
-				acc = Below
+				acc = __below
 			} else {
-				acc = Above
+				acc = __above
 			}
 		} else if neg {
-			acc = Above
+			acc = __above
 		} else {
-			acc = Below
+			acc = __below
 		}
 	}
 	if inc {
@@ -2460,7 +2474,7 @@ func __fRoundTo(mag []uint64, prec int, neg bool, mode int, extraSticky bool) ([
 }
 
 // __fStore writes a finite value into z, preserving prec and mode.
-func __fStore(z mut Float, mag []uint64, exp int, acc Accuracy, neg bool) {
+func __fStore(z mut Float, mag []uint64, exp int, acc int, neg bool) {
 	z.neg = neg
 	z.inf = false
 	z.mag = mag.clone()
@@ -2470,16 +2484,16 @@ func __fStore(z mut Float, mag []uint64, exp int, acc Accuracy, neg bool) {
 
 // __fCheckExp stores a finite value, or an infinity on overflow
 // or a signed zero on underflow, as in Go.
-func __fCheckExp(z mut Float, mag []uint64, exp int, acc Accuracy, neg bool) {
+func __fCheckExp(z mut Float, mag []uint64, exp int, acc int, neg bool) {
 	if exp > MaxExp {
 		z.inf = true
 		z.neg = neg
 		z.mag = []uint64{}
 		z.exp = 0
 		if neg {
-			z.acc = Below
+			z.acc = __below
 		} else {
-			z.acc = Above
+			z.acc = __above
 		}
 		return
 	}
@@ -2489,9 +2503,9 @@ func __fCheckExp(z mut Float, mag []uint64, exp int, acc Accuracy, neg bool) {
 		z.mag = []uint64{}
 		z.exp = 0
 		if neg {
-			z.acc = Above
+			z.acc = __above
 		} else {
-			z.acc = Below
+			z.acc = __below
 		}
 		return
 	}
@@ -2507,7 +2521,7 @@ func __fNormalise(z mut Float, mag []uint64, exp int, neg bool) {
 		z.neg = neg
 		z.mag = []uint64{}
 		z.exp = 0
-		z.acc = Exact
+		z.acc = __exact
 		return
 	}
 	bl := __fBitLen(mag)
@@ -2519,9 +2533,9 @@ func __fNormalise(z mut Float, mag []uint64, exp int, neg bool) {
 		z.mag = []uint64{}
 		z.exp = 0
 		if neg {
-			z.acc = Below
+			z.acc = __below
 		} else {
-			z.acc = Above
+			z.acc = __above
 		}
 		return
 	}
@@ -2531,14 +2545,14 @@ func __fNormalise(z mut Float, mag []uint64, exp int, neg bool) {
 		z.mag = []uint64{}
 		z.exp = 0
 		if neg {
-			z.acc = Above
+			z.acc = __above
 		} else {
-			z.acc = Below
+			z.acc = __below
 		}
 		return
 	}
 	if bl < z.prec {
-		__fStore(z, __fShiftLeftBits(mag, z.prec-bl), exp, Exact, neg)
+		__fStore(z, __fShiftLeftBits(mag, z.prec-bl), exp, __exact, neg)
 		return
 	}
 	if bl > z.prec {
@@ -2546,7 +2560,7 @@ func __fNormalise(z mut Float, mag []uint64, exp int, neg bool) {
 		__fCheckExp(z, rounded, exp+adj, acc, neg)
 		return
 	}
-	__fStore(z, __copyMag(mag), exp, Exact, neg)
+	__fStore(z, __copyMag(mag), exp, __exact, neg)
 }
 
 // __fResult is the zero that an operation on x and y rounds into: a prec
@@ -2611,7 +2625,7 @@ func __fMul(z mut Float, x Float, y Float) {
 		__fNormalise(z, mag, __fBitLen(mag)+s, neg)
 		return
 	}
-	z.acc = Exact
+	z.acc = __exact
 	if (len(x.mag) == 0 && !x.inf && y.inf) || (x.inf && len(y.mag) == 0 && !y.inf) {
 		panic("math/big: Float.Mul: multiplication of zero with infinity")
 	}
@@ -2626,7 +2640,7 @@ func __fQuo(z mut Float, x Float, y Float) {
 		__fQuoFinite(z, x, y)
 		return
 	}
-	z.acc = Exact
+	z.acc = __exact
 	neg := x.neg != y.neg
 	if (len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf) || (x.inf && y.inf) {
 		panic("math/big: Float.Quo: division of zero by zero or infinity by infinity")
@@ -2688,7 +2702,7 @@ func __fAddFinite(z mut Float, x Float, y Float, sub bool) {
 		z.neg = z.mode == 4
 		z.mag = []uint64{}
 		z.exp = 0
-		z.acc = Exact
+		z.acc = __exact
 		return
 	}
 	__fNormalise(z, mag, __fBitLen(mag)+s, neg)
@@ -2736,17 +2750,17 @@ func __fTruncUint(x Float) uint64 {
 // mbits fraction bits and the given exponent bias, rounding to
 // nearest even, as Go's Float32 and Float64 do. It returns the
 // bits and the accuracy.
-func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
+func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, int) {
 	sign := uint64(0)
 	if x.neg {
 		sign = uint64(1) << uint(fbits-1)
 	}
 	expAll := (uint64(1) << uint(fbits-mbits-1)) - 1
 	if x.inf {
-		return sign | (expAll << uint(mbits)), Exact
+		return sign | (expAll << uint(mbits)), __exact
 	}
 	if len(x.mag) == 0 {
-		return sign, Exact
+		return sign, __exact
 	}
 	emin := 1 - bias
 	emax := bias
@@ -2757,9 +2771,9 @@ func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
 	}
 	if p < 0 {
 		if x.neg {
-			return sign, Above
+			return sign, __above
 		}
-		return 0, Below
+		return 0, __below
 	}
 	if p == 0 {
 		// The value is in [0.5, 1) ulp of the smallest
@@ -2776,41 +2790,41 @@ func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
 		inc := sticky
 		if inc {
 			if x.neg {
-				return sign | 1, Below
+				return sign | 1, __below
 			}
-			return 1, Above
+			return 1, __above
 		}
 		if x.neg {
-			return sign, Above
+			return sign, __above
 		}
-		return 0, Below
+		return 0, __below
 	}
 	if e > emax {
 		if x.neg {
-			return sign | (expAll << uint(mbits)), Below
+			return sign | (expAll << uint(mbits)), __below
 		}
-		return expAll << uint(mbits), Above
+		return expAll << uint(mbits), __above
 	}
 	var rounded []uint64
-	var acc Accuracy
+	var acc int
 	var adj int
 	if p < x.prec {
 		rounded, acc, adj = __fRoundTo(x.mag, p, x.neg, 0, false)
 	} else if p > x.prec {
 		rounded = __fShiftLeftBits(x.mag, p-x.prec)
-		acc = Exact
+		acc = __exact
 	} else {
 		rounded = __copyMag(x.mag)
-		acc = Exact
+		acc = __exact
 	}
 	if adj == 1 {
 		// Rounding carried up to the next power of two.
 		e++
 		if e > emax {
 			if x.neg {
-				return sign | (expAll << uint(mbits)), Below
+				return sign | (expAll << uint(mbits)), __below
 			}
-			return expAll << uint(mbits), Above
+			return expAll << uint(mbits), __above
 		}
 	}
 	if e >= emin {
@@ -2984,7 +2998,7 @@ func (z mut Float) __parse(s string, base int) Result[void] {
 		z.neg = neg
 		z.mag = []uint64{}
 		z.exp = 0
-		z.acc = Exact
+		z.acc = __exact
 		return Ok()
 	}
 	// Range-check the MantExp exponent before applying 5**exp5,

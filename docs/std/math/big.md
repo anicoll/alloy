@@ -36,24 +36,6 @@ be thought about before it is trusted with secrets.
 ## Constants
 
 ```
-const Below Accuracy = -1
-```
-
-Below reports a result below the exact value.
-
-```
-const Exact Accuracy = 0
-```
-
-Exact reports a result equal to the exact value.
-
-```
-const Above Accuracy = 1
-```
-
-Above reports a result above the exact value.
-
-```
 const MaxExp int = 2147483647
 ```
 
@@ -137,11 +119,16 @@ above that, a composite passes each round with probability at most
 ### Accuracy
 
 ```
-type Accuracy int
+type Accuracy enum {
+	Below
+	Exact
+	Above
+}
 ```
 
 Accuracy describes the rounding error of the most recent operation that
-generated a Float, relative to the exact result.
+generated a Float, relative to the exact result: the result is below
+it, exactly it, or above it.
 
 ```
 func (a Accuracy) String() string

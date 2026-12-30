@@ -17,15 +17,15 @@ func main() {
 	a := parse("1.5", 53)
 	b := parse("0.25", 53)
 	z := a.Add(b)
-	fmt.Println(z.String(), int(z.Acc()))
+	fmt.Println(z.String(), z.Acc())
 	z = a.Sub(b)
-	fmt.Println(z.String(), int(z.Acc()))
+	fmt.Println(z.String(), z.Acc())
 	z = a.Mul(b)
-	fmt.Println(z.String(), int(z.Acc()))
+	fmt.Println(z.String(), z.Acc())
 	z = a.Quo(b)
-	fmt.Println(z.String(), int(z.Acc()))
+	fmt.Println(z.String(), z.Acc())
 	z = b.Quo(a)
-	fmt.Println(z.String(), int(z.Acc()))
+	fmt.Println(z.String(), z.Acc())
 
 	// Rounding modes at precision 3: 1.5 + 0.125.
 	for _, m := range []big.RoundingMode{big.RoundingMode.ToNearestEven, big.RoundingMode.ToNearestAway, big.RoundingMode.ToZero, big.RoundingMode.AwayFromZero, big.RoundingMode.ToNegativeInf, big.RoundingMode.ToPositiveInf} {
@@ -34,7 +34,7 @@ func main() {
 		y := parse("0.125", 3)
 		y.SetMode(m)
 		r := x.Add(y)
-		fmt.Println(r.String(), int(r.Acc()))
+		fmt.Println(r.String(), r.Acc())
 	}
 
 	// Precision 0 adopts the larger operand precision.
@@ -53,9 +53,9 @@ func main() {
 	f.SetFloat64(fl)
 	fmt.Println(f.String(), f.Prec())
 	i64, acc := f.Int64()
-	fmt.Println(i64, int(acc))
+	fmt.Println(i64, acc)
 	f64, acc := f.Float64()
-	fmt.Println(f64, int(acc))
+	fmt.Println(f64, acc)
 
 	// Parsing in bases, and what is rejected.
 	even := big.RoundingMode.ToNearestEven
@@ -117,17 +117,30 @@ func main() {
 	lo.SetMode(big.RoundingMode.AwayFromZero)
 	hi := parse("0.001", 53)
 	d := lo.Add(hi)
-	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.AwayFromZero, d.Text('g', -1), int(d.Acc()))
+	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.AwayFromZero, d.Text('g', -1), d.Acc())
 	d = hi.Add(lo)
 	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.ToNearestEven)
 	d = lo.AddRound(hi, 4, big.RoundingMode.ToZero)
-	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.ToZero, d.String(), int(d.Acc()))
+	fmt.Println(d.Prec(), d.Mode() == big.RoundingMode.ToZero, d.String(), d.Acc())
 	d = lo.SubRound(hi, 4, big.RoundingMode.ToZero)
-	fmt.Println(d.String(), int(d.Acc()))
+	fmt.Println(d.String(), d.Acc())
 	d = hi.MulRound(hi, 4, big.RoundingMode.AwayFromZero)
-	fmt.Println(d.String(), int(d.Acc()))
+	fmt.Println(d.String(), d.Acc())
 	d = lo.QuoRound(hi, 0, big.RoundingMode.ToZero)
-	fmt.Println(d.Prec(), d.String(), int(d.Acc()))
+	fmt.Println(d.Prec(), d.String(), d.Acc())
 	d = d.Neg()
-	fmt.Println(d.String(), d.Abs().String(), int(d.Acc()))
+	fmt.Println(d.String(), d.Abs().String(), d.Acc())
+
+	// Accuracy is an enum, and a new Float is Exact.
+	var fresh big.Float
+	fmt.Println(fresh.Acc() == big.Accuracy.Exact, fresh.Acc().String())
+	_, a32 := parse("0.1", 53).Float32()
+	switch a32 {
+	case big.Accuracy.Below:
+		fmt.Println("below")
+	case big.Accuracy.Exact:
+		fmt.Println("exact")
+	case big.Accuracy.Above:
+		fmt.Println("above")
+	}
 }
