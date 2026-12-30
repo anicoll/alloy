@@ -1313,6 +1313,7 @@ func (f *fn) closureBody(e *ast.FuncLit, want *funcWant, lift, task, late bool) 
 		g.infers = true
 	}
 	g.runBody(params, lowered, body, nil)
+	g.hf.Body.Stmts = append(g.takes, g.hf.Body.Stmts...)
 	return g
 }
 
@@ -1635,6 +1636,8 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		args := call
 		if !isLit {
 			args = f.deferArgs(call, changed)
+		} else if home.defers != nil {
+			args = f.deferLitArgs(lit, call)
 		}
 		lit = f.synthLit(s, s.Pos, &discard{args})
 	}
@@ -1702,7 +1705,7 @@ func (f *fn) deferPlaces(call *ast.Call) *ast.Call {
 	out.Args = append([]ast.Expr(nil), call.Args...)
 	for i, e := range out.Args {
 		if _, ok := e.(*ast.Call); ok {
-			out.Args[i] = f.deferValue(e, true)
+			out.Args[i] = f.deferValue(e, true, nil)
 		} else {
 			out.Args[i] = f.deferPlace(e)
 		}
@@ -1718,7 +1721,7 @@ func (f *fn) deferPlace(e ast.Expr) ast.Expr {
 		// A shared reference is just copied: the variable can then be
 		// pointed elsewhere.
 		if v := f.lookupVar(e.Name, e.Pos); v != nil && v.t.Kind == types.Ref && !v.t.Mut && v.up == nil {
-			return f.deferValue(e, false)
+			return f.deferValue(e, false, nil)
 		}
 	case *ast.Selector:
 		x := *e
@@ -1734,21 +1737,21 @@ func (f *fn) deferPlace(e ast.Expr) ast.Expr {
 		if fo, _ := f.funcRef(e.X); fo == nil && len(e.Args) == 1 {
 			x := *e
 			x.X = f.deferPlace(e.X)
-			x.Args = []ast.Expr{f.deferValue(e.Args[0], false)}
+			x.Args = []ast.Expr{f.deferValue(e.Args[0], false, nil)}
 			return &x
 		}
 	case *ast.Slice:
 		x := *e
 		x.X = f.deferPlace(e.X)
 		if e.Lo != nil {
-			x.Lo = f.deferValue(e.Lo, false)
+			x.Lo = f.deferValue(e.Lo, false, nil)
 		}
 		if e.Hi != nil {
-			x.Hi = f.deferValue(e.Hi, false)
+			x.Hi = f.deferValue(e.Hi, false, nil)
 		}
 		return &x
 	case *ast.Call:
-		return f.deferValue(e, false)
+		return f.deferValue(e, false, nil)
 	}
 	return e
 }
@@ -1756,14 +1759,18 @@ func (f *fn) deferPlace(e ast.Expr) ast.Expr {
 // deferValue evaluates e now and names the value, as deferArgs does. With
 // refOnly it does so only for a reference. What it can't type on its own, a
 // constant that needs an expected type, is left for the call.
-func (f *fn) deferValue(e ast.Expr, refOnly bool) ast.Expr {
+func (f *fn) deferValue(e ast.Expr, refOnly bool, want *types.Type) ast.Expr {
 	if _, lit := e.(*ast.BasicLit); lit {
 		return e
 	}
 	var o *opd
 	n := len(f.c.d.Diags)
-	f.quietly(func() { o = f.argOpd(&arg{e: e}, nil) })
-	if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) || refOnly && o.t.Kind != types.Ref || len(f.c.d.Diags) != n {
+	failed := false
+	f.quietly(func() {
+		o = f.argOpd(&arg{e: e}, want)
+		failed = len(f.c.d.Diags) != n
+	})
+	if o.isBad(f.c) || o.cv != nil || o.t == nil || o.place && !f.c.isCopy(o.t) || refOnly && o.t.Kind != types.Ref || failed {
 		return e
 	}
 	if name, ok := f.bindDeferred(o, e); ok {
@@ -1806,6 +1813,23 @@ func (f *fn) deferArgs(call *ast.Call, changed int) *ast.Call {
 		}
 		if name, ok := f.bindDeferred(o, e); ok {
 			out.Args[i] = &ast.Ident{Pos: e.Position(), Name: name, Source: exprString(e)}
+		}
+	}
+	return &out
+}
+
+// deferLitArgs evaluates the arguments of a func literal that a deferred call
+// in a list makes, which would otherwise be left to the closure. Those of mut
+// parameters name the places to change.
+func (f *fn) deferLitArgs(lit *ast.FuncLit, call *ast.Call) *ast.Call {
+	out := *call
+	out.Args = append([]ast.Expr(nil), call.Args...)
+	for i, e := range out.Args {
+		if _, fun := e.(*ast.FuncLit); !fun && i < len(lit.Type.Params) && lit.Type.Params[i].Mode != ast.ModeMut {
+			// The parameter's type says what Some(1) is.
+			var want *types.Type
+			f.quietly(func() { want = f.c.resolve(&f.tscope, lit.Type.Params[i].Type) })
+			out.Args[i] = f.deferValue(e, false, want)
 		}
 	}
 	return &out

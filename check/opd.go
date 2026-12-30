@@ -41,6 +41,7 @@ type fn struct {
 	defers  *opd         // the hidden list, when there are defers in loops
 	nclo    int          // closures so far, on the outermost function
 	through []*hir.Local // see deferThrough, of the defer being checked
+	takes   []hir.Stmt   // what a closure's body starts with: see captureGiven
 	iota    *int
 	named   *localFunc // f is the body of a local function
 	defines []string   // the names on the left of the declaration being checked
@@ -445,10 +446,7 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 		}
 		f.holds = true
 	case outer.give && !c.isCopy(outer.t):
-		// A temporary made for a deferred call in a loop: the closure that
-		// makes the call takes it.
-		x = p.moveOf(from).x
-		v.up = func() { f.mutates = true }
+		return f.captureGiven(outer, from, pos)
 	case needMut:
 		x = p.borrow(from, true)
 		v.byRef, f.holds = true, true
@@ -470,6 +468,33 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 	if f.named != nil {
 		f.named.outer = append(f.named.outer, outer)
 	}
+	return v
+}
+
+// captureGiven captures a temporary made for a deferred call in a loop, which
+// the closure that makes the call owns. That closure runs once at most, so its
+// body takes the value out, and may give it away. The environment holds an
+// Option: what drops it finds None after the call, and the value if the call
+// never ran.
+func (f *fn) captureGiven(outer *variable, from *opd, pos ast.Pos) *variable {
+	c, p := f.c, f.parent
+	ot := c.preludeType(pos, "Option", outer.t)
+	held := &hir.Local{Name: outer.name, Type: ot, Pos: outer.pos}
+	f.hf.Captures = append(f.hf.Captures, held)
+	f.capVals = append(f.capVals, &hir.EnumLit{T: ht(ot, pos), Variant: 1, Args: []hir.Expr{p.moveOf(from).x}})
+	f.mutates = true
+
+	v := &variable{name: outer.name, pos: outer.pos, t: outer.t, fn: f, param: -1, used: true, owned: true, clo: outer.clo, recast: outer.recast,
+		local: &hir.Local{Name: outer.name, Type: outer.t, Pos: outer.pos}}
+	f.caps[outer] = v
+	old := f.out
+	f.out = &f.takes
+	some := f.callMethod(f.synthVar(held), "take", nil, nil, pos)
+	got := f.callMethod(some, "unwrap", nil, nil, pos)
+	if !got.isBad(c) {
+		f.emit(&hir.Let{Local: v.local, Init: got.x, Pos: pos})
+	}
+	f.out = old
 	return v
 }
 

@@ -30,6 +30,7 @@ func loops(ok bool) {
 		defer fmt.Println("field", open(10+i).s)
 		defer show(open(20+i), i)
 		defer open(30+i).grow()
+		defer take(open(90+i))
 		defer func(d D) { fmt.Println("lit", d.s) }(open(40+i))
 		if ok {
 			defer open(50+i).close()
