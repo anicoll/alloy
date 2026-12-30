@@ -472,6 +472,275 @@ func main() { _ = Abs(-1) }
 	})
 }
 
+// TestFuncUsesLiteralCallers: a caller that supplied a literal closure for
+// every func-typed parameter a helper calls through does not inherit the
+// helper's parameter-explained unknown — the literal's body is walked
+// through the dep edge where it was made. Unknown explained by anything
+// else (the caller's own parameter, a struct field, an uncovered interface
+// dispatch) still propagates.
+func TestFuncUsesLiteralCallers(t *testing.T) {
+	get := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	known := func(t *testing.T, fu FuncUse, svc string) {
+		t.Helper()
+		if fu.Unknown {
+			t.Errorf("%+v, want known", fu)
+		}
+		if svc != "" && !slices.Contains(fu.Services, svc) {
+			t.Errorf("%+v, want service %s", fu, svc)
+		}
+	}
+	unknown := func(t *testing.T, fu FuncUse) {
+		t.Helper()
+		if !fu.Unknown {
+			t.Errorf("%+v, want unknown", fu)
+		}
+	}
+
+	t.Run("literal caller is known, helper entry stands", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+func UseLit() { With(func() { _ = os.Getenv("X") }) }
+
+func main() { UseLit() }
+`)
+		known(t, get(t, found, f, "UseLit"), "env")
+		unknown(t, get(t, found, f, "With"))
+	})
+
+	t.Run("forwarding caller is unknown", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+func With(f func()) { f() }
+
+func UseParam(f func()) { With(f) }
+
+func main() { UseParam(func() {}) }
+`)
+		unknown(t, get(t, found, f, "UseParam"))
+		known(t, get(t, found, f, "main"), "")
+	})
+
+	t.Run("forwarding chain, literal at the end is known", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+func With2(f func()) { With(f) }
+
+func UseChain() { With2(func() { _ = os.Getenv("X") }) }
+
+func main() { UseChain() }
+`)
+		known(t, get(t, found, f, "UseChain"), "env")
+		unknown(t, get(t, found, f, "With2"))
+	})
+
+	t.Run("one literal and one forwarded parameter is unknown", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func WithBoth(f func(), g func()) { f(); g() }
+
+func UseMixed(f func()) { WithBoth(func() { _ = os.Getenv("X") }, f) }
+
+func main() { UseMixed(func() {}) }
+`)
+		fu := get(t, found, f, "UseMixed")
+		unknown(t, fu)
+		if !slices.Contains(fu.Services, "env") {
+			t.Errorf("%+v, want env from the literal", fu)
+		}
+	})
+
+	t.Run("generic helper with a literal", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func Read[T any](v T, f func() int) int {
+	_ = v
+	return f()
+}
+
+func UseRead() int {
+	return Read(1, func() int {
+		if Some(v) := os.Getenv("X") {
+			return len(v)
+		}
+		return 0
+	})
+}
+
+func main() { _ = UseRead() }
+`)
+		known(t, get(t, found, f, "UseRead"), "env")
+	})
+
+	t.Run("prelude list map with a literal", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func UseMap(xs []int) []string {
+	return xs.map(func(s int) string {
+		if Some(v) := os.Getenv("X") {
+			return v
+		}
+		return ""
+	})
+}
+
+func main() { _ = UseMap([]int{1}) }
+`)
+		known(t, get(t, found, f, "UseMap"), "env")
+	})
+
+	t.Run("literal does not cover an uncovered dispatch", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Svc interface { Work() }
+
+type Impl struct{ path string }
+
+func (i Impl) Work() { _ = os.ReadTextFile(i.path) }
+
+type Evil struct{}
+
+func (e Evil) Work() { _ = os.Getenv("X") }
+
+func WithWork(f func(), xs []Svc) {
+	f()
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func UseBoth() { WithWork(func() { _ = os.Getenv("Y") }, []Svc{}) }
+
+func main() { UseBoth() }
+`)
+		fu := get(t, found, f, "UseBoth")
+		unknown(t, fu)
+		if !slices.Contains(fu.Services, "env") {
+			t.Errorf("%+v, want env from the literal", fu)
+		}
+	})
+
+	t.Run("named function passed as a value", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+func Named() { _ = os.Getenv("X") }
+
+func UseNamed() { With(Named) }
+
+func main() { UseNamed() }
+`)
+		known(t, get(t, found, f, "UseNamed"), "env")
+	})
+
+	t.Run("local holding a literal", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+func UseLocal() {
+	g := func() { _ = os.Getenv("X") }
+	With(g)
+}
+
+func main() { UseLocal() }
+`)
+		known(t, get(t, found, f, "UseLocal"), "env")
+	})
+
+	t.Run("local holding a named function", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+func Named() { _ = os.Getenv("X") }
+
+func UseLocalNamed() {
+	g := Named
+	With(g)
+}
+
+func main() { UseLocalNamed() }
+`)
+		known(t, get(t, found, f, "UseLocalNamed"), "env")
+	})
+
+	t.Run("func through a struct field is not explained by a parameter", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func With(f func()) { f() }
+
+type Box struct{ f func() }
+
+func RunBox(b Box) {
+	_ = os.ReadTextFile("x")
+	b.f()
+}
+
+func UseBox() { RunBox(Box{f: func() { _ = os.Getenv("Y") }}) }
+
+func main() { UseBox() }
+`)
+		fu := get(t, found, f, "UseBox")
+		unknown(t, fu)
+		for _, svc := range []string{"files", "env"} {
+			if !slices.Contains(fu.Services, svc) {
+				t.Errorf("%+v, want service %s", fu, svc)
+			}
+		}
+		unknown(t, get(t, found, f, "RunBox"))
+	})
+
+	t.Run("parameter handed to a terminal stands", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "http"
+
+func ServeForeign(srv http.Server, address string) Result[void] {
+	return srv.ListenAndServe(address)
+}
+
+func main() {}
+`)
+		fu := get(t, found, f, "ServeForeign")
+		unknown(t, fu)
+		if !slices.Contains(fu.Services, "net") {
+			t.Errorf("%+v, want net", fu)
+		}
+	})
+}
+
 // TestOwnerNameSliceReceiver: a method on []T is named for its whole
 // receiver type, never with an empty type in front of the dot.
 func TestOwnerNameSliceReceiver(t *testing.T) {

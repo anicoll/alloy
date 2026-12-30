@@ -269,8 +269,16 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		return f.bad(pos, "%s takes %s, got %d", name, plural(len(t.Elems), "argument"), len(args))
 	}
 	call := &hir.Call{T: ht(t.Result, pos), Ptr: f.borrow(o, false)}
-	if f.c.indirect != nil {
-		f.c.indirect[f.hf] = true
+	if pi, ok := f.paramIndex(o); ok {
+		// Calling a func value that is exactly a parameter: the unknown
+		// is explained by that parameter, so a caller that supplied a
+		// literal for it does not inherit it (see funcUses).
+		f.c.seedIndirectParam(f.hf, pi)
+	} else if !f.isLiteralFunc(o) {
+		// A func value from a field, a local holding an unknown func, or
+		// anything else whose body funcUses did not walk through a dep
+		// edge here: opaque, and never explained by a parameter.
+		f.c.seedIndirectRest(f.hf)
 	}
 	for i := range args {
 		a := f.argOpd(&args[i], t.Elems[i])
@@ -497,16 +505,20 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	ps := in.params
 	pass := func(o *opd, i int, what string) {
 		p := ps[i]
-		if c.indirect != nil && f.isParamArg(o) && typeMayCall(p) && calleeTerminal(fo) {
+		f.recordCallArg(in.hf, i, o)
+		if f.isParamArg(o) && typeMayCall(p) && calleeTerminal(fo) {
 			// A callable the caller supplied, handed to a terminal: the
 			// terminal may call it where funcUses cannot see (os.Walk
 			// calls its callback, http.Server.ListenAndServe serves the
-			// server's handler), so this function is opaque there too. A
-			// literal passed instead is a value whose body funcUses walks,
-			// and a non-terminal callee that calls a func value it was
-			// given is opaque itself, which reaches this function through
-			// the call edge without a seed here.
-			c.indirect[f.hf] = true
+			// server's handler), so this function is opaque there too,
+			// explained by the parameter it passed. A literal passed
+			// instead is a value whose body funcUses walks, and a
+			// non-terminal callee that calls a func value it was given
+			// is opaque itself, which reaches this function through the
+			// call edge without a seed here.
+			if pi, ok := f.paramIndex(o); ok {
+				c.seedIndirectParam(f.hf, pi)
+			}
 		}
 		x := f.use(o, p, what)
 		if x.Type() == c.bad {
@@ -578,8 +590,15 @@ func calleeTerminal(fo *funcObj) bool {
 // isParamArg reports whether o is exactly one of f's parameters, borrowed
 // or not.
 func (f *fn) isParamArg(o *opd) bool {
-	if o == nil {
-		return false
+	_, ok := f.paramIndex(o)
+	return ok
+}
+
+// paramIndex returns the index in f.hf.Params of the parameter o is exactly,
+// through borrows and derefs, if any.
+func (f *fn) paramIndex(o *opd) (int, bool) {
+	if o == nil || f.hf == nil {
+		return 0, false
 	}
 	x := o.x
 	for {
@@ -594,10 +613,112 @@ func (f *fn) isParamArg(o *opd) bool {
 	}
 done:
 	v, ok := x.(*hir.Var)
-	if !ok || v == nil {
+	if !ok || v == nil || v.Local == nil {
+		return 0, false
+	}
+	for i, p := range f.hf.Params {
+		if p == v.Local {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// isLiteralFunc reports whether o is a func value whose body is written in
+// this program and was walked through a dep edge where it was made: a func
+// literal or named function used as a value (a FuncRef or Closure), or a
+// local holding one (cloPure or cloMut, which parameter and capture-of-
+// parameter values never carry). A parameter forwarded as-is is not one.
+func (f *fn) isLiteralFunc(o *opd) bool {
+	if o == nil || o.isBad(f.c) {
 		return false
 	}
-	return slices.Contains(f.hf.Params, v.Local)
+	x := o.x
+	for x != nil {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		case *hir.BlockExpr:
+			if len(e.Block.Stmts) > 0 || e.Value == nil {
+				x = nil
+				break
+			}
+			x = e.Value
+		default:
+			goto done
+		}
+	}
+done:
+	switch x.(type) {
+	case *hir.FuncRef, *hir.Closure:
+		return true
+	}
+	if o.fparam >= 0 {
+		return false
+	}
+	if _, ok := f.paramIndex(o); ok {
+		return false
+	}
+	return o.clo == cloPure || o.clo == cloMut
+}
+
+// recordCallArg notes what a direct call supplied for callee parameter i:
+// a literal closure, one of the caller's own parameters, or anything else.
+// Repeated calls from the same caller to the same callee accumulate: a
+// parameter counts as literal only when every recorded call supplied one.
+func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
+	c := f.c
+	if c.callArgs == nil || to == nil || f.hf == nil {
+		return
+	}
+	key := callEdge{f.hf, to}
+	rec := c.callArgs[key]
+	if rec == nil {
+		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}}
+		c.callArgs[key] = rec
+	}
+	lit := f.isLiteralFunc(o)
+	if !rec.seen[i] {
+		rec.seen[i], rec.allLit[i] = true, lit
+	} else if !lit {
+		rec.allLit[i] = false
+	}
+	if lit {
+		return
+	}
+	if pi, ok := f.paramIndex(o); ok {
+		m := rec.paramSrc[i]
+		if m == nil {
+			m = map[int]bool{}
+			rec.paramSrc[i] = m
+		}
+		m[pi] = true
+	} else {
+		rec.otherSrc[i] = true
+	}
+}
+
+// seedIndirectParam marks h as calling through its parameter i.
+func (c *checker) seedIndirectParam(h *hir.Func, i int) {
+	if c.indirectParam == nil || h == nil {
+		return
+	}
+	m := c.indirectParam[h]
+	if m == nil {
+		m = map[int]bool{}
+		c.indirectParam[h] = m
+	}
+	m[i] = true
+}
+
+// seedIndirectRest marks h as opaque through a func value or stub that no
+// parameter of h explains.
+func (c *checker) seedIndirectRest(h *hir.Func) {
+	if c.indirectRest != nil && h != nil {
+		c.indirectRest[h] = true
+	}
 }
 
 // typeMayCall reports whether a value of type t carries something callable

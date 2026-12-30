@@ -312,9 +312,16 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 		}
 	}
 	svc := map[*hir.Func]uint16{}
-	unk := map[*hir.Func]bool{}
+	// unkRest is unknown no parameter of the function explains (a user
+	// extern, a func value from a field or a local, an uncovered interface
+	// stub); unkParam[i] is unknown explained by calling the func value in
+	// parameter i, directly or through calls that forwarded it. A caller
+	// that supplied a literal closure for parameter i does not inherit
+	// that unknown: the literal's body is walked through the dep edge.
+	unkRest := map[*hir.Func]bool{}
+	unkParam := map[*hir.Func]map[int]bool{}
 	terminal := map[*hir.Func]bool{}
-	seedUnk := map[*hir.Func]bool{}
+	seedRest := map[*hir.Func]bool{}
 	for _, h := range nodes {
 		if notes, ok := c.terminalNote(h); ok {
 			terminal[h] = true
@@ -325,8 +332,8 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 			}
 			continue
 		}
-		if c.externSeed(h) || c.indirect[h] {
-			seedUnk[h] = true
+		if c.externSeed(h) || c.indirectRest[h] {
+			seedRest[h] = true
 		}
 	}
 	bySym := map[string]*hir.Func{}
@@ -352,18 +359,65 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 				continue
 			}
 			var s uint16
-			u := seedUnk[h]
+			r := seedRest[h]
+			pm := map[int]bool{}
+			for i := range c.indirectParam[h] {
+				pm[i] = true
+			}
 			for _, g := range edgeOf[h] {
 				s |= svc[g]
-				if unk[g] && !c.stubCovered(h, g) {
-					u = true
+				if c.stubCovered(h, g) {
+					continue
+				}
+				if unkRest[g] {
+					r = true
+				}
+				if len(unkParam[g]) == 0 {
+					continue
+				}
+				rec := c.callArgs[callEdge{h, g}]
+				for j := range unkParam[g] {
+					if rec != nil && rec.seen[j] && rec.allLit[j] {
+						// Every recorded call from h to g supplied a
+						// literal for parameter j: its body was walked
+						// through a dep edge of h, so g's unknown
+						// through j does not reach h.
+						continue
+					}
+					if rec == nil || !rec.seen[j] {
+						// h reached g without a recorded direct call
+						// supplying j (a closure body, a drop, a boxed
+						// credit, a go wrapper): nothing here explains
+						// the unknown as one of h's parameters.
+						r = true
+						continue
+					}
+					if rec.otherSrc[j] {
+						r = true
+					}
+					for pi := range rec.paramSrc[j] {
+						pm[pi] = true
+					}
+					if !rec.otherSrc[j] && len(rec.paramSrc[j]) == 0 {
+						r = true
+					}
 				}
 			}
 			if s != svc[h] {
 				svc[h], changed = s, true
 			}
-			if u != unk[h] {
-				unk[h], changed = u, true
+			if r != unkRest[h] {
+				unkRest[h], changed = r, true
+			}
+			if len(pm) != len(unkParam[h]) {
+				unkParam[h], changed = pm, true
+			} else {
+				for i := range pm {
+					if !unkParam[h][i] {
+						unkParam[h], changed = pm, true
+						break
+					}
+				}
 			}
 		}
 	}
@@ -412,7 +466,7 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 		unknown := false
 		for _, h := range insts {
 			bits |= svc[h]
-			unknown = unknown || unk[h]
+			unknown = unknown || unkRest[h] || len(unkParam[h]) > 0
 		}
 		fu := FuncUse{Unknown: unknown}
 		for i, name := range service.All {

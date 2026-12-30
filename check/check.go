@@ -195,9 +195,22 @@ type checker struct {
 	// boxed a value, recorded apart from its calls: funcUses must not credit
 	// them unless the function also dispatches through that interface.
 	boxDeps map[*hir.Func]map[*hir.Func]bool
-	// indirect are the functions that call through a function value or an
-	// interface dispatch stub; funcUses can't see through those.
-	indirect map[*hir.Func]bool
+	// indirectParam are the functions that call through a function value
+	// that is exactly one of their parameters, by parameter index: the
+	// unknown is explained by that parameter, so a caller that supplied a
+	// literal closure for it (whose body is walked through the dep edge)
+	// does not inherit it. indirectRest are the functions opaque for any
+	// other reason — calling a func value from a field or a local, or an
+	// interface dispatch stub — whose unknown always propagates.
+	indirectParam map[*hir.Func]map[int]bool
+	indirectRest  map[*hir.Func]bool
+	// callArgs records, per (caller, callee) pair and callee parameter
+	// index, what callers supplied for that parameter across all recorded
+	// direct calls: whether always a literal closure, and otherwise which
+	// caller parameters (or something else) supplied it. funcUses uses it
+	// to decide whether a callee's parameter-explained unknown reaches a
+	// caller at all, and as what.
+	callArgs map[callEdge]*callArgsRec
 	// ifaceStubs is, for a dispatch stub, the interface it dispatches for.
 	ifaceStubs map[*hir.Func]*types.Type
 	insts      int
@@ -238,6 +251,22 @@ type paramRef struct {
 	i  int
 }
 
+// callEdge identifies one caller-to-callee pair of instantiated functions.
+type callEdge struct {
+	from, to *hir.Func
+}
+
+// callArgsRec is what recorded calls from one caller to one callee supplied
+// for each callee parameter index: allLit when every recorded call supplied
+// a literal closure, paramSrc the caller parameters some call supplied
+// instead, and otherSrc when some call supplied anything else.
+type callArgsRec struct {
+	seen     map[int]bool
+	allLit   map[int]bool
+	paramSrc map[int]map[int]bool
+	otherSrc map[int]bool
+}
+
 // mutSite is a func value passed to a parameter: a closure that changes what it
 // captured, or (typ set) one of unknown origin.
 type mutSite struct {
@@ -249,7 +278,7 @@ type mutSite struct {
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{}, boxDeps: map[*hir.Func]map[*hir.Func]bool{},
-		indirect: map[*hir.Func]bool{}, ifaceStubs: map[*hir.Func]*types.Type{},
+		indirectParam: map[*hir.Func]map[int]bool{}, indirectRest: map[*hir.Func]bool{}, callArgs: map[callEdge]*callArgsRec{}, ifaceStubs: map[*hir.Func]*types.Type{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {
