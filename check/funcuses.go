@@ -436,18 +436,22 @@ func (c *checker) userDrop(df *hir.Func) bool {
 	return o.decl != nil && o.decl.Name == "drop" && o.pkg != nil && o.pkg.kind == pkgUser
 }
 
-// bodyLocals gathers every *hir.Local in h's body, and those a return in
-// the body moves out (named in a return value), through pointers,
-// interfaces and slices. Struct fields that cannot be read are skipped.
-// Closure bodies are other functions and are not entered; a closure
-// literal named in a return is not entered either, so a local it captures
-// by borrow keeps its drop edge here, which overstates (never understates)
-// what h reaches.
+// bodyLocals gathers every *hir.Local in h's body, and those the body
+// moves out on every path out of it: h has at least one return, every
+// return in the body moves the local out (see movedOut), and the body
+// cannot fall off its end. A local moved out on only some paths — or named
+// in a return only under a borrow, a call or an index — is dropped here on
+// the remaining paths and keeps its drop edge. Struct fields that cannot
+// be read are skipped. Closure bodies are other functions and are not
+// entered; a closure literal named in a return is not entered either, so
+// a local it captures by borrow keeps its drop edge here, which overstates
+// (never understates) what h reaches.
 func bodyLocals(h *hir.Func) (locals, moved map[*hir.Local]bool) {
 	locals = map[*hir.Local]bool{}
 	moved = map[*hir.Local]bool{}
-	var walk func(v reflect.Value, inRet bool)
-	walk = func(v reflect.Value, inRet bool) {
+	var rets []hir.Expr
+	var walk func(v reflect.Value)
+	walk = func(v reflect.Value) {
 		if !v.IsValid() {
 			return
 		}
@@ -460,13 +464,11 @@ func bodyLocals(h *hir.Func) (locals, moved map[*hir.Local]bool) {
 				locals[e] = true
 				return
 			case *hir.Var:
-				if inRet && e.Local != nil {
-					moved[e.Local] = true
-				}
 				return
 			case *hir.Return:
+				rets = append(rets, e.Value)
 				if e.Value != nil {
-					walk(reflect.ValueOf(e.Value), true)
+					walk(reflect.ValueOf(e.Value))
 				}
 				return
 			case *hir.Closure, *hir.Func:
@@ -478,30 +480,118 @@ func bodyLocals(h *hir.Func) (locals, moved map[*hir.Local]bool) {
 				return
 			}
 			if v.Elem().Kind() == reflect.Struct {
-				walk(v.Elem(), inRet)
+				walk(v.Elem())
 			}
 			return
 		}
 		switch v.Kind() {
 		case reflect.Interface:
 			if !v.IsNil() {
-				walk(v.Elem(), inRet)
+				walk(v.Elem())
 			}
 		case reflect.Slice, reflect.Array:
 			for i := 0; i < v.Len(); i++ {
-				walk(v.Index(i), inRet)
+				walk(v.Index(i))
 			}
 		case reflect.Struct:
 			vt := v.Type()
 			for i := 0; i < v.NumField(); i++ {
 				if vt.Field(i).IsExported() {
-					walk(v.Field(i), inRet)
+					walk(v.Field(i))
 				}
 			}
 		}
 	}
-	walk(reflect.ValueOf(h.Body), false)
+	walk(reflect.ValueOf(h.Body))
+	if len(rets) == 0 || !blockReturns(h.Body) {
+		return locals, moved
+	}
+	for loc := range movedOut(rets[0]) {
+		moved[loc] = true
+	}
+	for _, v := range rets[1:] {
+		here := movedOut(v)
+		for loc := range moved {
+			if !here[loc] {
+				delete(moved, loc)
+			}
+		}
+	}
 	return locals, moved
+}
+
+// movedOut are the locals a return value moves out: the value itself, or a
+// direct element or field of a composite literal being returned, nested
+// composites included. A local merely borrowed, called, indexed or passed
+// under any other expression in the return value is not moved out.
+func movedOut(x hir.Expr) map[*hir.Local]bool {
+	out := map[*hir.Local]bool{}
+	var add func(x hir.Expr)
+	var placeVar func(p hir.Expr)
+	placeVar = func(p hir.Expr) {
+		if v, ok := p.(*hir.Var); ok && v.Local != nil {
+			out[v.Local] = true
+		}
+	}
+	add = func(x hir.Expr) {
+		switch e := x.(type) {
+		case *hir.Var:
+			placeVar(e)
+		case *hir.Move:
+			placeVar(e.Place)
+		case *hir.Copy:
+			placeVar(e.Place)
+		case *hir.StructLit:
+			for _, f := range e.Fields {
+				add(f)
+			}
+		case *hir.EnumLit:
+			for _, a := range e.Args {
+				add(a)
+			}
+		case *hir.ArrayLit:
+			for _, a := range e.Elems {
+				add(a)
+			}
+		case *hir.ListLit:
+			for _, a := range e.Elems {
+				add(a)
+			}
+		case *hir.Temp:
+			add(e.X)
+		case *hir.BlockExpr:
+			if len(e.Block.Stmts) == 0 && e.Value != nil {
+				add(e.Value)
+			}
+		}
+	}
+	add(x)
+	return out
+}
+
+// blockReturns reports whether a block cannot fall off its end, by its
+// last statement alone: a return, or an if whose both branches return.
+// Anything else is treated as falling off, which keeps drop edges the
+// function may still earn (the safe direction).
+func blockReturns(b *hir.Block) bool {
+	if b == nil || len(b.Stmts) == 0 {
+		return false
+	}
+	return stmtReturns(b.Stmts[len(b.Stmts)-1])
+}
+
+func stmtReturns(s hir.Stmt) bool {
+	switch e := s.(type) {
+	case *hir.Return:
+		return true
+	case *hir.IfStmt:
+		return e.Else != nil && blockReturns(e.Then) && blockReturns(e.Else)
+	case *hir.BlockStmt:
+		return blockReturns(e.Block)
+	case *hir.Scope:
+		return blockReturns(e.Body)
+	}
+	return false
 }
 
 // resolvePendings records indirect calls through local func values whose

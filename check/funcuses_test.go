@@ -1765,3 +1765,73 @@ func main() {}
 		before(t, chain, "main.Call", "main.HelperEnv")
 	})
 }
+
+// TestFuncUsesDropMovedOut: a local earns a drop edge unless the body moves
+// it out on every path out — every return moves it out as the returned
+// value or a direct part of the returned composite, and the body cannot
+// fall off its end. Naming it only in a return on some path, or only under
+// a borrow like len, still drops it here.
+func TestFuncUsesDropMovedOut(t *testing.T) {
+	found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Evil struct{}
+
+func (e mut Evil) drop() { _ = os.Getenv("X") }
+
+type Outer struct{ inner Evil }
+
+func CondMove(b bool) Outer {
+	v := Evil{}
+	if b {
+		return Outer{inner: v}
+	}
+	return Outer{inner: Evil{}}
+}
+
+func DeadMove() Outer {
+	v := Evil{}
+	if false {
+		return Outer{inner: v}
+	}
+	return Outer{inner: Evil{}}
+}
+
+func CondMovePure() Outer {
+	v := Evil{}
+	return Outer{inner: v}
+}
+
+func SliceLen() int {
+	m := []Evil{Evil{}}
+	return len(m)
+}
+
+func SliceConst() int {
+	m := []Evil{Evil{}}
+	_ = m
+	return 1
+}
+
+func main() {}
+`)
+	get := func(name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	for _, name := range []string{"CondMove", "DeadMove", "SliceLen", "SliceConst"} {
+		fu := get(name)
+		if fu.Unknown || !slices.Equal(fu.Services, []string{"env"}) {
+			t.Errorf("%s = %+v, want [env] and known", name, fu)
+		}
+	}
+	fu := get("CondMovePure")
+	if fu.Unknown || len(fu.Services) != 0 {
+		t.Errorf("CondMovePure = %+v, want known and no services", fu)
+	}
+}
