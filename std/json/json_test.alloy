@@ -1,0 +1,68 @@
+package main
+
+import (
+	"json"
+	"testing"
+)
+
+type Point struct {
+	X    int
+	Y    int
+	Name string
+	Tags []string
+}
+
+// Uses: stdio, process
+func TestRoundTrip(t mut testing.T) {
+	p := Point{X: 3, Y: -4, Name: "p", Tags: []string{"a", "b"}}
+	s := json.Encode(p)
+	got := json.Decode[Point](s).unwrap()
+	if got.X != 3 || got.Y != -4 || got.Name != "p" || len(got.Tags) != 2 || got.Tags[0] != "a" || got.Tags[1] != "b" {
+		t.Fatalf("round trip mismatch: %v from %s", got, s)
+	}
+	if json.Encode(got) != s {
+		t.Fatal("re-encode differs from the first encode")
+	}
+}
+
+// Uses: stdio, process
+func TestScalars(t mut testing.T) {
+	if json.Encode([]int{1, 2, 3}) != "[1,2,3]" {
+		t.Fatal("Encode of [1 2 3] is not [1,2,3]")
+	}
+	if !json.Valid("{\"a\":1}") {
+		t.Fatal("Valid rejects an object")
+	}
+	if json.Valid("[1,") {
+		t.Fatal("Valid accepts a truncated array")
+	}
+}
+
+// Uses: stdio, process
+func TestRoundTripProperty(t mut testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		s := g.Pick([]string{"", "plain", "with \"quotes\"", "back\\slash", "line\nbreak", "héllo", "tab\there"})
+		match json.Decode[string](json.Encode(s)) {
+			Ok(got) => {
+				if got != s {
+					g.Fail("text round trip changed the value")
+				}
+			}
+			Err(_) => g.Fail("text round trip did not decode")
+		}
+		xs := g.List(8, func(g mut testing.Tape) int { return g.Int(-1000, 1000) })
+		match json.Decode[[]int](json.Encode(xs)) {
+			Ok(got) => {
+				if len(got) != len(xs) {
+					g.Fail("list round trip changed the length")
+				}
+				for i := 0; i < len(xs) && i < len(got); i++ {
+					if got[i] != xs[i] {
+						g.Fail("list round trip changed an element")
+					}
+				}
+			}
+			Err(_) => g.Fail("list round trip did not decode")
+		}
+	})
+}

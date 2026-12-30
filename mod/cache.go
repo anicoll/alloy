@@ -29,9 +29,10 @@ func CacheDir() (string, error) {
 	return filepath.Join(d, "alloy", "mod"), nil
 }
 
-// moduleDir writes "Bob" as "!bob", so that two paths that differ only in case
-// stay apart on a file system that ignores it.
-func moduleDir(cache, path, version string) string {
+// escapedName writes "Bob" as "!bob", so that two paths that differ only in
+// case stay apart on a file system that ignores it. It is the name of a
+// module version in the cache, and of its zip in a mirror.
+func escapedName(path, version string) string {
 	var b strings.Builder
 	for _, r := range path + "@" + version {
 		if r >= 'A' && r <= 'Z' {
@@ -40,7 +41,11 @@ func moduleDir(cache, path, version string) string {
 		}
 		b.WriteRune(r)
 	}
-	return filepath.Join(cache, filepath.FromSlash(b.String()))
+	return b.String()
+}
+
+func moduleDir(cache, path, version string) string {
+	return filepath.Join(cache, filepath.FromSlash(escapedName(path, version)))
 }
 
 // capitals undoes that: "!b" is "B".

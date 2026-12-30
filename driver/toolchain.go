@@ -111,6 +111,9 @@ func newToolchain(o Options) (*toolchain, error) {
 	if o.Sanitize != "" {
 		t.flags = append(t.flags, "-fsanitize="+o.Sanitize, "-fno-omit-frame-pointer")
 	}
+	if o.countAllocs {
+		t.flags = append(t.flags, "-DRT_COUNT_ALLOC")
+	}
 	return t, nil
 }
 

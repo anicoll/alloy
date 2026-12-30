@@ -1,0 +1,105 @@
+# sqlite
+
+A SQLite driver for Alloy, over the C library. It is a dependency, not
+part of the standard library: it calls C through `ffi`, so it lives in its
+own module and needs a system SQLite.
+
+The shape follows [pgx](https://github.com/jackc/pgx) — `Open`, `Exec`,
+`Query`, `QueryRow`, parameters kept apart from the SQL text — in Alloy's
+own idiom: `Result` instead of error returns, and typed row getters
+(`row.Int(0)`, `row.Text(1)`) instead of `Scan` into pointers, since Alloy
+has no pointers to hand values to.
+
+## Use
+
+Install the SQLite development files on the machine that builds your
+program (the library alone is enough for a prebuilt binary):
+
+- macOS: `brew install sqlite`
+- Debian/Ubuntu: `sudo apt-get install libsqlite3-dev`
+
+Then require the module and allow it to call C:
+
+```
+require github.com/anicoll/sqlite v1.0.0
+allow-c github.com/anicoll/sqlite
+```
+
+`link sqlite3` is in this module's `alloy.mod`. On macOS, if the linker
+does not find Homebrew's libraries, set `LIBRARY_PATH` to
+`/opt/homebrew/lib`.
+
+```alloy
+import "github.com/anicoll/sqlite"
+
+db := sqlite.Open("app.db")?
+_ = db.Exec("create table if not exists t (n integer, name text)")?
+_ = db.Exec("insert into t values (?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"))?
+row := db.QueryRow("select name from t where n = ?", sqlite.Value.Int(1))?
+fmt.Println(row.Text(0)?)
+```
+
+## API
+
+- `Open(name)` opens a database, creating it if needed; `":memory:"` is
+  one that lives only in the program.
+- `Exec(sql, params...)` runs one statement and reports how many rows it
+  changed. `Query(sql, params...)` reads all of the rows, buffered, so
+  the database is free for the next query as soon as it returns.
+  `QueryRow` takes the first row, or `NoRows` (kind `NotFound`) if there
+  is none.
+- Parameters are `sqlite.Value` — `Null`, `Int`, `Float`, `Text`,
+  `Bytes`, `Bool` — bound in order to `?` placeholders. A `Bool` is
+  stored as the integer 0 or 1, as SQLite has no bool storage class.
+- Rows are read with typed getters by column number, or by name through
+  `Index`. A getter fails on NULL, on a column of another type, or on a
+  number out of range. `Float` also takes an `Int` column.
+- `Ping`, `LastInsertRowID` and `BusyTimeout` cover the usual small
+  needs. `Close` closes now; dropping a `DB` closes it too.
+
+## Transactions
+
+`Begin` on a `DB` starts a transaction. Everything done through the
+returned `Tx` — `Exec`, `Query` and `QueryRow`, as on a `DB` — is held
+until `Commit` keeps it or `Rollback` undoes it. A `Tx` that goes out
+of scope without either is rolled back when it is dropped:
+
+```alloy
+tx := db.Begin()?
+_ = tx.Exec("insert into t (n, name) values (?, ?)", sqlite.Value.Int(1), sqlite.Value.Text("Ann"))?
+tx.Commit()?
+```
+
+`Begin` on a `Tx` starts a nested transaction, a savepoint inside the
+outer one. Committing the nested `Tx` releases the savepoint into the
+outer transaction; rolling it back undoes only what the nested `Tx`
+did, and leaves the outer transaction live:
+
+```alloy
+inner := tx.Begin()?
+_ = inner.Exec("delete from t where n = ?", sqlite.Value.Int(1))?
+inner.Rollback()?
+tx.Commit()?
+```
+
+Any operation on a `Tx` that has already ended — `Exec`, `Query`,
+`QueryRow`, `Begin`, `Commit`, `Rollback` — is an error.
+
+## Limits
+
+- **One statement per call**, and parameters are `?` placeholders only.
+  Multi-statement strings are refused by the first statement.
+- **One task at a time.** A `DB` is not safe for concurrent use, as with
+  pgx's `Conn`. Do not copy a `DB`: copies share the handle.
+- **No type affinity surprises are hidden**: SQLite decides what type a
+  column holds, so a value bound as `Text` reads back as `Text` only if
+  the column kept it so.
+
+## Tests
+
+```
+alloyc test drivers/sqlite
+```
+
+needs the development files installed, and skips nothing: without them
+it fails to link, as any program using the driver would.

@@ -1,0 +1,569 @@
+package tests
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"math/big"
+	"math/rand"
+	"os/exec"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// math/big.Float agrees with Go's math/big.Float on random inputs
+// across precisions and rounding modes, on special values, and on
+// parsing and formatting. The Alloy program takes a mode and its
+// arguments, prints each result on its own line.
+func TestFloatAgainstGo(t *testing.T) {
+	bin := buildAlloy(t, `package main
+import (
+	"fmt"
+	"math/big"
+	"os"
+	"strconv"
+)
+func parseF(s string, prec int, mode big.RoundingMode) big.Float {
+	var z big.Float
+	z.SetPrec(prec)
+	z.SetMode(mode)
+	_ = z.SetString(s)
+	return z
+}
+func parseI(s string) big.Int { return big.SetString(s, 10).unwrap() }
+func modeOf(s string) big.RoundingMode {
+	if s == "1" { return big.RoundingMode.ToNearestAway }
+	if s == "2" { return big.RoundingMode.ToZero }
+	if s == "3" { return big.RoundingMode.AwayFromZero }
+	if s == "4" { return big.RoundingMode.ToNegativeInf }
+	if s == "5" { return big.RoundingMode.ToPositiveInf }
+	return big.RoundingMode.ToNearestEven
+}
+func main() {
+	if os.Args[1] == "arith" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		mode := modeOf(os.Args[3])
+		x := parseF(os.Args[4], prec, mode)
+		y := parseF(os.Args[5], prec, mode)
+		var z big.Float
+		z.SetPrec(prec)
+		z.SetMode(mode)
+		op := os.Args[6]
+		if op == "Add" { z.Add(x.clone(), y.clone()) }
+		if op == "Sub" { z.Sub(x.clone(), y.clone()) }
+		if op == "Mul" { z.Mul(x.clone(), y.clone()) }
+		if op == "Quo" { z.Quo(x.clone(), y.clone()) }
+		fmt.Println(z.Text('g', -1))
+		fmt.Println(z.Text('f', 10))
+		fmt.Println(z.Text('e', 6))
+		fmt.Println(z.Text('x', 4))
+		fmt.Println(z.Prec(), int(z.Acc()), z.Sign(), z.IsInt(), z.MinPrec())
+		f64, a64 := z.Float64()
+		fmt.Println(f64, int(a64))
+		f32, a32 := z.Float32()
+		fmt.Println(f32, int(a32))
+		return
+	}
+	if os.Args[1] == "setint" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		z.SetInt(parseI(os.Args[3]))
+		fmt.Println(z.Text('g', -1), z.Prec(), int(z.Acc()))
+		return
+	}
+	if os.Args[1] == "setfloat64" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		f := strconv.ParseFloat(os.Args[3], 64).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		z.SetFloat64(f)
+		fmt.Println(z.Text('g', -1), z.Prec(), int(z.Acc()), z.Signbit())
+		return
+	}
+	if os.Args[1] == "parse" {
+		base := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		if r := z.Parse(os.Args[3], base); r.is_ok() {
+			fmt.Println("ok", z.Text('g', -1), z.Prec(), int(z.Acc()))
+		} else {
+			fmt.Println("err")
+		}
+		return
+	}
+	if os.Args[1] == "text" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		_ = z.SetString(os.Args[3])
+		fmt.Println(z.Text(byte(os.Args[4][0]), -1))
+		fmt.Println(z.Text(byte(os.Args[4][0]), 0))
+		fmt.Println(z.Text(byte(os.Args[4][0]), 2))
+		fmt.Println(z.Text(byte(os.Args[4][0]), 6))
+		fmt.Println(z.Text(byte(os.Args[4][0]), 10))
+		return
+	}
+	if os.Args[1] == "convert" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		_ = z.SetString(os.Args[3])
+		i64, a1 := z.Int64()
+		fmt.Println(i64, int(a1))
+		u64, a2 := z.Uint64()
+		fmt.Println(u64, int(a2))
+		f64, a3 := z.Float64()
+		fmt.Println(f64, int(a3))
+		f32, a4 := z.Float32()
+		fmt.Println(f32, int(a4))
+		m, e := z.MantExp()
+		fmt.Println(m.Text('g', -1), e)
+		fmt.Println(z.IsInt(), z.IsInf(), z.Sign(), z.Signbit())
+		return
+	}
+	if os.Args[1] == "convhex" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		_ = z.Parse(os.Args[3], 0)
+		f32, a32 := z.Float32()
+		f64, a64 := z.Float64()
+		fmt.Println(f32, int(a32))
+		fmt.Println(f64, int(a64))
+		return
+	}
+	if os.Args[1] == "setmant" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		exp := strconv.Atoi(os.Args[3]).unwrap()
+		var m big.Float
+		m.SetPrec(prec)
+		_ = m.SetString(os.Args[4])
+		var z big.Float
+		z.SetMantExp(m.clone(), exp)
+		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.Prec())
+		return
+	}
+	if os.Args[1] == "arithprec" {
+		zprec := strconv.Atoi(os.Args[2]).unwrap()
+		xprec := strconv.Atoi(os.Args[3]).unwrap()
+		mk := func(s string) big.Float {
+			var z big.Float
+			z.SetPrec(xprec)
+			_ = z.Parse(s, 0)
+			return z
+		}
+		x := mk(os.Args[4])
+		y := mk(os.Args[5])
+		var z big.Float
+		z.SetPrec(zprec)
+		if os.Args[6] == "Add" { z.Add(x.clone(), y.clone()) }
+		if os.Args[6] == "Mul" { z.Mul(x.clone(), y.clone()) }
+		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.IsInf())
+		return
+	}
+	if os.Args[1] == "special" {
+		mk := func(t string) big.Float {
+			var z big.Float
+			z.SetPrec(53)
+			if t == "Inf" { z.SetInf(false) }
+			if t == "-Inf" { z.SetInf(true) }
+			if t == "-0" {
+				negzero := 0.0
+				negzero = -negzero
+				z.SetFloat64(negzero)
+				return z
+			}
+			_ = z.SetString(t)
+			return z
+		}
+		x := mk(os.Args[2])
+		y := mk(os.Args[3])
+		var z big.Float
+		z.SetPrec(53)
+		op := os.Args[4]
+		if op == "Add" { z.Add(x.clone(), y.clone()) }
+		if op == "Sub" { z.Sub(x.clone(), y.clone()) }
+		if op == "Mul" { z.Mul(x.clone(), y.clone()) }
+		if op == "Quo" { z.Quo(x.clone(), y.clone()) }
+		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.Signbit())
+		return
+	}
+	if os.Args[1] == "appendtext" {
+		prec := strconv.Atoi(os.Args[2]).unwrap()
+		var z big.Float
+		z.SetPrec(prec)
+		if os.Args[3] == "Inf" { z.SetInf(false) }
+		if os.Args[3] == "-Inf" { z.SetInf(true) }
+		if os.Args[3] != "Inf" && os.Args[3] != "-Inf" { _ = z.SetString(os.Args[3]) }
+		b := z.AppendText([]byte{'x'})
+		fmt.Println(string(b))
+		return
+	}
+	// setprec: args prec, newprec, value
+	prec := strconv.Atoi(os.Args[2]).unwrap()
+	newprec := strconv.Atoi(os.Args[3]).unwrap()
+	var z big.Float
+	z.SetPrec(prec)
+	_ = z.SetString(os.Args[4])
+	z.SetPrec(newprec)
+	fmt.Println(z.Text('g', -1), z.Prec(), int(z.Acc()))
+}
+`)
+	run := func(args ...string) string {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, args...)
+		var out strings.Builder
+		cmd.Stdout = &out
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("run %v: %v", args, err)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	wantGo := func(prec int, mode big.RoundingMode, x, y string, op string) string {
+		mk := func(s string) *big.Float {
+			var f big.Float
+			f.SetPrec(uint(prec))
+			f.SetMode(mode)
+			if _, ok := f.SetString(s); !ok {
+				t.Fatalf("Go SetString %q", s)
+			}
+			return &f
+		}
+		var z big.Float
+		z.SetPrec(uint(prec))
+		z.SetMode(mode)
+		switch op {
+		case "Add":
+			z.Add(mk(x), mk(y))
+		case "Sub":
+			z.Sub(mk(x), mk(y))
+		case "Mul":
+			z.Mul(mk(x), mk(y))
+		case "Quo":
+			z.Quo(mk(x), mk(y))
+		}
+		var b strings.Builder
+		fmt.Fprintln(&b, z.Text('g', -1))
+		fmt.Fprintln(&b, z.Text('f', 10))
+		fmt.Fprintln(&b, z.Text('e', 6))
+		fmt.Fprintln(&b, z.Text('x', 4))
+		fmt.Fprintf(&b, "%d %d %d %v %d\n", z.Prec(), z.Acc(), z.Sign(), z.IsInt(), z.MinPrec())
+		f64, a64 := z.Float64()
+		fmt.Fprintln(&b, f64, int(a64))
+		f32, a32 := z.Float32()
+		fmt.Fprintln(&b, f32, int(a32))
+		return strings.TrimSpace(b.String())
+	}
+	rng := rand.New(rand.NewSource(7))
+	dec := func(bits int) string {
+		// Random decimal with up to bits significant digits.
+		n := bits/3 + 1
+		if n < 1 {
+			n = 1
+		}
+		var sb strings.Builder
+		if rng.Intn(2) == 0 {
+			sb.WriteByte('-')
+		}
+		sb.WriteString(strconv.Itoa(rng.Intn(1000)))
+		if rng.Intn(3) != 0 {
+			sb.WriteByte('.')
+			for j := 0; j < n; j++ {
+				sb.WriteByte(byte('0' + rng.Intn(10)))
+			}
+		}
+		if rng.Intn(3) == 0 {
+			fmt.Fprintf(&sb, "e%d", rng.Intn(40)-20)
+		}
+		return sb.String()
+	}
+	modes := []big.RoundingMode{big.ToNearestEven, big.ToNearestAway, big.ToZero, big.AwayFromZero, big.ToNegativeInf, big.ToPositiveInf}
+	ops := []string{"Add", "Sub", "Mul", "Quo"}
+	for i := 0; i < 120; i++ {
+		prec := []int{1, 2, 3, 4, 8, 24, 53, 64, 100, 129, 256, 257, 512}[i%13]
+		mode := modes[i%len(modes)]
+		x, y := dec(prec), dec(prec)
+		op := ops[i%len(ops)]
+		if op == "Quo" {
+			var yv big.Float
+			if _, ok := yv.SetString(y); ok && yv.Sign() == 0 {
+				y = "3"
+			}
+		}
+		got := run("arith", strconv.Itoa(prec), strconv.Itoa(int(mode)), x, y, op)
+		if want := wantGo(prec, mode, x, y, op); got != want {
+			t.Fatalf("arith prec=%d mode=%d %s %s %s:\ngot:\n%s\nwant:\n%s", prec, mode, op, x, y, got, want)
+		}
+	}
+	// SetInt at limb boundaries.
+	for _, s := range []string{"0", "1", "-1", "255", "9223372036854775807", "-9223372036854775808", "18446744073709551615", "18446744073709551616", "340282366920938463463374607431768211455"} {
+		for _, prec := range []int{0, 1, 8, 53, 64, 65, 128} {
+			got := run("setint", strconv.Itoa(prec), s)
+			var z big.Float
+			if prec != 0 {
+				z.SetPrec(uint(prec))
+			}
+			iv, _ := new(big.Int).SetString(s, 10)
+			z.SetInt(iv)
+			want := fmt.Sprintf("%s %d %d", z.Text('g', -1), z.Prec(), z.Acc())
+			if got != want {
+				t.Fatalf("setint prec=%d %s: got %q want %q", prec, s, got, want)
+			}
+		}
+	}
+	// SetFloat64, including subnormals and infinities.
+	for _, s := range []string{"0", "-0", "1.5", "-2.25", "1e300", "1e-300", "5e-324", "2.5e-324", "1.5e-323", "1e-320", "3.141592653589793"} {
+		f, _ := strconv.ParseFloat(s, 64)
+		for _, prec := range []int{0, 24, 53, 64, 100} {
+			got := run("setfloat64", strconv.Itoa(prec), s)
+			var z big.Float
+			if prec != 0 {
+				z.SetPrec(uint(prec))
+			}
+			z.SetFloat64(f)
+			want := fmt.Sprintf("%s %d %d %v", z.Text('g', -1), z.Prec(), z.Acc(), z.Signbit())
+			if got != want {
+				t.Fatalf("setfloat64 prec=%d %s: got %q want %q", prec, s, got, want)
+			}
+		}
+	}
+	// Parse in all supported bases, valid and invalid.
+	for _, c := range [][2]any{
+		{0, "1.5e3"}, {0, "0x1.8p1"}, {0, "0b1.1p1"}, {0, "017"}, {0, "0o17"},
+		{0, "Inf"}, {0, "-Inf"}, {0, "inf"}, {0, "0"}, {0, "+inf"}, {0, "1_000.5"}, {0, "1__0"},
+		{0, "1_"}, {0, ".5"}, {0, "5."}, {0, ""}, {0, "1e"}, {0, "1.2.3"},
+		{2, "0b1.1p1"}, {2, "1.1p1"}, {2, "101"}, {8, "0o17"}, {8, "17"}, {16, "0x1.8p1"}, {16, "ff"}, {10, "1.5"},
+	} {
+		base := c[0].(int)
+		s := c[1].(string)
+		got := run("parse", strconv.Itoa(base), s)
+		var z big.Float
+		_, _, err := z.Parse(s, base)
+		var want string
+		if err != nil {
+			want = "err"
+		} else {
+			want = fmt.Sprintf("ok %s %d %d", z.Text('g', -1), z.Prec(), z.Acc())
+		}
+		if got != want {
+			t.Fatalf("parse base=%d %q: got %q want %q", base, s, got, want)
+		}
+	}
+	// Text formats.
+	for _, s := range []string{"0", "1", "1.5", "123456789.125", "0.000123456", "100000000000", "0.1", "3.14159265358979323846", "-42.5", "2.5", "1e100"} {
+		for _, fmtByte := range []byte{'b', 'e', 'f', 'g', 'x'} {
+			for _, prec := range []int{0, 53} {
+				got := run("text", strconv.Itoa(prec), s, string(fmtByte))
+				var z big.Float
+				z.SetPrec(uint(prec))
+				z.SetString(s)
+				var b strings.Builder
+				for _, p := range []int{-1, 0, 2, 6, 10} {
+					fmt.Fprintln(&b, z.Text(fmtByte, p))
+				}
+				if want := strings.TrimSpace(b.String()); got != want {
+					t.Fatalf("text prec=%d %q %c:\ngot:\n%s\nwant:\n%s", prec, s, fmtByte, got, want)
+				}
+			}
+		}
+	}
+	// Conversions.
+	for _, s := range []string{"0", "-0.5", "42", "-42", "1e20", "-1e20", "0.0001", "1.5", "9223372036854775807", "-9223372036854775808"} {
+		got := run("convert", "53", s)
+		var z big.Float
+		z.SetPrec(53)
+		z.SetString(s)
+		i64, a1 := z.Int64()
+		u64, a2 := z.Uint64()
+		f64, a3 := z.Float64()
+		f32, a4 := z.Float32()
+		m := new(big.Float)
+		e := z.MantExp(m)
+		var b strings.Builder
+		fmt.Fprintln(&b, i64, int(a1))
+		fmt.Fprintln(&b, u64, int(a2))
+		fmt.Fprintln(&b, f64, int(a3))
+		fmt.Fprintln(&b, f32, int(a4))
+		fmt.Fprintln(&b, m.Text('g', -1), e)
+		fmt.Fprintln(&b, z.IsInt(), z.IsInf(), z.Sign(), z.Signbit())
+		if want := strings.TrimSpace(b.String()); got != want {
+			t.Fatalf("convert %q:\ngot:\n%s\nwant:\n%s", s, got, want)
+		}
+	}
+	// SetPrec, including 0.
+	for _, c := range [][3]int{{53, 10, 0}, {53, 0, 0}, {10, 53, 0}, {53, 53, 0}, {53, 1, 0}, {53, 200, 0}} {
+		got := run("setprec", strconv.Itoa(c[0]), strconv.Itoa(c[1]), "1.5")
+		var z big.Float
+		z.SetPrec(uint(c[0]))
+		z.SetString("1.5")
+		z.SetPrec(uint(c[1]))
+		want := fmt.Sprintf("%s %d %d", z.Text('g', -1), z.Prec(), z.Acc())
+		if got != want {
+			t.Fatalf("setprec %d->%d: got %q want %q", c[0], c[1], got, want)
+		}
+	}
+	// Regression: Float32/Float64 of infinities, overflow, and
+	// rounding up to a power of two (review of PR #313).
+	for _, c := range [][2]any{
+		{53, "0x1.fffffffffffffp0"}, {53, "0x1.ffffffffp127"}, {53, "0x1.8p-1074"},
+		{53, "0x1.8p-1075"}, {53, "0x1.8p-150"}, {65, "0x1.fffffffffffffffp0"},
+		{64, "0x1.fffffffffffffffp0"}, {53, "0x1p2147483647"},
+	} {
+		prec := c[0].(int)
+		hexStr := c[1].(string)
+		got := run("convhex", strconv.Itoa(prec), hexStr)
+		var z big.Float
+		z.SetPrec(uint(prec))
+		z.Parse(hexStr, 0)
+		f32, a32 := z.Float32()
+		f64, a64 := z.Float64()
+		want := fmt.Sprintf("%v %d\n%v %d", f32, int(a32), f64, int(a64))
+		if got != want {
+			t.Fatalf("convhex prec=%d %q:\ngot:\n%s\nwant:\n%s", prec, hexStr, got, want)
+		}
+	}
+	// Regression: SetMantExp shifts the mantissa's own exponent.
+	for _, c := range [][3]any{{53, 10, "1.5"}, {53, 5, "0.25"}, {53, 2147483647, "1.5"}, {53, -10, "1.5"}, {10, -3, "123.5"}, {53, 0, "0"}} {
+		prec := c[0].(int)
+		exp := c[1].(int)
+		mantStr := c[2].(string)
+		got := run("setmant", strconv.Itoa(prec), strconv.Itoa(exp), mantStr)
+		var m, z big.Float
+		m.SetPrec(uint(prec))
+		m.SetString(mantStr)
+		z.SetMantExp(&m, exp)
+		want := fmt.Sprintf("%s %d %d %d", z.Text('g', -1), int(z.Acc()), z.Sign(), z.Prec())
+		if got != want {
+			t.Fatalf("setmant prec=%d exp=%d %q: got %q want %q", prec, exp, mantStr, got, want)
+		}
+	}
+	// Regression: Add/Mul overflow with a larger receiver precision.
+	for _, c := range [][5]any{{512, 53, "Add", "0x1p2147483646", "0x1p2147483646"}, {512, 53, "Mul", "0x1p-2147483649", "0.5"}, {512, 53, "Add", "0x1p2147483646", "0x1p2147483646"}} {
+		zprec := c[0].(int)
+		xprec := c[1].(int)
+		op := c[2].(string)
+		x, y := c[3].(string), c[4].(string)
+		got := run("arithprec", strconv.Itoa(zprec), strconv.Itoa(xprec), x, y, op)
+		var xv, yv, zv big.Float
+		xv.SetPrec(uint(xprec))
+		xv.Parse(x, 0)
+		yv.SetPrec(uint(xprec))
+		yv.Parse(y, 0)
+		zv.SetPrec(uint(zprec))
+		if op == "Add" {
+			zv.Add(&xv, &yv)
+		} else {
+			zv.Mul(&xv, &yv)
+		}
+		want := fmt.Sprintf("%s %d %d %v", zv.Text('g', -1), int(zv.Acc()), zv.Sign(), zv.IsInf())
+		if got != want {
+			t.Fatalf("arithprec %s %s %s: got %q want %q", op, x, y, got, want)
+		}
+	}
+	// Special values: zeros and infinities.
+	special := func(x, y, op string) (out string, ok bool) {
+		ok = true
+		var xv, yv, zv big.Float
+		mk := func(z *big.Float, t string) {
+			z.SetPrec(53)
+			if t == "Inf" {
+				z.SetInf(false)
+				return
+			}
+			if t == "-Inf" {
+				z.SetInf(true)
+				return
+			}
+			if t == "-0" {
+				z.SetFloat64(math.Copysign(0, -1))
+				return
+			}
+			z.SetString(t)
+		}
+		mk(&xv, x)
+		mk(&yv, y)
+		zv.SetPrec(53)
+		defer func() {
+			if r := recover(); r != nil {
+				out, ok = "", false
+			}
+		}()
+		switch op {
+		case "Add":
+			zv.Add(&xv, &yv)
+		case "Sub":
+			zv.Sub(&xv, &yv)
+		case "Mul":
+			zv.Mul(&xv, &yv)
+		case "Quo":
+			zv.Quo(&xv, &yv)
+		}
+		out = fmt.Sprintf("%s %d %d %v", zv.Text('g', -1), int(zv.Acc()), zv.Sign(), zv.Signbit())
+		return out, ok
+	}
+	for _, c := range [][3]string{
+		{"Inf", "1.5", "Add"}, {"Inf", "-Inf", "Add"}, {"-Inf", "-Inf", "Add"},
+		{"Inf", "Inf", "Sub"}, {"Inf", "-Inf", "Sub"}, {"1.5", "Inf", "Sub"},
+		{"0", "Inf", "Mul"}, {"Inf", "0", "Mul"}, {"Inf", "-2.5", "Mul"}, {"-Inf", "-2.5", "Mul"},
+		{"0", "0", "Quo"}, {"Inf", "Inf", "Quo"}, {"1.5", "0", "Quo"}, {"-1.5", "0", "Quo"},
+		{"0", "Inf", "Quo"}, {"Inf", "1.5", "Quo"}, {"-0", "-0", "Add"}, {"-0", "0", "Add"},
+		{"-0", "0", "Sub"}, {"0", "-0", "Sub"}, {"-0", "-0", "Sub"}, {"1.5", "-1.5", "Add"},
+	} {
+		// Go oracle with panic recovery.
+		var want string
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					want = "panic"
+				}
+			}()
+			w, ok2 := special(c[0], c[1], c[2])
+			if !ok2 {
+				want = "panic"
+			} else {
+				want = w
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		cmd := exec.CommandContext(ctx, bin, "special", c[0], c[1], c[2])
+		var out strings.Builder
+		cmd.Stdout = &out
+		err := cmd.Run()
+		cancel()
+		if want == "panic" {
+			if err == nil {
+				t.Fatalf("special %s %s %s: Alloy did not panic, got %q", c[0], c[2], c[1], out.String())
+			}
+		} else if err != nil || strings.TrimSpace(out.String()) != want {
+			t.Fatalf("special %s %s %s: got %q (err %v), want %q", c[0], c[2], c[1], strings.TrimSpace(out.String()), err, want)
+		}
+	}
+	// AppendText appends 'g' at prec -1 onto the given bytes, as in Go.
+	for _, c := range []struct {
+		prec int
+		s    string
+	}{{53, "1.5"}, {53, "3.141592653589793238462643383279"}, {256, "1.7976931348623157081452742373170435679807056752584499659891747680315726078002852720237038438125"}, {53, "Inf"}, {53, "-Inf"}} {
+		got := run("appendtext", strconv.Itoa(c.prec), c.s)
+		var z big.Float
+		z.SetPrec(uint(c.prec))
+		switch c.s {
+		case "Inf":
+			z.SetInf(false)
+		case "-Inf":
+			z.SetInf(true)
+		default:
+			z.SetString(c.s)
+		}
+		b, err := z.AppendText([]byte{'x'})
+		if err != nil {
+			t.Fatalf("appendtext %q: Go error %v", c.s, err)
+		}
+		if want := string(b); got != want {
+			t.Fatalf("appendtext prec=%d %q: got %q want %q", c.prec, c.s, got, want)
+		}
+	}
+	_ = math.MaxFloat64
+}

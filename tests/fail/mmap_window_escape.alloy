@@ -1,0 +1,11 @@
+// error: cannot return a reference to local variable "m"
+package main
+
+import "os"
+
+func bytes_of(path string) &[]byte {
+	m := os.Mmap(path).unwrap()
+	return m.Bytes()
+}
+
+func main() {}

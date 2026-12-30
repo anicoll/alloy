@@ -1,0 +1,85 @@
+package main
+
+import "fmt"
+
+type Inner struct {
+	X int `kv:"x"`
+}
+
+type U struct {
+	Name   string `kv:"name"`
+	Age    int
+	In     Inner
+	secret string
+}
+
+type Pl enum {
+	One(float64)
+	Two(float64, float64)
+}
+
+func setAny[T any](v mut T) {
+	match v {
+		s string => { s = "bob" },
+		n int    => { n = 7 },
+		_        => {}
+	}
+}
+
+func firstName(v U) string {
+	for f := range fields(v) {
+		if f.name == "Age" {
+			return f.name
+		}
+	}
+	return "none"
+}
+
+func main() {
+	u := U{Name: "ann", Age: 3, In: Inner{X: 1}, secret: "s"}
+	for f := range fields(u) {
+		fmt.Println(f.name, f.tag, f.value)
+	}
+	var w U
+	for f := range fields(w) {
+		setAny(f.value)
+	}
+	fmt.Println(w.Name, w.Age, w.In.X)
+	for f := range fields(u) {
+		if f.name == "Age" {
+			break
+		}
+		fmt.Println("before", f.name)
+	}
+	for f := range fields(u) {
+		if f.name == "Age" {
+			continue
+		}
+		fmt.Println("skip", f.name)
+	}
+outer:
+	for f := range fields(u) {
+		for {
+			if f.name == "In" {
+				break outer
+			}
+			fmt.Println("inner", f.name)
+			break
+		}
+	}
+outer2:
+	for f := range fields(u) {
+		for {
+			if f.name == "Age" {
+				continue outer2
+			}
+			fmt.Println("lab", f.name)
+			break
+		}
+	}
+	fmt.Println(firstName(u))
+	p := Pl.Two(1.5, 2.5)
+	for f := range variants(p) {
+		fmt.Println(f.name, f.value)
+	}
+}

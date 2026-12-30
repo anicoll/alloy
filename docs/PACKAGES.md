@@ -250,7 +250,8 @@ Downloads use the `git` command, so private repositories work with its usual
 credentials. Without a terminal, as on a build machine, `git` never asks on one,
 and still runs the `GIT_ASKPASS` or `core.askPass` program that you set. Nothing from a dependency is ever run while
 downloading or building: git hooks are off, submodules aren't fetched, and there
-are no build scripts.
+are no build scripts. A mirror you point at can also hold a version for a
+machine whose cache is empty; see [Mirrors](#mirrors).
 
 A module's files are those of the commit's tree, byte for byte: nothing is
 checked out, so `.gitattributes`, filters and Git LFS change nothing. A module is
@@ -266,3 +267,29 @@ is stopped after 10 minutes, when it has written 1 GiB, or when a transfer stays
 under 1000 bytes a second for a minute.
 
 The downloaded copies are read-only; `chmod -R u+w` makes them removable.
+
+## Mirrors
+
+`ALLOY_MIRROR` names a mirror: a base URL, such as
+`https://mirrors.example.com/alloy`. With it unset, fetching is as it was.
+With it set, `alloyc mod download`, `alloyc get` and `alloyc mod tidy` ask
+the mirror first for an exact version, then the repository. Only an exact
+version can be asked of it: which one is the latest, and what a branch or a
+tag name stands for, only the repository can tell.
+
+To fill a mirror, zip each cache directory `<path>@<version>` into a file
+`<path>@<version>.zip` at the same path, with capitals written `!x` as in the
+cache, and serve the tree over https with any static file server. One zip
+per module version is all it takes, so the mirror is nothing but files.
+
+`alloy.sum` still refuses contents that differ from what it records, wherever
+they came from. Whoever adds a module for the first time trusts the mirror
+instead of the repository, so point `ALLOY_MIRROR` only at a mirror you run
+or whose contents you check. A mirror's files get the same limits as a
+repository download, and `build`, `run`, `check`, `test`, `doc` and `lsp`
+still never use the network.
+
+A public default mirror, as Go has, is not built: it would cost hosting, and
+abuse, takedown and licence questions would come with it, and it would learn
+which modules people use. The layout above is one such a mirror could reuse
+later.

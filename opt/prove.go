@@ -25,6 +25,11 @@ type prover struct {
 	// defn is a local's only definition, for recognising shapes such as
 	// base + (hi-base)/2 across temporaries.
 	defn map[mir.LocalID]mir.Rvalue
+	// defAt is where that definition sits; midpoint only trusts shapes
+	// defined earlier in the block being processed (cur), with no write
+	// to base or hi in between.
+	defAt map[mir.LocalID]stmtPos
+	cur   stmtPos
 	// same is the reference a local is a copy of, if both are set once.
 	same map[mir.LocalID]mir.LocalID
 	// muts lists the places a local may hold a mutable borrow of.
@@ -40,9 +45,14 @@ type prover struct {
 
 const maxFacts = 600 // beyond this, start again with none (always safe)
 
+type stmtPos struct {
+	block *mir.Block
+	idx   int
+}
+
 func prove(f *mir.Func, o Options) {
 	p := &prover{f: f, g: flow.NewGraph(f), src: map[mir.LocalID]mir.Place{}, muts: map[mir.LocalID][]mir.Place{}, same: map[mir.LocalID]mir.LocalID{},
-		defn: map[mir.LocalID]mir.Rvalue{},
+		defn: map[mir.LocalID]mir.Rvalue{}, defAt: map[mir.LocalID]stmtPos{},
 		defs: make([]int, len(f.Locals)), exposed: make([]bool, len(f.Locals)), ids: map[string]int{}}
 	p.scan()
 	p.homes()
@@ -54,7 +64,8 @@ func prove(f *mir.Func, o Options) {
 				continue
 			}
 			s := in[b].clone()
-			for _, st := range b.Stmts {
+			for i, st := range b.Stmts {
+				p.cur = stmtPos{b, i}
 				p.stmt(s, st)
 			}
 			for i, n := range mir.Succs(b.Term) {
@@ -73,7 +84,8 @@ func prove(f *mir.Func, o Options) {
 	for _, b := range p.g.Order {
 		s := in[b].clone()
 		out := make([]mir.Stmt, 0, len(b.Stmts))
-		for _, st := range b.Stmts {
+		for i, st := range b.Stmts {
+			p.cur = stmtPos{b, i}
 			switch st := st.(type) {
 			case *mir.BoundsCheck:
 				if !o.NoBoundsElim && p.inBounds(s, st) {
@@ -106,12 +118,13 @@ func prove(f *mir.Func, o Options) {
 
 func (p *prover) scan() {
 	for _, b := range p.g.Order {
-		for _, s := range b.Stmts {
+		for i, s := range b.Stmts {
 			switch s := s.(type) {
 			case *mir.Assign:
 				if len(s.Dst.Proj) == 0 {
 					p.defs[s.Dst.Local]++
 					p.defn[s.Dst.Local] = s.X
+					p.defAt[s.Dst.Local] = stmtPos{b, i}
 					if u, ok := s.X.(*mir.Use); ok && u.X.Kind != mir.OpConst && len(u.X.Place.Proj) == 0 &&
 						p.f.Locals[s.Dst.Local].Type.Kind == types.Ref {
 						p.same[s.Dst.Local] = u.X.Place.Local
@@ -132,6 +145,7 @@ func (p *prover) scan() {
 			delete(p.src, mir.LocalID(l))
 			delete(p.same, mir.LocalID(l))
 			delete(p.defn, mir.LocalID(l))
+			delete(p.defAt, mir.LocalID(l))
 		}
 	}
 	// Follow mutable borrows through copies and aggregates.
@@ -669,6 +683,26 @@ func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, boo
 		hi, ok1 := whole(sub.X)
 		at, ok2 := whole(sub.Y)
 		if !ok1 || !ok2 || at != base {
+			continue
+		}
+		// span must still describe the current base and hi: both
+		// temporaries defined earlier in this block, and neither
+		// operand written since span was computed.
+		sp, okS := p.defAt[span]
+		dp, okD := p.defAt[div]
+		if !okS || !okD || sp.block != p.cur.block || dp.block != p.cur.block || sp.idx >= p.cur.idx || dp.idx >= p.cur.idx {
+			continue
+		}
+		stale := false
+		for i := sp.idx + 1; i < p.cur.idx && !stale; i++ {
+			switch w := p.cur.block.Stmts[i].(type) {
+			case *mir.Assign:
+				stale = w.Dst.Local == base || w.Dst.Local == hi
+			case *mir.Call:
+				stale = w.Dst.Local == base || w.Dst.Local == hi
+			}
+		}
+		if stale {
 			continue
 		}
 		tb, th := local(base), local(hi)

@@ -24,6 +24,7 @@ usage:
   alloyc lsp                                      language server for editors
   alloyc doc [package[.symbol] | dir [symbol]]     documentation from comments
   alloyc doc -lends [-against file] [dir | path]  what public functions borrow and keep
+  alloyc doc -uses [-against file] [dir | path]   what public functions use
   alloyc vscode                                   install the VS Code extension
   alloyc version
   alloyc help
@@ -37,6 +38,9 @@ flags of test (and -O0 .. -O3, default -O0):
   -timeout d     time limit of one test (default 1m)
   -group         run many tests in one process, one after another: faster with
                  thousands of small ones, but C code's variables are shared
+  -inputs n      inputs to try for each property check (default 100)
+  -replay token  replay a failing property check from its token
+  -seed n        scheduler seed for property checks (default 0)
 
 flags of run and build:
   -o out        output file

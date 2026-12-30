@@ -40,6 +40,41 @@ func BenchSum(b mut testing.B) {
 }
 ```
 
+t.MaxAllocs(limit, f) runs f twice (once uncounted) and fails the test if
+the counted run allocates more than limit times; benchmarks print
+allocs/op and B/op. Only allocations Alloy code makes count.
+
+A property test calls t.Check once with a function that draws its inputs
+from a testing.Tape, and calls g.Fail(msg) when a rule breaks. "alloyc
+test" runs the check on many tapes, shrinks a failure to a small one and
+prints a replay token holding the tape and the scheduler seed:
+
+
+```go
+func TestNoRepeat(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		xs := g.List(12, func(g mut testing.Tape) int { return g.Int(0, 9) })
+		for i := 0; i < len(xs); i++ {
+			for j := i + 1; j < len(xs); j++ {
+				if xs[i] == xs[j] {
+					g.Fail("repeated element")
+				}
+			}
+		}
+	})
+}
+```
+
+
+```go
+alloyc test -run TestNoRepeat -replay at1_...
+```
+
+The token is one argument: prefix at1_, then the version, the seed and
+the draws. A token from another version is refused by name. In a check
+the process ends as soon as the check ends, so code after Check does not
+run in a search attempt or a replay.
+
 ## Functions
 
 ```
@@ -191,6 +226,21 @@ needn't wait.
 Uses: process
 
 ```
+func (t T) Check(f func(mut Tape))
+```
+
+Check runs f once on a tape of drawn inputs and reports the draws it
+used and whether f called g.Fail. "alloyc test" owns the verdict: it
+searches and shrinks from here and replays a failure from one token.
+
+A test makes at most one Check call; a second panics. In an attempt (a
+search or replay run) the process ends when the check ends, so code
+after Check does not run there. A panic inside f propagates, t.Error and
+t.Fatal there fail the check like g.Fail, and t.Skip leaves out that input.
+
+Uses: stdio, process
+
+```
 func (t T) Error(msg string)
 ```
 
@@ -264,6 +314,18 @@ func (t T) Logf(format string, args ...any)
 Logf is Log of the formatted text.
 
 ```
+func (t T) MaxAllocs(limit int, f func())
+```
+
+MaxAllocs runs f twice, once uncounted as a warm-up, and fails the test
+when the counted run allocates more than limit times. Allocations by
+tasks f spawns count too (they run in this process); runtime-internal
+ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
+is not supported.
+
+Uses: stdio
+
+```
 func (t T) Run(name string, f func(T)) bool
 ```
 
@@ -303,3 +365,57 @@ TempDir makes a new directory and returns its path. It is removed when the test
 has ended, however it ends, and so is all else in os.TempDir().
 
 Uses: files, env
+
+### Tape
+
+```
+type Tape struct { /* unexported fields */ }
+```
+
+Tape is the input source of one check run: a list of draws handed out in
+order. A draw past the end of the tape reads as 0, so removing draws from
+a tape is always a valid smaller check, and draw 0 gives the simplest
+value of every mapping below.
+
+```
+func (g mut Tape) Bool() bool
+```
+
+Bool draws true or false, true when the draw is odd.
+
+```
+func (g mut Tape) Bytes(max int) []byte
+```
+
+Bytes draws a slice of at most max bytes.
+
+```
+func (g mut Tape) Fail(msg string)
+```
+
+Fail records msg as the reason this run failed. Only the first counts.
+
+```
+func (g mut Tape) Int(lo int, hi int) int
+```
+
+Int draws a whole number from lo to hi, both ends included. It panics
+when hi < lo.
+
+```
+func [T any] (g mut Tape) List(max int, f func(mut Tape) T) []T
+```
+
+List draws a slice of at most max elements, each drawn by f.
+
+```
+func [T any] (g mut Tape) Pick(xs []T) T
+```
+
+Pick draws one element of xs. It panics on an empty list.
+
+```
+func (g mut Tape) Text(max int) string
+```
+
+Text draws a string of at most max bytes, any byte values included.
