@@ -35,12 +35,14 @@ type typeMatch struct {
 }
 
 type typeArm struct {
-	dead  bool
-	any   bool                    // matches every value
-	when  bool                    // has a guard
-	test  func() hir.Expr         // an extra condition (interface patterns)
-	guard func() hir.Expr         // the source's guard
-	body  func(hir.Expr) hir.Expr // adds the binding to the body
+	dead bool
+	// A shape pattern that doesn't fit: the arm isn't checked at all.
+	unchecked bool
+	any       bool                    // matches every value
+	when      bool                    // has a guard
+	test      func() hir.Expr         // an extra condition (interface patterns)
+	guard     func() hir.Expr         // the source's guard
+	body      func(hir.Expr) hir.Expr // adds the binding to the body
 }
 
 // an is a type's name with a or an in front.
@@ -161,6 +163,9 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 			if _, wild := b.(*ast.WildPat); !wild {
 				return m.fail(alt, "the alternatives of a | b can't bind names")
 			}
+			if f.shape(te) != nil {
+				return m.fail(alt, "a shape pattern needs an arm of its own")
+			}
 			ct := c.resolve(&f.tscope, te)
 			if ct == c.bad {
 				m.bad = true
@@ -201,6 +206,9 @@ func (m *typeMatch) pattern(i int, p ast.Pattern) hir.Pat {
 	}
 	ct := m.t
 	if te != nil {
+		if fits := f.shape(te); fits != nil {
+			return m.shapeArm(a, p, b, fits)
+		}
 		if ct = c.resolve(&f.tscope, te); ct == c.bad {
 			m.bad = true
 			f.bindAll(b)
@@ -371,6 +379,25 @@ func (m *typeMatch) staticArm(a *typeArm, b ast.Pattern, ct *types.Type) hir.Pat
 	return m.deadArm(a, b, ct)
 }
 
+// shapeArm is the arm of a shape pattern.
+func (m *typeMatch) shapeArm(a *typeArm, p ast.Pattern, b ast.Pattern, fits func(*types.Type) bool) hir.Pat {
+	f, c := m.f, m.f.c
+	switch {
+	case m.static && fits(m.t):
+		a.any = true
+		if b, ok := b.(*ast.BindPat); ok {
+			h := f.bindPattern(b, m.t, m.src)
+			m.bad = m.bad || h == nil
+			return h
+		}
+	case m.static || m.skip: // an interface is none of these
+		a.dead, a.unchecked = true, true
+	default:
+		return m.fail(p, "this asks what a type parameter or f.value stands for, not what %s holds", an(c.ts(m.t)))
+	}
+	return &hir.WildPat{}
+}
+
 // never reports an arm that skip drops: no value of m.t holds a ct.
 func (m *typeMatch) never(ct *types.Type, p ast.Pattern) bool {
 	c := m.f.c
@@ -456,7 +483,10 @@ func (m *typeMatch) single(p ast.Pattern, pos ast.Pos, then func() hir.Expr, els
 	deps := len(f.deps)
 	f.push()
 	hp := m.pattern(0, p)
-	body := then()
+	var body hir.Expr
+	if !m.arms[0].unchecked {
+		body = then()
+	}
 	f.pop()
 	if m.bad {
 		return

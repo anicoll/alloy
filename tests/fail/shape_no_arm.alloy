@@ -1,0 +1,35 @@
+// error: field User.Scores.Ratio is a float64, which no arm takes
+// A general function refuses a type it can't handle, at the call that led to
+// it, naming the field.
+package main
+
+import "fmt"
+
+type Score struct {
+	Ratio float64
+}
+
+type User struct {
+	Name   string
+	Scores []Score
+}
+
+func dump[T any](v T) {
+	match v {
+		s string => { fmt.Println(s) },
+		xs []_ => {
+			for _, x := range xs {
+				dump(x)
+			}
+		},
+		s struct => {
+			for f := range fields(s) {
+				dump(f.value)
+			}
+		}
+	}
+}
+
+func main() {
+	dump(User{})
+}

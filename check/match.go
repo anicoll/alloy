@@ -130,6 +130,13 @@ func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 			h.Pat = f.pattern(a.Pat, t, src)
 			bad = bad || h.Pat == nil
 		}
+		if tm != nil && tm.arms[i].unchecked {
+			f.skipped(a.Guard, a.Body)
+			vals[i] = val(f.never(a.Body.Position()), c.tNever, a.Body.Position())
+			f.pop()
+			m.Arms[i] = h
+			return
+		}
 		if a.Guard != nil && (tm == nil || tm.static) {
 			if g := f.cond(a.Guard, "a guard"); !g.isBad(c) {
 				h.Guard = f.toValue(g)
@@ -161,7 +168,7 @@ func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 	}
 	if tm != nil && !bad {
 		if !tm.exhaustive() {
-			f.errf(e.Pos, "match is not exhaustive: %s can hold a value of another type", an(c.ts(t))).Help = "add an arm _ => .. for everything else"
+			f.notTaken(tm, e.Pos)
 			bad = true
 		}
 	} else if t != c.bad && !bad {
@@ -214,6 +221,30 @@ func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 		tm.finish(m)
 	}
 	return r
+}
+
+// notTaken reports a match on types that no arm of which takes the subject.
+// For a type that the instance chose, the error is at the call that chose it.
+func (f *fn) notTaken(tm *typeMatch, pos ast.Pos) {
+	c := f.c
+	from := c.from
+	switch {
+	case !tm.static:
+		f.errf(pos, "match is not exhaustive: %s can hold a value of another type", an(c.ts(tm.t))).Help = "add an arm _ => .. for everything else"
+	case from == nil:
+		f.errf(pos, "match is not exhaustive: no arm takes %s", an(c.ts(tm.t))).Help = "add an arm for it, or _ => .. for everything else"
+	default:
+		what := "no arm takes " + an(c.ts(tm.t))
+		if from.field != "" {
+			what = "field " + from.field + " is " + an(c.ts(tm.t)) + ", which no arm takes"
+		}
+		if from.call != "" {
+			what = from.call + ": " + what
+		}
+		d := f.errf(from.pos, "%s", what)
+		// The call says where; the instance it led to would only repeat it.
+		d.Msg, d.Help = what, "the match is at "+pos.String()
+	}
 }
 
 func (f *fn) armBody(e ast.Expr, hint *types.Type, stmt bool) *opd {
@@ -293,7 +324,8 @@ func (f *fn) allBorrowable(vals []*opd) bool {
 }
 
 func (f *fn) ifPattern(s *ast.IfStmt) bool {
-	term, elseTerm := false, false
+	// term stays true for a then block that isn't checked: it can't run.
+	term, elseTerm := true, false
 	var els hir.Expr = f.void(s.Pos).x
 	if s.Else != nil {
 		b := f.block(func() { elseTerm = f.stmt(s.Else) })

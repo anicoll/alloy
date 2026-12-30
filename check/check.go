@@ -152,6 +152,7 @@ type inst struct {
 	params []*types.Type // lowered, receiver first
 	result *types.Type
 	note   string // "Max[User]" when the function is generic
+	from   *instFrom
 	deps   []*hir.Func
 }
 
@@ -241,6 +242,7 @@ type checker struct {
 	promos      map[promoKey]*promotion
 	jsonInsts   map[jsonKey]*inst           // the functions written for std/json
 	fieldsTypes map[*types.Type]*types.Type // synthetic fields loop variable types
+	from        *instFrom                   // of the instance being checked
 	loopBinds   map[string]*ast.BindPat     // stable payload bindings of variants rounds
 
 	ifaces    map[*types.Type]*ifaceInfo

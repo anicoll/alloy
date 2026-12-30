@@ -524,11 +524,17 @@ func (p *parser) onePattern() ast.Pattern {
 	case tInt, tFloat, tString, tRune:
 		return &ast.LitPat{Pos: pos, X: p.operand()}
 	case tIdent:
-		if u := p.peek(1); u.kind == tIdent || u.is("*") || u.is("map") || u.is("chan") || u.is("[") && p.namedParam() {
+		if u := p.peek(1); u.kind == tIdent || u.is("*") || u.is("map") || u.is("chan") || u.is("struct") && !p.peek(2).is("{") || u.is("[") && p.namedParam() {
 			p.next()
 			x := &ast.TypePat{Pos: pos, Bind: bad}
 			if t.text != "_" {
 				x.Bind = &ast.BindPat{Pos: pos, Name: t.text}
+			}
+			// "s struct" asks for any struct.
+			if st := p.tok(); st.is("struct") && !p.peek(1).is("{") {
+				x.Type = &ast.NamedType{Pos: p.pos(), Name: "struct"}
+				p.next()
+				return x
 			}
 			x.Type = p.typ()
 			return x
