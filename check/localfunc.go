@@ -50,8 +50,8 @@ func (f *fn) funcStmt(s *ast.FuncStmt) {
 	v := f.declare(s.Name, t, s.Pos)
 	v.lf = lf
 	for _, k := range f.info.localCaps[s.Lit] {
-		if o := f.lookupVar(k.name, s.Pos); o != nil && o.lf == nil && o.pos == k.pos {
-			g.capture(o, s.Pos)
+		if o := f.declared(k); o != nil {
+			g.capture(f.reach(o, s.Pos), s.Pos)
 		}
 	}
 	g.runBody(s.Lit.Type.Params, lf.params, s.Lit.Body, nil)
@@ -84,6 +84,19 @@ func (f *fn) localFunc(name string) *variable {
 			}
 			if s.konst[name] != nil {
 				return nil
+			}
+		}
+	}
+	return nil
+}
+
+// declared is the variable that k names, in this function or one around it. It
+// may be shadowed here: a local function called here still reaches it.
+func (f *fn) declared(k capKey) *variable {
+	for g := f; g != nil; g = g.parent {
+		for s := g.scope; s != nil; s = s.up {
+			if v := s.vars[k.name]; v != nil && v.pos == k.pos && v.lf == nil {
+				return v
 			}
 		}
 	}
