@@ -215,7 +215,10 @@ func tryAlone(w io.Writer, pkgs []*testPackage) {
 		return
 	}
 	for _, f := range failed {
-		again := &testResult{name: f.r.name, number: f.r.number, apart: ownProcess(), done: make(chan struct{})}
+		again := &testResult{name: f.r.name, number: f.r.number, apart: ownProcess(), replay: f.r.replay, done: make(chan struct{})}
+		if f.r.check != nil {
+			again.replay = f.r.check.token
+		}
 		os.Remove(filepath.Join(f.p.tmp, fmt.Sprint(f.r.number, ".out")))
 		f.p.places.enter(test, func() {
 			f.p.run(again)

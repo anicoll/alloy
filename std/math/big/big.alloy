@@ -10,17 +10,23 @@
 // so z.Add(z, z) doubles z. There is no aliasing to get wrong: every
 // result is built in fresh limbs before the receiver is overwritten.
 // Division by zero, a negative exponent, a non-positive modulus and the
-// other damaged inputs panic, as in Go; SetString returns an Err for
-// text it can't read.
+// other damaged inputs panic, as in Go; Int's SetString returns an Err
+// for text it can't read, and Rat's reports failure with false.
 //
-// Only Int is here, not Go's Float or Rat. Arithmetic is schoolbook,
+// Int, Rat and Float are here. Rat's Num and Denom return
+// copies, so a caller can change them without touching the Rat.
+// Float is fixed-precision floating point with Go's six rounding
+// modes and accuracy reporting. Arithmetic is schoolbook,
 // which is fast enough for a 2048-bit modular exponentiation, and the
 // loops are variable-time: that is fine for public-key work with a
 // given key, but prime generation and any future private-key work must
 // be thought about before it is trusted with secrets.
 package big
 
-import "rand"
+import (
+	"math"
+	"rand"
+)
 
 // Int is an arbitrary-precision integer.
 type Int struct {
@@ -279,7 +285,7 @@ func (z mut Int) Sub(x Int, y Int) {
 
 // Neg sets z to -x.
 func (z mut Int) Neg(x Int) {
-	z.neg = x.neg && len(x.limbs) > 0
+	z.neg = !x.neg && len(x.limbs) > 0
 	z.limbs = __copyMag(x.limbs)
 }
 
@@ -499,6 +505,1293 @@ func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool {
 		}
 	}
 	return true
+}
+
+// Rat is an arbitrary-precision rational number a/b. It is a value,
+// like Int: the numerator carries the sign, the denominator is always
+// positive, and the two have no common factor. The zero value is 0/1
+// and is ready to use.
+type Rat struct {
+	num Int
+	den Int
+}
+
+// SetInt sets z to x.
+func (z mut Rat) SetInt(x Int) {
+	r := __normRat(x.clone(), __one())
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// SetInt64 sets z to x.
+func (z mut Rat) SetInt64(x int64) {
+	var v Int
+	v.SetInt64(x)
+	r := __normRat(v, __one())
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// SetUint64 sets z to x.
+func (z mut Rat) SetUint64(x uint64) {
+	var v Int
+	v.SetUint64(x)
+	r := __normRat(v, __one())
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// SetFrac sets z to a/b, reduced. It panics if b is zero.
+func (z mut Rat) SetFrac(a Int, b Int) {
+	if b.Sign() == 0 {
+		panic("math/big: SetFrac: zero denominator")
+	}
+	r := __normRat(a.clone(), b.clone())
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// SetFrac64 sets z to a/b, reduced. It panics if b is zero.
+func (z mut Rat) SetFrac64(a int64, b int64) {
+	if b == 0 {
+		panic("math/big: SetFrac: zero denominator")
+	}
+	var av Int
+	av.SetInt64(a)
+	var bv Int
+	bv.SetInt64(b)
+	r := __normRat(av, bv)
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// SetFloat64 sets z to the exact value of f. It panics if f is NaN or
+// infinite.
+func (z mut Rat) SetFloat64(f float64) {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		panic("math/big: SetFloat64: non-finite value")
+	}
+	if f == 0.0 {
+		r := __normRat(__zero(), __one())
+		z.num = r.num.clone()
+		z.den = r.den.clone()
+		return
+	}
+	neg := f < 0.0
+	af := math.Abs(f)
+	e := 0
+	for af >= 2.0 {
+		af /= 2.0
+		e++
+	}
+	for af < 1.0 {
+		af *= 2.0
+		e--
+	}
+	m := uint64(af * 4503599627370496.0)
+	var mi Int
+	mi.SetUint64(m)
+	var num Int
+	var den Int
+	if e-52 >= 0 {
+		num = __fromMag(neg, __shiftLeftBig(mi.limbs, e-52))
+		den = __one()
+	} else {
+		num = __fromMag(neg, __copyMag(mi.limbs))
+		den = __fromMag(false, __shiftLeftBig([]uint64{1}, 52-e))
+	}
+	r := __normRat(num, den)
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// SetString sets z from s, in base 10: a fraction a/b, or a decimal
+// with an optional exponent, as Go reads them but narrower — no other
+// bases, no spaces and no underscores — and reports whether s was
+// readable. A decimal scale past 100000 in either direction also
+// fails. On failure it leaves z unchanged.
+func (z mut Rat) SetString(s string) bool {
+	n := len(s)
+	if n == 0 {
+		return false
+	}
+	i := 0
+	neg := false
+	if s[0] == '-' || s[0] == '+' {
+		neg = s[0] == '-'
+		i = 1
+		if i >= n {
+			return false
+		}
+	}
+	slash := -1
+	for j := i; j < n; j++ {
+		if s[j] == '/' {
+			slash = j
+			break
+		}
+	}
+	if slash >= 0 {
+		if slash == i || slash+1 >= n {
+			return false
+		}
+		amag := []uint64{}
+		for j := i; j < slash; j++ {
+			c := s[j]
+			if c < '0' || c > '9' {
+				return false
+			}
+			amag = __addSmall(__mulMagSmall(amag, 10), uint64(c-'0'))
+		}
+		bmag := []uint64{}
+		for j := slash + 1; j < n; j++ {
+			c := s[j]
+			if c < '0' || c > '9' {
+				return false
+			}
+			bmag = __addSmall(__mulMagSmall(bmag, 10), uint64(c-'0'))
+		}
+		if len(bmag) == 0 {
+			return false
+		}
+		r := __normRat(__fromMag(neg, amag), __fromMag(false, bmag))
+		z.num = r.num.clone()
+		z.den = r.den.clone()
+		return true
+	}
+	mmag := []uint64{}
+	fracDigits := 0
+	totalDigits := 0
+	seenDot := false
+	for i < n {
+		c := s[i]
+		if c == '.' {
+			if seenDot {
+				return false
+			}
+			seenDot = true
+			i++
+			continue
+		}
+		if c == 'e' || c == 'E' {
+			break
+		}
+		if c < '0' || c > '9' {
+			return false
+		}
+		mmag = __addSmall(__mulMagSmall(mmag, 10), uint64(c-'0'))
+		totalDigits++
+		if seenDot {
+			fracDigits++
+		}
+		i++
+	}
+	if totalDigits == 0 {
+		return false
+	}
+	exp := 0
+	if i < n {
+		i++
+		expNeg := false
+		if i < n && (s[i] == '+' || s[i] == '-') {
+			expNeg = s[i] == '-'
+			i++
+		}
+		if i >= n {
+			return false
+		}
+		expDigits := 0
+		for i < n {
+			c := s[i]
+			if c < '0' || c > '9' {
+				return false
+			}
+			if exp < 10000000 {
+				exp = exp*10 + int(c-'0')
+			}
+			expDigits++
+			i++
+		}
+		if expDigits == 0 {
+			return false
+		}
+		if expNeg {
+			exp = -exp
+		}
+	}
+	k := exp - fracDigits
+	if k > 100000 || k < -100000 {
+		return false
+	}
+	mant := __fromMag(neg, mmag)
+	var num Int
+	var den Int
+	if k >= 0 {
+		p := __pow10(k)
+		num.Mul(mant.clone(), p.clone())
+		den = __one()
+	} else {
+		num = mant
+		den = __pow10(-k)
+	}
+	r := __normRat(num, den)
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+	return true
+}
+
+// Add sets z to x+y.
+func (z mut Rat) Add(x Rat, y Rat) {
+	xd := __denOf(x)
+	yd := __denOf(y)
+	t1 := __zero()
+	t1.Mul(x.num.clone(), yd.clone())
+	t2 := __zero()
+	t2.Mul(y.num.clone(), xd.clone())
+	num := __zero()
+	num.Add(t1.clone(), t2.clone())
+	den := __zero()
+	den.Mul(xd.clone(), yd.clone())
+	r := __normRat(num, den)
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// Sub sets z to x-y.
+func (z mut Rat) Sub(x Rat, y Rat) {
+	xd := __denOf(x)
+	yd := __denOf(y)
+	t1 := __zero()
+	t1.Mul(x.num.clone(), yd.clone())
+	t2 := __zero()
+	t2.Mul(y.num.clone(), xd.clone())
+	num := __zero()
+	num.Sub(t1.clone(), t2.clone())
+	den := __zero()
+	den.Mul(xd.clone(), yd.clone())
+	r := __normRat(num, den)
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// Mul sets z to x*y.
+func (z mut Rat) Mul(x Rat, y Rat) {
+	xd := __denOf(x)
+	yd := __denOf(y)
+	num := __zero()
+	num.Mul(x.num.clone(), y.num.clone())
+	den := __zero()
+	den.Mul(xd.clone(), yd.clone())
+	r := __normRat(num, den)
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// Quo sets z to x/y. It panics if y is zero.
+func (z mut Rat) Quo(x Rat, y Rat) {
+	if y.num.Sign() == 0 {
+		panic("math/big: Quo: division by zero")
+	}
+	xd := __denOf(x)
+	yd := __denOf(y)
+	num := __zero()
+	num.Mul(x.num.clone(), yd.clone())
+	den := __zero()
+	den.Mul(xd.clone(), y.num.clone())
+	r := __normRat(num, den)
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// Inv sets z to 1/x. It panics if x is zero.
+func (z mut Rat) Inv(x Rat) {
+	if x.num.Sign() == 0 {
+		panic("math/big: Inv: division by zero")
+	}
+	r := __normRat(__denOf(x), x.num.clone())
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// Neg sets z to -x.
+func (z mut Rat) Neg(x Rat) {
+	n := x.num.clone()
+	if len(n.limbs) > 0 {
+		n.neg = !n.neg
+	}
+	r := __normRat(n, __denOf(x))
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// Abs sets z to |x|.
+func (z mut Rat) Abs(x Rat) {
+	n := __zero()
+	n.Abs(x.num.clone())
+	r := __normRat(n, __denOf(x))
+	z.num = r.num.clone()
+	z.den = r.den.clone()
+}
+
+// Cmp reports -1, 0 or 1 as x is less than, equal to or greater than y.
+func (x Rat) Cmp(y Rat) int {
+	left := __zero()
+	left.Mul(x.num.clone(), __denOf(y).clone())
+	right := __zero()
+	right.Mul(y.num.clone(), __denOf(x).clone())
+	return left.Cmp(right)
+}
+
+// Sign returns -1, 0 or 1 as x is negative, zero or positive.
+func (x Rat) Sign() int {
+	return x.num.Sign()
+}
+
+// IsInt reports whether x is a whole number.
+func (x Rat) IsInt() bool {
+	return __denOf(x).Cmp(__one()) == 0
+}
+
+// Num returns the numerator of x, as a copy that may be changed freely.
+func (x Rat) Num() Int {
+	return x.num.clone()
+}
+
+// Denom returns the denominator of x, positive, as a copy that may be
+// changed freely.
+func (x Rat) Denom() Int {
+	return __denOf(x).clone()
+}
+
+// String returns x as "a/b", even when b is 1.
+func (x Rat) String() string {
+	return x.num.String() + "/" + __denOf(x).String()
+}
+
+// RatString returns x as "a" when the denominator is 1, else "a/b".
+func (x Rat) RatString() string {
+	if __denOf(x).Cmp(__one()) == 0 {
+		return x.num.String()
+	}
+	return x.String()
+}
+
+// Float64 returns x as a float64, rounded to nearest with ties to even,
+// and whether that float is exact.
+func (x Rat) Float64() (float64, bool) {
+	v, exact := __ratFloat(x, 53, -1022, 1023)
+	if x.num.neg {
+		return -v, exact
+	}
+	return v, exact
+}
+
+// Float32 returns x as a float32, rounded to nearest with ties to even,
+// and whether that float is exact.
+func (x Rat) Float32() (float32, bool) {
+	v, exact := __ratFloat(x, 24, -126, 127)
+	if x.num.neg {
+		v = -v
+	}
+	return float32(v), exact
+}
+
+// FloatPrec returns the number of decimal digits after the point that
+// x's decimal expansion needs, and whether it ends there: with the
+// denominator factored as q*2^p2*5^p5, the count is the larger of p2
+// and p5, and the expansion is exact only when q is 1.
+func (x Rat) FloatPrec() (int, bool) {
+	if x.num.Sign() == 0 {
+		return 0, true
+	}
+	d := __denOf(x)
+	p2 := 0
+	for i := 0; i < len(d.limbs); i++ {
+		limb := d.limbs[i]
+		if limb == 0 {
+			p2 += 64
+			continue
+		}
+		for (limb & 1) == 0 {
+			limb >>= 1
+			p2++
+		}
+		break
+	}
+	rem := __shiftRightBig(d.limbs, p2)
+	p5 := 0
+	for {
+		q, r := __divModSmall(rem, 1220703125)
+		if r != 0 {
+			break
+		}
+		rem = q
+		p5 += 13
+	}
+	for {
+		q, r := __divModSmall(rem, 5)
+		if r != 0 {
+			break
+		}
+		rem = q
+		p5++
+	}
+	n := p2
+	if p5 > n {
+		n = p5
+	}
+	exact := len(rem) == 1 && rem[0] == 1
+	return n, exact
+}
+
+// __denOf returns x's denominator, or 1 for the zero Rat, whose den is
+// empty (zero value only; normalised Rats store 0/1 there).
+func __denOf(x Rat) Int {
+	if x.den.Sign() == 0 {
+		return __one()
+	}
+	return x.den.clone()
+}
+
+// __normRat returns num/den reduced to lowest terms with a positive
+// denominator, and zero as 0/1. It panics if den is zero.
+func __normRat(num Int, den Int) Rat {
+	if den.Sign() == 0 {
+		panic("math/big: Rat: zero denominator")
+	}
+	n := num.clone()
+	d := den.clone()
+	if n.Sign() == 0 {
+		return Rat{num: __zero(), den: __one()}
+	}
+	if d.neg {
+		n.neg = !n.neg
+		d.neg = !d.neg
+	}
+	g := __zero()
+	g.GCD(n.clone(), d.clone())
+	if g.Cmp(__one()) != 0 {
+		var qn Int
+		qn.Quo(n.clone(), g.clone())
+		var qd Int
+		qd.Quo(d.clone(), g.clone())
+		n = qn
+		d = qd
+	}
+	return Rat{num: n, den: d}
+}
+
+// __pow10 returns 10^k for k >= 0, by squaring.
+func __pow10(k int) Int {
+	result := __one()
+	base := New(10)
+	kk := k
+	for kk > 0 {
+		if (kk & 1) == 1 {
+			result.Mul(result.clone(), base.clone())
+		}
+		kk >>= 1
+		if kk > 0 {
+			base.Mul(base.clone(), base.clone())
+		}
+	}
+	return result
+}
+
+// __shiftLeftBig returns a << s for any s >= 0; __shiftLeft takes only
+// s under 64.
+func __shiftLeftBig(a []uint64, s int) []uint64 {
+	word := s / 64
+	bit := s % 64
+	var shifted []uint64
+	if bit == 0 {
+		shifted = __copyMag(a)
+	} else {
+		shifted = __shiftLeft(a, bit)
+	}
+	if word == 0 {
+		return shifted
+	}
+	out := make([]uint64, word+len(shifted))
+	for i := 0; i < len(shifted); i++ {
+		out[word+i] = shifted[i]
+	}
+	return __norm(out)
+}
+
+// __shiftRightBig returns a >> s for any s >= 0; __shiftRight takes
+// only s under 64.
+func __shiftRightBig(a []uint64, s int) []uint64 {
+	word := s / 64
+	bit := s % 64
+	if word >= len(a) {
+		return []uint64{}
+	}
+	rest := a[word:]
+	if bit == 0 {
+		return __copyMag(rest)
+	}
+	return __shiftRight(rest, bit)
+}
+
+// __roundQuo rounds the quotient q, whose remainder over divisor is r,
+// to nearest: up when 2*r is more than the divisor, or equal and q is
+// odd.
+func __roundQuo(q []uint64, r []uint64, divisor []uint64) []uint64 {
+	if len(r) == 0 {
+		return q.clone()
+	}
+	r2 := __shiftLeft(r, 1)
+	cmp := __cmpMag(r2, divisor)
+	odd := len(q) > 0 && (q[0]&1) == 1
+	if cmp > 0 || (cmp == 0 && odd) {
+		return __addSmall(q, 1)
+	}
+	return q.clone()
+}
+
+// __ratFloat returns |x| as a float64 with prec significand bits and
+// exponent range [emin, emax], rounded to nearest with ties to even,
+// and whether it is exact. The sign is the caller's to apply, so an
+// underflow to zero still comes back unsigned here.
+func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
+	if x.num.Sign() == 0 {
+		return 0.0, true
+	}
+	nm := __zero()
+	nm.Abs(x.num.clone())
+	d := __denOf(x)
+	e := nm.BitLen() - d.BitLen()
+	if e >= 0 {
+		sh := __fromMag(false, __shiftLeftBig(d.limbs, e))
+		if nm.Cmp(sh) < 0 {
+			e--
+		}
+	} else {
+		sh := __fromMag(false, __shiftLeftBig(nm.limbs, -e))
+		if sh.Cmp(d) < 0 {
+			e--
+		}
+	}
+	var qm []uint64
+	var rm []uint64
+	k := 0
+	if e >= emin {
+		s := (prec - 1) - e
+		var dividend []uint64
+		var divisor []uint64
+		if s >= 0 {
+			dividend = __shiftLeftBig(nm.limbs, s)
+			divisor = d.limbs.clone()
+		} else {
+			dividend = nm.limbs.clone()
+			divisor = __shiftLeftBig(d.limbs, -s)
+		}
+		qm, rm = __divModMag(dividend, divisor)
+		// An unnormalised all-zero remainder comes back as zero limbs
+		// when the division needed no normalisation shift.
+		rm = __norm(rm)
+		qm = __roundQuo(qm, rm, divisor)
+		qv := __fromMag(false, qm)
+		if qv.BitLen() == prec+1 {
+			qm = __shiftRight(qm, 1)
+			e++
+		}
+		if e > emax {
+			return math.Inf(1), false
+		}
+		k = e - (prec - 1)
+	} else {
+		dividend := __shiftLeftBig(nm.limbs, (prec-1)-emin)
+		qm, rm = __divModMag(dividend, d.limbs)
+		// An unnormalised all-zero remainder comes back as zero limbs
+		// when the division needed no normalisation shift.
+		rm = __norm(rm)
+		qm = __roundQuo(qm, rm, d.limbs)
+		k = emin - (prec - 1)
+	}
+	exact := len(rm) == 0
+	if e < emin-prec {
+		// Deep subnormal: Go reports exactness at the significand
+		// scale, ignoring the underflow to zero — exact iff the
+		// scaled quotient is a whole multiple of four, that is, x
+		// fits in prec significand bits at any exponent.
+		s2 := (prec + 1) - e
+		q2, r2 := __divModMag(__shiftLeftBig(nm.limbs, s2), d.limbs)
+		exact = len(__norm(r2)) == 0 && (q2[0]&3) == 0
+	}
+	qv := __fromMag(false, qm)
+	qu, _ := qv.Uint64()
+	v := float64(qu)
+	for k >= 40 {
+		v *= 1099511627776.0
+		k -= 40
+	}
+	for k <= -40 {
+		v /= 1099511627776.0
+		k += 40
+	}
+	for k > 0 {
+		v *= 2.0
+		k--
+	}
+	for k < 0 {
+		v /= 2.0
+		k++
+	}
+	return v, exact
+}
+
+// ---- Float ----
+
+// RoundingMode determines how a Float value is rounded to its precision.
+// The zero value is ToNearestEven.
+type RoundingMode enum {
+	ToNearestEven
+	ToNearestAway
+	ToZero
+	AwayFromZero
+	ToNegativeInf
+	ToPositiveInf
+}
+
+// Accuracy describes the rounding error of the most recent operation that
+// generated a Float, relative to the exact result.
+type Accuracy int
+
+// Below reports a result below the exact value.
+const Below Accuracy = -1
+// Exact reports a result equal to the exact value.
+const Exact Accuracy = 0
+// Above reports a result above the exact value.
+const Above Accuracy = 1
+
+// String returns "Below", "Exact" or "Above".
+func (a Accuracy) String() string {
+	if a == Below {
+		return "Below"
+	}
+	if a == Above {
+		return "Above"
+	}
+	return "Exact"
+}
+
+// MaxExp is the largest supported Float exponent, as in Go.
+const MaxExp int = 2147483647
+// MinExp is the smallest supported Float exponent, as in Go.
+const MinExp int = -2147483648
+
+// Float is a fixed-precision floating-point number:
+// sign x mantissa x 2**exp, with 0.5 <= mantissa < 1.0 for finite values.
+// The mantissa is held as exactly prec bits in limbs (top bit set) when
+// finite and nonzero, so the value is mag * 2**(exp - prec). Zero keeps
+// its sign (+0, -0); infinities keep theirs. The zero value is ready to
+// use: precision 0, mode ToNearestEven, value +0.
+type Float struct {
+	neg  bool
+	inf  bool
+	mag  []uint64 // little-endian; exactly prec bits when finite and nonzero
+	exp  int
+	prec int
+	mode int // RoundingMode, as an int so Float has a zero value
+	acc  Accuracy
+}
+
+// NewFloat returns x with precision 53, as in Go.
+func NewFloat(x float64) Float {
+	var z Float
+	z.SetPrec(53)
+	z.SetFloat64(x)
+	return z
+}
+
+// Prec returns the mantissa precision of x in bits. It may be 0 for
+// zero or infinity values.
+func (x Float) Prec() int {
+	return x.prec
+}
+
+// Mode returns the rounding mode of x.
+func (x Float) Mode() RoundingMode {
+	return __fModeFromInt(x.mode)
+}
+
+// Acc returns the accuracy of the most recent operation that
+// generated x.
+func (x Float) Acc() Accuracy {
+	return x.acc
+}
+
+// SetPrec sets z's precision to prec and returns z, rounding if the
+// mantissa cannot be represented in prec bits. SetPrec(0) maps every
+// finite value to ±0; infinities are unchanged. It panics if prec < 0.
+func (z mut Float) SetPrec(prec int) {
+	if prec < 0 {
+		panic("math/big: Float.SetPrec: negative precision")
+	}
+	z.acc = Exact
+	if prec == 0 {
+		z.prec = 0
+		if !z.inf && len(z.mag) > 0 {
+			z.acc = __fMakeAcc(z.neg)
+			z.mag = []uint64{}
+			z.exp = 0
+		}
+		return
+	}
+	old := z.prec
+	z.prec = prec
+	if z.inf || len(z.mag) == 0 {
+		return
+	}
+	if prec < old {
+		rounded, acc, adj := __fRoundTo(z.mag, prec, z.neg, z.mode, false)
+		__fCheckExp(z, rounded, z.exp+adj, acc, z.neg)
+	} else if prec > old {
+		// Shift the mantissa left to prec bits, keeping the value
+		// and the (prec-independent) exponent.
+		z.mag = __fShiftLeftBits(z.mag, prec-old)
+	}
+}
+
+// SetMode sets z's rounding mode and resets its accuracy to Exact.
+func (z mut Float) SetMode(mode RoundingMode) {
+	z.mode = __fModeInt(mode)
+	z.acc = Exact
+}
+
+// Set sets z to x, rounding to z's precision if z.prec is smaller
+// than x.prec, or adopting x.prec if z.prec is 0. Its mode is
+// unchanged; its accuracy is set to Exact.
+func (z mut Float) Set(x Float) {
+	z.acc = Exact
+	if z.prec == 0 {
+		z.prec = x.prec
+		z.neg = x.neg
+		z.inf = x.inf
+		z.mag = __copyMag(x.mag)
+		z.exp = x.exp
+		return
+	}
+	z.neg = x.neg
+	z.inf = x.inf
+	if len(x.mag) == 0 {
+		z.mag = []uint64{}
+		z.exp = 0
+		return
+	}
+	if z.prec < x.prec {
+		rounded, acc, adj := __fRoundTo(x.mag, z.prec, x.neg, z.mode, false)
+		__fCheckExp(z, rounded, x.exp+adj, acc, x.neg)
+	} else if z.prec > x.prec {
+		z.mag = __fShiftLeftBits(x.mag, z.prec-x.prec)
+		z.exp = x.exp
+	} else {
+		z.mag = __copyMag(x.mag)
+		z.exp = x.exp
+	}
+}
+
+// Copy sets z to a full copy of x, including precision, mode and
+// accuracy.
+func (z mut Float) Copy(x Float) {
+	z.prec = x.prec
+	z.mode = x.mode
+	z.acc = x.acc
+	z.neg = x.neg
+	z.inf = x.inf
+	z.mag = __copyMag(x.mag)
+	z.exp = x.exp
+}
+
+// SetInf sets z to +Inf if neg is false, -Inf if neg is true.
+func (z mut Float) SetInf(neg bool) {
+	z.inf = true
+	z.neg = neg
+	z.mag = []uint64{}
+	z.exp = 0
+	z.acc = Exact
+}
+
+// SetInt sets z to x. If z.prec is 0, it becomes max(x.BitLen(), 64).
+func (z mut Float) SetInt(x Int) {
+	bl := x.BitLen()
+	if z.prec == 0 {
+		z.prec = bl
+		if z.prec < 64 {
+			z.prec = 64
+		}
+	}
+	__fNormalise(z, x.limbs.clone(), bl, x.neg)
+}
+
+// SetInt64 sets z to x. If z.prec is 0, it becomes 64.
+func (z mut Float) SetInt64(x int64) {
+	if z.prec == 0 {
+		z.prec = 64
+	}
+	var mag []uint64
+	neg := x < 0
+	if neg {
+		mag = __magOfUint64(uint64(0) - uint64(x))
+	} else {
+		mag = __magOfUint64(uint64(x))
+	}
+	__fNormalise(z, mag, __fBitLen(mag), neg)
+}
+
+// SetUint64 sets z to x. If z.prec is 0, it becomes 64.
+func (z mut Float) SetUint64(x uint64) {
+	if z.prec == 0 {
+		z.prec = 64
+	}
+	mag := __magOfUint64(x)
+	__fNormalise(z, mag, __fBitLen(mag), false)
+}
+
+// SetFloat64 sets z to x. If z.prec is 0, it becomes 53.
+// It panics on NaN, as in Go.
+func (z mut Float) SetFloat64(x float64) {
+	if z.prec == 0 {
+		z.prec = 53
+	}
+	bits := ptr_load(ptr_cast[uint64](ptr_cast[byte](ptr_of(x))))
+	neg := bits>>63 != 0
+	expField := int((bits >> 52) & 0x7ff)
+	frac := bits & ((uint64(1) << 52) - 1)
+	if expField == 0x7ff && frac != 0 {
+		panic("math/big: Float.SetFloat64(NaN)")
+	}
+	z.acc = Exact
+	if expField == 0x7ff {
+		z.inf = true
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		return
+	}
+	if expField == 0 && frac == 0 {
+		z.inf = false
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		return
+	}
+	if expField == 0 {
+		// Subnormal: value is frac * 2**-1074.
+		__fNormalise(z, []uint64{frac}, __fBitLen([]uint64{frac})-1074, neg)
+		return
+	}
+	__fNormalise(z, []uint64{frac | (uint64(1) << 52)}, expField-1022, neg)
+}
+
+// SetString sets z to the value of s, as in Go's Float.SetString:
+// base 0, decimal with an optional exponent, or a 0x/0b/0o prefix
+// with a binary exponent. It returns Err for text it can't read.
+func (z mut Float) SetString(s string) Result[Float] {
+	return z.__parse(s, 0)
+}
+
+// Parse sets z to the value of s in the given base (0, 2, 8, 10 or
+// 16) and returns whether it was accepted. It returns Err for any
+// other base or for text it can't read.
+func (z mut Float) Parse(s string, base int) Result[Float] {
+	return z.__parse(s, base)
+}
+
+// Add sets z to x+y, rounded to z's precision (adopting the larger
+// operand precision if z.prec is 0). It panics on addition of
+// infinities with opposite signs, as in Go.
+func (z mut Float) Add(x Float, y Float) {
+	__fAdoptPrec(z, x, y)
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		__fAddFinite(z, x, y, false)
+		return
+	}
+	if x.inf && y.inf && x.neg != y.neg {
+		panic("math/big: Float.Add: addition of infinities with opposite signs")
+	}
+	if len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf {
+		z.inf = false
+		z.neg = x.neg && y.neg
+		z.mag = []uint64{}
+		z.exp = 0
+		z.acc = Exact
+		return
+	}
+	if x.inf || (len(y.mag) == 0 && !y.inf) {
+		z.Set(x)
+		return
+	}
+	z.Set(y)
+}
+
+// Sub sets z to x-y, rounded to z's precision (adopting the larger
+// operand precision if z.prec is 0). It panics on subtraction of
+// infinities with equal signs, as in Go.
+func (z mut Float) Sub(x Float, y Float) {
+	__fAdoptPrec(z, x, y)
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		__fAddFinite(z, x, y, true)
+		return
+	}
+	if x.inf && y.inf && x.neg == y.neg {
+		panic("math/big: Float.Sub: subtraction of infinities with equal signs")
+	}
+	if len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf {
+		z.inf = false
+		z.neg = x.neg && !y.neg
+		z.mag = []uint64{}
+		z.exp = 0
+		z.acc = Exact
+		return
+	}
+	if x.inf || (len(y.mag) == 0 && !y.inf) {
+		z.Set(x)
+		return
+	}
+	z.Neg(y)
+}
+
+// Mul sets z to x*y, rounded to z's precision (adopting the larger
+// operand precision if z.prec is 0). It panics on multiplication of
+// zero with infinity, as in Go.
+func (z mut Float) Mul(x Float, y Float) {
+	__fAdoptPrec(z, x, y)
+	neg := x.neg != y.neg
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		mag := __mulMag(x.mag, y.mag)
+		s := (x.exp - x.prec) + (y.exp - y.prec)
+		__fNormalise(z, mag, __fBitLen(mag)+s, neg)
+		return
+	}
+	z.acc = Exact
+	if (len(x.mag) == 0 && !x.inf && y.inf) || (x.inf && len(y.mag) == 0 && !y.inf) {
+		panic("math/big: Float.Mul: multiplication of zero with infinity")
+	}
+	if x.inf || y.inf {
+		z.inf = true
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		return
+	}
+	z.inf = false
+	z.neg = neg
+	z.mag = []uint64{}
+	z.exp = 0
+}
+
+// Quo sets z to x/y, rounded to z's precision (adopting the larger
+// operand precision if z.prec is 0). Division by zero yields an
+// infinity, as in Go; it panics on zero by zero or infinity by
+// infinity.
+func (z mut Float) Quo(x Float, y Float) {
+	__fAdoptPrec(z, x, y)
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		__fQuoFinite(z, x, y)
+		return
+	}
+	z.acc = Exact
+	neg := x.neg != y.neg
+	if (len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf) || (x.inf && y.inf) {
+		panic("math/big: Float.Quo: division of zero by zero or infinity by infinity")
+	}
+	if (len(x.mag) == 0 && !x.inf) || y.inf {
+		z.inf = false
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		return
+	}
+	z.inf = true
+	z.neg = neg
+	z.mag = []uint64{}
+	z.exp = 0
+}
+
+// Neg sets z to -x.
+func (z mut Float) Neg(x Float) {
+	z.Set(x)
+	z.neg = !z.neg
+}
+
+// Abs sets z to |x|.
+func (z mut Float) Abs(x Float) {
+	z.Set(x)
+	z.neg = false
+}
+
+// Sign returns -1, 0 or 1 as x is negative, zero or positive.
+// Infinities return ±1; signed zero returns 0.
+func (x Float) Sign() int {
+	if len(x.mag) == 0 && !x.inf {
+		return 0
+	}
+	if x.neg {
+		return -1
+	}
+	return 1
+}
+
+// Signbit reports whether x is negative, including -0 and -Inf.
+func (x Float) Signbit() bool {
+	return x.neg
+}
+
+// IsInf reports whether x is infinite.
+func (x Float) IsInf() bool {
+	return x.inf
+}
+
+// IsInt reports whether x is an integer.
+func (x Float) IsInt() bool {
+	if x.inf {
+		return false
+	}
+	if len(x.mag) == 0 {
+		return true
+	}
+	if x.exp <= 0 {
+		return false
+	}
+	return x.prec <= x.exp || x.MinPrec() <= x.exp
+}
+
+// MinPrec returns the minimum precision required to represent x
+// exactly: 0 for zero or infinity.
+func (x Float) MinPrec() int {
+	if len(x.mag) == 0 || x.inf {
+		return 0
+	}
+	return __fBitLen(x.mag) - __fTrailingZeros(x.mag)
+}
+
+// Cmp reports -1, 0 or 1 as x is less than, equal to or greater
+// than y.
+func (x Float) Cmp(y Float) int {
+	if x.inf || y.inf {
+		if x.inf && y.inf {
+			if x.neg == y.neg {
+				return 0
+			}
+			if x.neg {
+				return -1
+			}
+			return 1
+		}
+		if x.inf {
+			if x.neg {
+				return -1
+			}
+			return 1
+		}
+		if y.neg {
+			return 1
+		}
+		return -1
+	}
+	if len(x.mag) == 0 && len(y.mag) == 0 {
+		return 0
+	}
+	if len(x.mag) == 0 {
+		if y.neg {
+			return 1
+		}
+		return -1
+	}
+	if len(y.mag) == 0 {
+		if x.neg {
+			return -1
+		}
+		return 1
+	}
+	if x.neg != y.neg {
+		if x.neg {
+			return -1
+		}
+		return 1
+	}
+	c := __fCmpMagScaled(x, y)
+	if x.neg {
+		return -c
+	}
+	return c
+}
+
+// Int64 returns the truncated value of x as an int64, and the
+// accuracy of that conversion, as in Go.
+func (x Float) Int64() (int64, Accuracy) {
+	if x.inf {
+		if x.neg {
+			return -9223372036854775808, Above
+		}
+		return 9223372036854775807, Below
+	}
+	if len(x.mag) == 0 {
+		return 0, Exact
+	}
+	if x.exp <= 0 {
+		return 0, __fMakeAcc(x.neg)
+	}
+	if x.exp <= 63 {
+		u := __fTruncUint(x)
+		if x.MinPrec() <= x.exp {
+			if x.neg {
+				return -int(u), Exact
+			}
+			return int(u), Exact
+		}
+		if x.neg {
+			return -int(u), Above
+		}
+		return int(u), Below
+	}
+	if x.neg {
+		if x.exp == 64 && x.MinPrec() == 1 {
+			return -9223372036854775808, Exact
+		}
+		return -9223372036854775808, Above
+	}
+	return 9223372036854775807, Below
+}
+
+// Uint64 returns the truncated value of x as a uint64, and the
+// accuracy of that conversion, as in Go.
+func (x Float) Uint64() (uint64, Accuracy) {
+	if x.inf {
+		if x.neg {
+			return 0, Above
+		}
+		return 18446744073709551615, Below
+	}
+	if x.neg && len(x.mag) > 0 {
+		return 0, Above
+	}
+	if len(x.mag) == 0 {
+		return 0, Exact
+	}
+	if x.exp <= 0 {
+		return 0, Below
+	}
+	if x.exp <= 64 {
+		u := __fTruncUint(x)
+		if x.MinPrec() <= 64 {
+			return u, Exact
+		}
+		return u, Below
+	}
+	return 18446744073709551615, Below
+}
+
+// Float32 returns the float32 value nearest to x, rounded to
+// nearest even, and the accuracy of the conversion, as in Go.
+func (x Float) Float32() (float32, Accuracy) {
+	bits, acc := __fToBits(x, 23, 127, 32)
+	var f float32
+	ptr_store(ptr_cast[uint32](ptr_cast[byte](ptr_of(f))), uint32(bits))
+	return f, acc
+}
+
+// Float64 returns the float64 value nearest to x, rounded to
+// nearest even, and the accuracy of the conversion, as in Go.
+func (x Float) Float64() (float64, Accuracy) {
+	bits, acc := __fToBits(x, 52, 1023, 64)
+	var f float64
+	ptr_store(ptr_cast[uint64](ptr_cast[byte](ptr_of(f))), bits)
+	return f, acc
+}
+
+// MantExp returns the mantissa of x in [0.5, 1.0) and the exponent
+// exp such that x = mant * 2**exp, as in Go. The mantissa is a copy
+// of x with its exponent set to 0.
+func (x Float) MantExp() (Float, int) {
+	var m Float
+	m.Copy(x)
+	exp := 0
+	if len(x.mag) > 0 && !x.inf {
+		exp = x.exp
+		m.exp = 0
+	}
+	return m, exp
+}
+
+// SetMantExp sets z to mant * 2**exp, as in Go: it copies mant,
+// then shifts the exponent. An exponent outside MinExp..MaxExp
+// yields an infinity or a signed zero, as in Go.
+func (z mut Float) SetMantExp(mant Float, exp int) {
+	z.Copy(mant)
+	if len(mant.mag) == 0 || mant.inf {
+		return
+	}
+	newExp := mant.exp + exp
+	if newExp > MaxExp {
+		z.inf = true
+		z.neg = mant.neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if mant.neg {
+			z.acc = Below
+		} else {
+			z.acc = Above
+		}
+		return
+	}
+	if newExp < MinExp {
+		z.inf = false
+		z.neg = mant.neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if mant.neg {
+			z.acc = Above
+		} else {
+			z.acc = Below
+		}
+		return
+	}
+	z.exp = newExp
+	z.acc = Exact
+}
+
+// String returns x like Text('g', 10), as in Go.
+func (x Float) String() string {
+	return x.Text('g', 10)
+}
+
+// Text returns x in format 'b', 'e', 'f', 'g' or 'x'. For 'e',
+// 'f' and 'g', prec is the number of digits after the decimal
+// point, or of significant digits for 'g'; prec == -1 gives the
+// shortest representation that round-trips at x's precision. For
+// 'x', prec is the number of hexadecimal digits after the point,
+// or -1 for the fewest needed. For 'b', prec is ignored: the
+// mantissa is printed as a decimal integer in x.prec bits, as in
+// Go. It panics for any other format, or for prec < -1.
+func (x Float) Text(format byte, prec int) string {
+	if prec < -1 {
+		panic("math/big: Float.Text: negative precision")
+	}
+	switch format {
+	case 'b', 'e', 'f', 'g', 'x':
+	default:
+		panic("math/big: Float.Text: unknown format")
+	}
+	if x.inf {
+		if x.neg {
+			return "-Inf"
+		}
+		return "+Inf"
+	}
+	if x.neg {
+		return "-" + x.__textFinite(format, prec)
+	}
+	return x.__textFinite(format, prec)
+}
+
+// AppendText appends x in 'g' format at precision -1 to b, as in Go,
+// and returns the extended slice.
+func (x Float) AppendText(b []byte) []byte {
+	return __fAppendStr(b, x.Text('g', -1))
 }
 
 // ---- helpers ----
@@ -770,9 +2063,9 @@ func __divmod128(hi uint64, lo uint64, d uint64) (uint64, uint64, bool) {
 	for bit := 127; bit >= 0; bit-- {
 		var b uint64
 		if bit >= 64 {
-			b = hi >> uint64(bit-64) & 1
+			b = (hi >> uint64(bit-64)) & 1
 		} else {
-			b = lo >> uint64(bit) & 1
+			b = (lo >> uint64(bit)) & 1
 		}
 		carry := rem_lo >> 63
 		rem_lo = rem_lo<<1 | b
@@ -966,4 +2259,1155 @@ func __randBelow(r mut rand.Rand, n Int) Int {
 const __smallPrimes = []int{
 	2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67,
 	71, 73, 79, 83, 89, 97,
+}
+
+// ---- Float helpers ----
+
+// __fBitLen is the number of bits in a magnitude: 0 for empty.
+func __fBitLen(a []uint64) int {
+	n := len(a)
+	if n == 0 {
+		return 0
+	}
+	top := a[n-1]
+	bits := 0
+	for top != 0 {
+		top >>= 1
+		bits++
+	}
+	return 64*(n-1) + bits
+}
+
+// __fTrailingZeros counts zero bits at the low end of a magnitude.
+func __fTrailingZeros(a []uint64) int {
+	n := 0
+	for i := 0; i < len(a); i++ {
+		if a[i] != 0 {
+			w := a[i]
+			for w&(1<<0) == 0 {
+				w >>= 1
+				n++
+			}
+			return n
+		}
+		n += 64
+	}
+	return n
+}
+
+// __fBit returns bit pos (0 = least significant) of a magnitude.
+func __fBit(a []uint64, pos int) uint64 {
+	if pos/64 >= len(a) {
+		return 0
+	}
+	return (a[pos/64] >> uint(pos%64)) & 1
+}
+
+// __fShiftLeftBits shifts a magnitude left by s bits (s >= 0).
+// It handles shifts of any size, unlike __shiftLeft, which only
+// takes s < 64. Every shift below is parenthesised: & and <<
+// share precedence, so a bare x&1<<63 would test parity.
+func __fShiftLeftBits(a []uint64, s int) []uint64 {
+	if s == 0 {
+		return __copyMag(a)
+	}
+	limbs := s / 64
+	bits := s % 64
+	out := make([]uint64, len(a)+limbs+1)
+	if bits == 0 {
+		for i := 0; i < len(a); i++ {
+			out[i+limbs] = a[i]
+		}
+	} else {
+		carry := uint64(0)
+		for i := 0; i < len(a); i++ {
+			out[i+limbs] = (a[i] << uint(bits)) | carry
+			carry = a[i] >> uint(64-bits)
+		}
+		out[len(a)+limbs] = carry
+	}
+	return __norm(out)
+}
+
+// __fShiftRightBits shifts a magnitude right by s bits (s >= 0),
+// returning the truncated magnitude and whether any discarded bit
+// was set.
+func __fShiftRightBits(a []uint64, s int) ([]uint64, bool) {
+	if s == 0 {
+		return __copyMag(a), false
+	}
+	sticky := false
+	for pos := 0; pos < s-1 && pos < __fBitLen(a); pos++ {
+		if __fBit(a, pos) != 0 {
+			sticky = true
+			break
+		}
+	}
+	if s >= __fBitLen(a) {
+		return []uint64{}, sticky
+	}
+	limbs := s / 64
+	bits := s % 64
+	out := make([]uint64, len(a)-limbs)
+	for i := 0; i < len(out); i++ {
+		src := i + limbs
+		lo := a[src] >> uint(bits)
+		if bits != 0 && src+1 < len(a) {
+			lo |= a[src+1] << uint(64-bits)
+		}
+		out[i] = lo
+	}
+	return __norm(out), sticky
+}
+
+// __fMakeAcc is the accuracy of truncating toward zero: Below for
+// a positive value, Above for a negative one.
+func __fMakeAcc(neg bool) Accuracy {
+	if neg {
+		return Above
+	}
+	return Below
+}
+
+// __fModeInt and __fModeFromInt translate between the
+// RoundingMode enum and the int stored in a Float.
+func __fModeInt(mode RoundingMode) int {
+	switch mode {
+	case RoundingMode.ToNearestEven:
+		return 0
+	case RoundingMode.ToNearestAway:
+		return 1
+	case RoundingMode.ToZero:
+		return 2
+	case RoundingMode.AwayFromZero:
+		return 3
+	case RoundingMode.ToNegativeInf:
+		return 4
+	case RoundingMode.ToPositiveInf:
+		return 5
+	}
+	return 0
+}
+
+func __fModeFromInt(i int) RoundingMode {
+	if i == 1 {
+		return RoundingMode.ToNearestAway
+	}
+	if i == 2 {
+		return RoundingMode.ToZero
+	}
+	if i == 3 {
+		return RoundingMode.AwayFromZero
+	}
+	if i == 4 {
+		return RoundingMode.ToNegativeInf
+	}
+	if i == 5 {
+		return RoundingMode.ToPositiveInf
+	}
+	return RoundingMode.ToNearestEven
+}
+
+// __fRoundTo rounds a magnitude of at least prec bits down to
+// prec bits under mode, returning the rounded magnitude, the
+// accuracy, and whether rounding carried out of the top bit (in
+// which case the caller adds 1 to the exponent). extraSticky
+// records a fractional remainder beyond the magnitude's bits
+// (used by division); it is only consulted when drop > 0.
+func __fRoundTo(mag []uint64, prec int, neg bool, mode int, extraSticky bool) ([]uint64, Accuracy, int) {
+	bl := __fBitLen(mag)
+	drop := bl - prec
+	if drop <= 0 {
+		return __copyMag(mag), Exact, 0
+	}
+	trunc, sticky := __fShiftRightBits(mag, drop)
+	sticky = sticky || extraSticky
+	rbit := __fBit(mag, drop-1)
+	inc := false
+	if rbit != 0 || sticky {
+		if mode == 0 {
+			inc = rbit != 0 && (sticky || __fBit(trunc, 0) != 0)
+		} else if mode == 1 {
+			inc = rbit != 0
+		} else if mode == 2 {
+			// ToZero: truncate
+		} else if mode == 3 {
+			inc = true
+		} else if mode == 4 {
+			inc = neg
+		} else if mode == 5 {
+			inc = !neg
+		}
+	}
+	acc := Exact
+	if rbit != 0 || sticky {
+		if inc {
+			if neg {
+				acc = Below
+			} else {
+				acc = Above
+			}
+		} else if neg {
+			acc = Above
+		} else {
+			acc = Below
+		}
+	}
+	if inc {
+		trunc = __addSmall(trunc, 1)
+		if __fBitLen(trunc) > prec {
+			trunc = __shiftRight(trunc, 1)
+			return trunc, acc, 1
+		}
+	}
+	return trunc, acc, 0
+}
+
+// __fStore writes a finite value into z, preserving prec and mode.
+func __fStore(z mut Float, mag []uint64, exp int, acc Accuracy, neg bool) {
+	z.neg = neg
+	z.inf = false
+	z.mag = mag.clone()
+	z.exp = exp
+	z.acc = acc
+}
+
+// __fCheckExp stores a finite value, or an infinity on overflow
+// or a signed zero on underflow, as in Go.
+func __fCheckExp(z mut Float, mag []uint64, exp int, acc Accuracy, neg bool) {
+	if exp > MaxExp {
+		z.inf = true
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if neg {
+			z.acc = Below
+		} else {
+			z.acc = Above
+		}
+		return
+	}
+	if exp < MinExp {
+		z.inf = false
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if neg {
+			z.acc = Above
+		} else {
+			z.acc = Below
+		}
+		return
+	}
+	__fStore(z, mag, exp, acc, neg)
+}
+
+// __fNormalise stores mag * 2**(exp - bitLen(mag)) in z, shifting
+// or rounding the mantissa to z.prec bits. exp is the MantExp
+// exponent and does not move when the mantissa is shifted left.
+func __fNormalise(z mut Float, mag []uint64, exp int, neg bool) {
+	if len(mag) == 0 {
+		z.inf = false
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		z.acc = Exact
+		return
+	}
+	bl := __fBitLen(mag)
+	// Range-check before shifting: an out-of-range exponent is
+	// an infinity or a signed zero, as in Go.
+	if exp > MaxExp {
+		z.inf = true
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if neg {
+			z.acc = Below
+		} else {
+			z.acc = Above
+		}
+		return
+	}
+	if exp < MinExp {
+		z.inf = false
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		if neg {
+			z.acc = Above
+		} else {
+			z.acc = Below
+		}
+		return
+	}
+	if bl < z.prec {
+		__fStore(z, __fShiftLeftBits(mag, z.prec-bl), exp, Exact, neg)
+		return
+	}
+	if bl > z.prec {
+		rounded, acc, adj := __fRoundTo(mag, z.prec, neg, z.mode, false)
+		__fCheckExp(z, rounded, exp+adj, acc, neg)
+		return
+	}
+	__fStore(z, __copyMag(mag), exp, Exact, neg)
+}
+
+// __fAdoptPrec adopts the larger operand precision when z.prec
+// is 0, as in Go.
+func __fAdoptPrec(z mut Float, x Float, y Float) {
+	if z.prec == 0 {
+		if x.prec > y.prec {
+			z.prec = x.prec
+		} else {
+			z.prec = y.prec
+		}
+	}
+}
+
+// __fCmpMagScaled compares the magnitudes of two finite Floats,
+// returning -1, 0 or 1.
+func __fCmpMagScaled(x Float, y Float) int {
+	if x.exp != y.exp {
+		if x.exp < y.exp {
+			return -1
+		}
+		return 1
+	}
+	if x.prec == y.prec {
+		return __cmpMag(x.mag, y.mag)
+	}
+	if x.prec < y.prec {
+		return __cmpMag(__fShiftLeftBits(x.mag, y.prec-x.prec), y.mag)
+	}
+	return __cmpMag(x.mag, __fShiftLeftBits(y.mag, x.prec-y.prec))
+}
+
+// __fAddFinite sets z to x+y (sub == false) or x-y (sub == true),
+// for finite nonzero operands. It assumes __fAdoptPrec has run.
+func __fAddFinite(z mut Float, x Float, y Float, sub bool) {
+	sx := x.exp - x.prec
+	sy := y.exp - y.prec
+	s := sx
+	if sy < s {
+		s = sy
+	}
+	mx := __fShiftLeftBits(x.mag, sx-s)
+	my := __fShiftLeftBits(y.mag, sy-s)
+	// x - y is x + (-y).
+	yneg := y.neg
+	if sub {
+		yneg = !y.neg
+	}
+	var mag []uint64
+	neg := x.neg
+	if x.neg == yneg {
+		mag = __addMag(mx, my)
+	} else if __cmpMag(mx, my) >= 0 {
+		mag = __subMag(mx, my)
+	} else {
+		mag = __subMag(my, mx)
+		neg = yneg
+	}
+	if len(mag) == 0 {
+		// Exact cancellation of finite values: +0, or -0 in
+		// ToNegativeInf mode.
+		z.inf = false
+		z.neg = z.mode == 4
+		z.mag = []uint64{}
+		z.exp = 0
+		z.acc = Exact
+		return
+	}
+	__fNormalise(z, mag, __fBitLen(mag)+s, neg)
+}
+
+// __fQuoFinite sets z to x/y for finite nonzero operands, using
+// __divModMag with one or two guard bits so the rounding decision
+// is exact. It assumes __fAdoptPrec has run.
+func __fQuoFinite(z mut Float, x Float, y Float) {
+	prec := z.prec
+	neg := x.neg != y.neg
+	k := prec - (x.prec - y.prec) + 1
+	var num []uint64
+	var den []uint64
+	if k >= 0 {
+		num = __fShiftLeftBits(x.mag, k)
+		den = __copyMag(y.mag)
+	} else {
+		num = __copyMag(x.mag)
+		den = __fShiftLeftBits(y.mag, -k)
+	}
+	q, r := __divModMag(num, den)
+	drop := __fBitLen(q) - prec
+	rounded, acc, adj := __fRoundTo(q, prec, neg, z.mode, len(r) > 0)
+	exp := (x.exp - x.prec) - (y.exp - y.prec) - k + drop + prec + adj
+	__fCheckExp(z, rounded, exp, acc, neg)
+}
+
+// __fTruncUint truncates a finite Float with 0 < exp <= 64 to a
+// uint64.
+func __fTruncUint(x Float) uint64 {
+	if x.exp >= x.prec {
+		// The value is an integer with exp bits.
+		shifted := __fShiftLeftBits(x.mag, x.exp-x.prec)
+		return shifted[0]
+	}
+	trunc, _ := __fShiftRightBits(x.mag, x.prec-x.exp)
+	if len(trunc) == 0 {
+		return 0
+	}
+	return trunc[0]
+}
+
+// __fToBits converts x to the bits of a floating-point type with
+// mbits fraction bits and the given exponent bias, rounding to
+// nearest even, as Go's Float32 and Float64 do. It returns the
+// bits and the accuracy.
+func __fToBits(x Float, mbits int, bias int, fbits int) (uint64, Accuracy) {
+	sign := uint64(0)
+	if x.neg {
+		sign = uint64(1) << uint(fbits-1)
+	}
+	expAll := (uint64(1) << uint(fbits-mbits-1)) - 1
+	if x.inf {
+		return sign | (expAll << uint(mbits)), Exact
+	}
+	if len(x.mag) == 0 {
+		return sign, Exact
+	}
+	emin := 1 - bias
+	emax := bias
+	e := x.exp - 1
+	p := mbits + 1
+	if e < emin {
+		p = mbits + 1 - emin + e
+	}
+	if p < 0 {
+		if x.neg {
+			return sign, Above
+		}
+		return 0, Below
+	}
+	if p == 0 {
+		// The value is in [0.5, 1) ulp of the smallest
+		// subnormal: round to 0 or 1 ulp, to nearest even.
+		bl := __fBitLen(x.mag)
+		sticky := false
+		if bl >= 2 {
+			sticky = __fBit(x.mag, bl-2) != 0
+		}
+		if bl > 1 {
+			_, lowSticky := __fShiftRightBits(x.mag, bl-1)
+			sticky = sticky || lowSticky
+		}
+		inc := sticky
+		if inc {
+			if x.neg {
+				return sign | 1, Below
+			}
+			return 1, Above
+		}
+		if x.neg {
+			return sign, Above
+		}
+		return 0, Below
+	}
+	if e > emax {
+		if x.neg {
+			return sign | (expAll << uint(mbits)), Below
+		}
+		return expAll << uint(mbits), Above
+	}
+	var rounded []uint64
+	var acc Accuracy
+	var adj int
+	if p < x.prec {
+		rounded, acc, adj = __fRoundTo(x.mag, p, x.neg, 0, false)
+	} else if p > x.prec {
+		rounded = __fShiftLeftBits(x.mag, p-x.prec)
+		acc = Exact
+	} else {
+		rounded = __copyMag(x.mag)
+		acc = Exact
+	}
+	if adj == 1 {
+		// Rounding carried up to the next power of two.
+		e++
+		if e > emax {
+			if x.neg {
+				return sign | (expAll << uint(mbits)), Below
+			}
+			return expAll << uint(mbits), Above
+		}
+	}
+	if e >= emin {
+		expField := uint64(e + bias)
+		frac := rounded[0] - (uint64(1) << uint(p-1))
+		return sign | (expField << uint(mbits)) | frac, acc
+	}
+	// Subnormal: the rounded mantissa is the fraction field,
+	// shifted back by the carry adjustment.
+	return sign | (rounded[0] << uint(adj)), acc
+}
+
+// ---- Float parsing ----
+
+// __fDigitInBase returns the value of c as a digit in base b, or
+// 99 when c is not a digit at all.
+func __fDigitInBase(c byte, b int) uint64 {
+	d := __digit(c)
+	if d >= uint64(b) {
+		return 99
+	}
+	return d
+}
+
+// __parse sets z to the value of s in base (0, 2, 8, 10 or 16)
+// and returns z, or an Err. It follows Go's Float.Parse.
+func (z mut Float) __parse(s string, base int) Result[Float] {
+	if base != 0 && base != 2 && base != 8 && base != 10 && base != 16 {
+		return Err(errorf("math/big: Float.Parse: base %d out of range", base))
+	}
+	if s == "Inf" || s == "inf" {
+		z.SetInf(false)
+		return Ok(z.clone())
+	}
+	if len(s) == 4 && (s[0] == '+' || s[0] == '-') && (s[1:] == "Inf" || s[1:] == "inf") {
+		z.SetInf(s[0] == '-')
+		return Ok(z.clone())
+	}
+	prec := z.prec
+	if prec == 0 {
+		prec = 64
+	}
+	n := len(s)
+	i := 0
+	neg := false
+	if n > 0 && (s[0] == '-' || s[0] == '+') {
+		neg = s[0] == '-'
+		i = 1
+	}
+	b := base
+	prefix := false
+	if b == 0 {
+		b = 10
+		if i+1 < n && s[i] == '0' {
+			prefix = true
+			switch s[i+1] | 32 {
+			case 'x':
+				b = 16
+				i += 2
+			case 'b':
+				b = 2
+				i += 2
+			case 'o':
+				b = 8
+				i += 2
+			}
+		}
+	}
+	// Mantissa digits, with an optional radix point.
+	var mag []uint64
+	mag = []uint64{}
+	ndigits := 0
+	fcount := 0
+	lastDigit := prefix
+	seenPoint := false
+	for ; i < n; i++ {
+		c := s[i]
+		if c == '_' {
+			if base != 0 || !lastDigit || i+1 >= n || __digit(s[i+1]) >= 36 {
+				return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
+			}
+			lastDigit = false
+			continue
+		}
+		if c == '.' && !seenPoint {
+			seenPoint = true
+			lastDigit = false
+			continue
+		}
+		d := __fDigitInBase(c, b)
+		if d == 99 {
+			break
+		}
+		if seenPoint {
+			fcount++
+		}
+		mag = __addSmall(__mulMagSmall(mag, uint64(b)), d)
+		ndigits++
+		lastDigit = true
+	}
+	if ndigits == 0 {
+		return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
+	}
+	// Exponent: 'e' or 'p', with decimal digits. A 'p'
+	// exponent is binary, an 'e' exponent decimal. Underscores
+	// between digits are allowed in base 0 only, as in Go.
+	fracExp2 := -fcount
+	if b == 8 {
+		fracExp2 = -3 * fcount
+	} else if b == 16 {
+		fracExp2 = -4 * fcount
+	}
+	exp2 := fracExp2
+	exp5 := 0
+	if b == 10 {
+		exp5 = -fcount
+	}
+	if i < n && ((s[i] | 32) == 'e' || (s[i] | 32) == 'p') {
+		isP := (s[i] | 32) == 'p'
+		i++
+		esign := 1
+		if i < n && (s[i] == '-' || s[i] == '+') {
+			if s[i] == '-' {
+				esign = -1
+			}
+			i++
+		}
+		estart := i
+		expVal := 0
+		for ; i < n; i++ {
+			if s[i] == '_' {
+				if base != 0 || i == estart || i+1 >= n || s[i+1] < '0' || s[i+1] > '9' {
+					return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
+				}
+				continue
+			}
+			if s[i] < '0' || s[i] > '9' {
+				break
+			}
+			expVal = expVal*10 + int(s[i]-'0')
+			if expVal > 4000000000 {
+				expVal = 4000000000
+			}
+		}
+		if i == estart {
+			return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
+		}
+		expVal *= esign
+		if isP {
+			exp2 += expVal
+		} else {
+			exp2 += expVal
+			if b == 10 {
+				exp5 += expVal
+			}
+		}
+	}
+	if i != n {
+		return Err(errorf("math/big: Float.Parse: invalid syntax %q", s))
+	}
+	if len(mag) == 0 {
+		// Zero, with the sign preserved.
+		z.prec = prec
+		z.inf = false
+		z.neg = neg
+		z.mag = []uint64{}
+		z.exp = 0
+		z.acc = Exact
+		return Ok(z.clone())
+	}
+	// Range-check the MantExp exponent before applying 5**exp5,
+	// as in Go: an out-of-range exponent is an Err, not an Inf.
+	mantExp := __fBitLen(mag) + exp2
+	if mantExp > MaxExp || mantExp < MinExp {
+		return Err(errorf("math/big: Float.Parse: exponent overflow"))
+	}
+	z.prec = prec
+	if exp5 == 0 {
+		__fNormalise(z, mag, mantExp, neg)
+		return Ok(z.clone())
+	}
+	// Apply 5**exp5 at prec+64 bits via binary exponentiation,
+	// then round to prec, as in Go.
+	wide := prec + 64
+	var w Float
+	w.SetPrec(wide)
+	__fNormalise(w, mag.clone(), mantExp, neg)
+	w.mode = z.mode
+	if exp5 < 0 {
+		w.Quo(w.clone(), __fPow5(-exp5, wide).clone())
+	} else {
+		w.Mul(w.clone(), __fPow5(exp5, wide).clone())
+	}
+	w.SetPrec(prec)
+	z.Copy(w)
+	return Ok(z.clone())
+}
+
+// __fPow5 returns 5**n at the given precision, by binary
+// exponentiation. n must not be negative.
+func __fPow5(n int, prec int) Float {
+	var r Float
+	r.SetPrec(prec)
+	r.SetInt64(1)
+	var base Float
+	base.SetPrec(prec)
+	base.SetInt64(5)
+	m := n
+	for m > 0 {
+		if m&1 == 1 {
+			r.Mul(r.clone(), base.clone())
+		}
+		m >>= 1
+		if m > 0 {
+			base.Mul(base.clone(), base.clone())
+		}
+	}
+	return r
+}
+
+// ---- Float Text ----
+
+// __textFinite formats a finite value, without its sign. The
+// caller has handled infinity and added the sign.
+func (x Float) __textFinite(format byte, prec int) string {
+	if len(x.mag) == 0 {
+		switch format {
+		case 'e':
+			if prec <= 0 {
+				return "0e+00"
+			}
+			out := []byte{'0', '.'}
+			for j := 0; j < prec; j++ {
+				out.append('0')
+			}
+			return string(__fAppendStr(out, "e+00"))
+		case 'f':
+			if prec <= 0 {
+				return "0"
+			}
+			out := []byte{'0', '.'}
+			for j := 0; j < prec; j++ {
+				out.append('0')
+			}
+			return string(out)
+		case 'g':
+			if prec < 0 {
+				return "0"
+			}
+			return "0"
+		case 'x':
+			if prec <= 0 {
+				return "0x0p+00"
+			}
+			out := []byte{'0', 'x', '0', '.'}
+			for j := 0; j < prec; j++ {
+				out.append('0')
+			}
+			return string(__fAppendStr(out, "p+00"))
+		case 'b':
+			return "0"
+		}
+		return "0"
+	}
+	if format == 'b' {
+		// The mantissa as a decimal integer in x.prec bits,
+		// with a binary exponent, as in Go.
+		intVal := __fIntOfMag(x.mag)
+		return intVal.Text(10) + "p" + __fExpSign(x.exp-x.prec)
+	}
+	if format == 'x' {
+		return x.__textHex(prec)
+	}
+	// Decimal formats go through an exact digit string.
+	digits, decExp := __fDecimalDigits(x)
+	switch format {
+	case 'f':
+		if prec < 0 {
+			rd, rde := __fRoundShortest(x)
+			p := -rde
+			if p < 0 {
+				p = 0
+			}
+			return __fFormatF(rd, rde, p)
+		}
+		return __fFormatF(digits, decExp, prec)
+	case 'e':
+		if prec < 0 {
+			rd, rde := __fRoundShortest(x)
+			return __fFormatE(rd, rde, len(rd)-1)
+		}
+		return __fFormatE(digits, decExp, prec)
+	default: // 'g'
+		if prec < 0 {
+			rd, rde := __fRoundShortest(x)
+			dexp := rde + len(rd) - 1
+			if dexp < -4 || dexp >= 6 {
+				return __fFormatEFromSig(rd, rde, len(rd)-1)
+			}
+			return __fFormatFFromSig(rd, rde, len(rd))
+		}
+		p := prec
+		if p == 0 {
+			p = 1
+		}
+		rounded, exp := __fRoundSig(digits, decExp, p)
+		dexp := exp + len(rounded) - 1
+		if dexp < -4 || dexp >= p {
+			return __fFormatEFromSig(rounded, exp, p-1)
+		}
+		return __fFormatFFromSig(rounded, exp, p)
+	}
+}
+
+// __fAppendStr appends the bytes of s to out.
+func __fAppendStr(out []byte, s string) []byte {
+	r := out.clone()
+	for i := 0; i < len(s); i++ {
+		r.append(s[i])
+	}
+	return r
+}
+
+// __fIntOfMag returns the magnitude as an Int.
+func __fIntOfMag(mag []uint64) Int {
+	return __fromMag(false, mag)
+}
+
+// __fExpSign formats an exponent with an explicit sign.
+func __fExpSign(e int) string {
+	if e >= 0 {
+		return "+" + __fIntOfMag([]uint64{uint64(e)}).Text(10)
+	}
+	return "-" + __fIntOfMag([]uint64{uint64(-e)}).Text(10)
+}
+
+// __fDecimalDigits returns the exact decimal digits of a finite
+// nonzero Float: digits (no trailing zeros) and decExp, such that
+// the value is digits * 10**decExp.
+func __fDecimalDigits(x Float) ([]byte, int) {
+	shift := x.exp - x.prec // value = mag * 2**shift
+	var mag []uint64
+	if shift >= 0 {
+		mag = __fShiftLeftBits(x.mag, shift)
+		return __fTrimZeros([]byte(__fIntOfMag(mag).Text(10)), 0)
+	}
+	// value = mag * 5**(-shift) * 10**shift
+	mag = __copyMag(x.mag)
+	for j := 0; j < -shift; j++ {
+		mag = __mulMagSmall(mag, 5)
+	}
+	return __fTrimZeros([]byte(__fIntOfMag(mag).Text(10)), shift)
+}
+
+// __fTrimZeros drops trailing zeros from a digit string,
+// increasing decExp per zero dropped so the value is unchanged.
+func __fTrimZeros(digits []byte, decExp int) ([]byte, int) {
+	d := digits.clone()
+	e := decExp
+	for len(d) > 1 && d[len(d)-1] == '0' {
+		d = d[:len(d)-1].clone()
+		e++
+	}
+	return d, e
+}
+
+// __fDecimalDigitsFromMag returns the exact decimal digits of
+// mag * 2**shift, with decExp such that the value is
+// digits * 10**decExp, and no trailing zeros.
+func __fDecimalDigitsFromMag(mag []uint64, shift int) ([]byte, int) {
+	if shift >= 0 {
+		return __fTrimZeros([]byte(__fIntOfMag(__fShiftLeftBits(mag, shift)).Text(10)), 0)
+	}
+	m := __copyMag(mag)
+	for j := 0; j < -shift; j++ {
+		m = __mulMagSmall(m, 5)
+	}
+	return __fTrimZeros([]byte(__fIntOfMag(m).Text(10)), shift)
+}
+
+// __fRoundShortest returns the shortest decimal digits for x by
+// Go's roundShortest walk: the bounds are x ± half an ulp at
+// x.prec+1 bits, and the walk truncates or rounds up as soon as
+// a digit distinguishes the exact decimal from both bounds.
+// The result is digits * 10**decExp, no trailing zeros.
+func __fRoundShortest(x Float) ([]byte, int) {
+	d, decExp := __fDecimalDigits(x)
+	mant := __fShiftLeftBits(x.mag, 1)
+	shift := x.exp - (x.prec + 1)
+	loMag := __subMag(mant, []uint64{1})
+	hiMag := __addSmall(mant, 1)
+	lower, _ := __fDecimalDigitsFromMag(loMag, shift)
+	upper, _ := __fDecimalDigitsFromMag(hiMag, shift)
+	inclusive := __fBit(mant, 1) == 0
+	for i := 0; i < len(d); i++ {
+		var l, u byte
+		if i < len(lower) {
+			l = lower[i]
+		} else {
+			l = '0'
+		}
+		if i < len(upper) {
+			u = upper[i]
+		} else {
+			u = '0'
+		}
+		okdown := l != d[i] || (inclusive && i+1 == len(lower))
+		okup := d[i] != u && (inclusive || d[i]+1 < u || i+1 < len(upper) || (i >= len(upper) && d[i] < '9'))
+		if okdown && okup {
+			return __fRoundSig(d, decExp, i+1)
+		}
+		if okdown {
+			return __fTrimZeros(d[:i+1].clone(), decExp+(len(d)-(i+1)))
+		}
+		if okup {
+			keep := d[:i+1].clone()
+			for j := i; j >= 0; j-- {
+				if keep[j] < '9' {
+					keep[j]++
+					return keep, decExp + (len(d) - (i + 1))
+				}
+				keep[j] = '0'
+			}
+			return []byte{'1'}, decExp + len(d)
+		}
+	}
+	return d, decExp
+}
+
+// __fRoundSig rounds a digit string to nd significant digits
+// (nearest, ties to even), returning the digits and the decimal
+// exponent of the least significant kept digit: the value is
+// digits * 10**decExp.
+func __fRoundSig(digits []byte, decExp int, nd int) ([]byte, int) {
+	if len(digits) <= nd {
+		return digits.clone(), decExp
+	}
+	keep := digits[:nd].clone()
+	firstDropped := digits[nd]
+	roundUp := false
+	if firstDropped > '5' {
+		roundUp = true
+	} else if firstDropped == '5' {
+		restAllZero := true
+		for j := nd + 1; j < len(digits); j++ {
+			if digits[j] != '0' {
+				restAllZero = false
+				break
+			}
+		}
+		if !restAllZero {
+			roundUp = true
+		} else if nd > 0 && (keep[nd-1]-'0')&1 == 1 {
+			roundUp = true
+		}
+	}
+	if !roundUp {
+		return __fTrimZeros(keep, decExp+(len(digits)-nd))
+	}
+	// Increment, carrying.
+	for j := nd - 1; j >= 0; j-- {
+		if keep[j] < '9' {
+			keep[j]++
+			return __fTrimZeros(keep, decExp+(len(digits)-nd))
+		}
+		keep[j] = '0'
+	}
+	return []byte{'1'}, decExp + len(digits)
+}
+
+// __fFormatF formats digits * 10**decExp with p digits after the
+// decimal point, rounding nearest-even.
+func __fFormatF(digits []byte, decExp int, p int) string {
+	d := digits.clone()
+	de := decExp
+	// Round so the least significant digit is 10**-p.
+	if de < -p {
+		if -p-de > len(d) {
+			// Every significant digit is below the
+			// target place: the value rounds to zero.
+			out := []byte{'0'}
+			if p > 0 {
+				out.append('.')
+				for j := 0; j < p; j++ {
+					out.append('0')
+				}
+			}
+			return string(out)
+		}
+		d, de = __fRoundSig(d, de, len(d)+p+de)
+	}
+	// Now de >= -p: integer part has de+len(d) digits.
+	intDigits := de + len(d)
+	out := []byte{}
+	if intDigits <= 0 {
+		out.append('0')
+	} else {
+		j := 0
+		for j < intDigits && j < len(d) {
+			out.append(d[j])
+			j++
+		}
+		for j < intDigits {
+			out.append('0')
+			j++
+		}
+	}
+	if p > 0 {
+		out.append('.')
+		for j := 0; j < p; j++ {
+			idx := intDigits + j
+			if idx >= 0 && idx < len(d) {
+				out.append(d[idx])
+			} else {
+				out.append('0')
+			}
+		}
+	}
+	return string(out)
+}
+
+// __fFormatE formats digits * 10**decExp in scientific notation
+// with p digits after the point, rounding nearest-even.
+func __fFormatE(digits []byte, decExp int, p int) string {
+	rounded, decExp := __fRoundSig(digits, decExp, p+1)
+	out := []byte{rounded[0]}
+	if p > 0 {
+		out.append('.')
+		for j := 1; j <= p; j++ {
+			if j < len(rounded) {
+				out.append(rounded[j])
+			} else {
+				out.append('0')
+			}
+		}
+	}
+	out.append('e')
+	exp := decExp + len(rounded) - 1
+	if exp >= 0 {
+		out.append('+')
+	} else {
+		out.append('-')
+		exp = -exp
+	}
+	if exp < 10 {
+		out.append('0')
+	}
+	return string(__fAppendStr(out, __fIntOfMag([]uint64{uint64(exp)}).Text(10)))
+}
+
+// __fFormatEFromSig formats a significant-digit string (already
+// rounded to prec digits) in scientific notation, trimming
+// trailing zeros in the fraction.
+func __fFormatEFromSig(digits []byte, decExp int, p int) string {
+	frac := []byte{}
+	for j := 1; j <= p; j++ {
+		if j < len(digits) {
+			frac.append(digits[j])
+		} else {
+			frac.append('0')
+		}
+	}
+	for len(frac) > 0 && frac[len(frac)-1] == '0' {
+		frac = frac[:len(frac)-1].clone()
+	}
+	out := []byte{digits[0]}
+	if len(frac) > 0 {
+		out.append('.')
+		out = __fAppendStr(out, string(frac))
+	}
+	out.append('e')
+	exp := decExp + len(digits) - 1
+	if exp >= 0 {
+		out.append('+')
+	} else {
+		out.append('-')
+		exp = -exp
+	}
+	if exp < 10 {
+		out.append('0')
+	}
+	return string(__fAppendStr(out, __fIntOfMag([]uint64{uint64(exp)}).Text(10)))
+}
+
+// __fFormatFFromSig formats a significant-digit string (already
+// rounded) with prec significant digits, dropping trailing zeros
+// in the fraction as %f does not: this is the 'g' fixed form.
+func __fFormatFFromSig(digits []byte, decExp int, prec int) string {
+	// prec here is the significant-digit count; the fixed form
+	// keeps only the digits that are significant, padding the
+	// integer part with zeros and trimming trailing zeros.
+	intDigits := decExp + len(digits)
+	out := []byte{}
+	if intDigits <= 0 {
+		out.append('0')
+	} else {
+		j := 0
+		for j < intDigits && j < len(digits) {
+			out.append(digits[j])
+			j++
+		}
+		for j < intDigits {
+			out.append('0')
+			j++
+		}
+	}
+	frac := []byte{}
+	for j := 0; j < -intDigits; j++ {
+		frac.append('0')
+	}
+	for j := 0; j < len(digits); j++ {
+		if j >= intDigits {
+			frac.append(digits[j])
+		}
+	}
+	for len(frac) > 0 && frac[len(frac)-1] == '0' {
+		frac = frac[:len(frac)-1].clone()
+	}
+	if len(frac) > 0 {
+		out.append('.')
+		for j := 0; j < len(frac); j++ {
+			out.append(frac[j])
+		}
+	}
+	return string(out)
+}
+
+// __fFormatG formats a significant-digit string in 'g' shape:
+// fixed when the exponent is in [-4, 6), scientific otherwise.
+// The fixed form keeps the significant digits and no more.
+func __fFormatG(digits []byte, decExp int, nd int, fixed bool) string {
+	if !fixed {
+		return __fFormatEFromSig(digits, decExp, nd-1)
+	}
+	return __fFormatFFromSig(digits, decExp, nd)
+}
+
+// __textHex formats a finite nonzero Float in 'x' format, as in
+// Go: the mantissa in [1, 2) in hexadecimal, with prec digits
+// after the point (or the fewest needed when prec < 0).
+func (x Float) __textHex(prec int) string {
+	var n int
+	if prec < 0 {
+		n = 1 + (x.MinPrec()-1+3)/4*4
+	} else {
+		n = 1 + 4*prec
+	}
+	// Round the mantissa to n bits, in x's mode.
+	var y Float
+	y.SetPrec(n)
+	y.mode = x.mode
+	y.Set(x)
+	hex := []byte(__fIntOfMag(y.mag).Text(16))
+	// hex has n bits: first digit is 1, the rest follow the point.
+	out := []byte{'0', 'x', hex[0]}
+	if len(hex) > 1 {
+		out.append('.')
+		out = append(out, hex[1:]...)
+	}
+	out.append('p')
+	exp := y.exp - 1
+	if exp >= 0 {
+		out.append('+')
+	} else {
+		out.append('-')
+		exp = -exp
+	}
+	if exp < 10 {
+		out.append('0')
+	}
+	return string(__fAppendStr(out, __fIntOfMag([]uint64{uint64(exp)}).Text(10)))
 }

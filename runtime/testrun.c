@@ -2,9 +2,10 @@
 // has the other). The program is a worker: it reads from descriptor 3 which test
 // to run next and how, and writes to descriptor 4 what became of it.
 //
-//	c 12 7  run test 12 in a copy of this process, as turn 7
-//	g 12 7  run test 12 in this process, and go on after it
-//	p 12 7  the same, but it is the only one, and what it leaves running is stopped
+//	c 12 7 T  run test 12 in a copy of this process, as turn 7. T is "-", or "+"
+//	          and the tape for one attempt of its property check
+//	g 12 7 T  run test 12 in this process, and go on after it
+//	p 12 7 T  the same, but it is the only one, and what it leaves running is stopped
 //	S 7 P   turn 7 runs in process P, which leads a process group
 //	R 7 O   the test is over: O is 0 if it returned and all is well, 1 if it has
 //	        failed, 2 if it was skipped
@@ -48,6 +49,8 @@ static _Atomic bool running;
 static _Atomic uint64_t noted[NOTED];
 static _Atomic bool failed;  // in any part
 static _Atomic bool waited;  // it has called rt_test_wait
+static char *tape;            // for t.Check, or NULL
+static _Atomic bool checked;  // it has called t.Check
 
 // fail ends a process that can't go on. The test it was to run has failed.
 static _Noreturn void fail(const char *what) {
@@ -69,20 +72,32 @@ static void report(char what, long x) {
 typedef struct {
   char how;
   int test, turn;
+  const char *tape;  // until the next order
 } order;
 
 // next_order reads a line; false at the end.
 static bool next_order(order *o) {
-  char s[64];
-  size_t n = 0;
+  static char *in;
+  static size_t len, cap, at;  // what is before at is done with
   for (;;) {
-    ssize_t r = read(orders, s + n, 1);
+    char *s = in + at, *end = at < len ? memchr(s, '\n', len - at) : NULL;
+    if (end) {
+      *end = 0;
+      at += (size_t)(end - s) + 1;
+      int n = 0;
+      bool ok = sscanf(s, "%c %d %d %n", &o->how, &o->test, &o->turn, &n) == 3 && n;
+      o->tape = s + n;
+      return ok;
+    }
+    if (at) memmove(in, s, len - at);
+    len -= at;
+    at = 0;
+    if (cap - len < 4096 && !(in = realloc(in, cap = 2 * cap + 8192))) fail("reading an order");
+    ssize_t r = read(orders, in + len, cap - len);
     if (r < 0 && errno == EINTR) continue;
-    if (r <= 0 || n + 1 == sizeof s) return false;
-    if (s[n++] == '\n') break;
+    if (r <= 0) return false;
+    len += (size_t)r;
   }
-  s[n] = 0;
-  return sscanf(s, "%c %d %d", &o->how, &o->test, &o->turn) == 3;
 }
 
 // What C has printed is still in its buffer.
@@ -146,6 +161,8 @@ static void begin(const order *o) {
   char s[4096];
   mode = o->how;
   current = o->turn;
+  free(tape);
+  tape = *o->tape == '+' ? strdup(o->tape + 1) : NULL;
   report('S', getpid());  // before what it reports itself
   snprintf(s, sizeof s, "%s/%d.out", dir, o->test);
   int fd = open(s, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
@@ -155,7 +172,7 @@ static void begin(const order *o) {
   // What the test leaves in its temporary directory is removed with it.
   snprintf(s, sizeof s, "%s/%d", dir, o->test);
   if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) fail(s);
-  failed = waited = false;
+  failed = waited = checked = false;
   test = o->test;
   for (int i = 0; i < NOTED; i++) atomic_store_explicit(&noted[i], 0, memory_order_relaxed);
   rt_note = note;
@@ -306,4 +323,11 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
   rt_after_block();
   note('L', "");
   return true;
+}
+
+// rt_test_tape returns the tape that t.Check is to use, or a length of -1.
+const uint8_t *rt_test_tape(int64_t *n) {
+  if (atomic_exchange(&checked, true)) rt_panic_msg("testing: alloyc test supports one Check per test");
+  *n = tape ? (int64_t)strlen(tape) : -1;
+  return (const uint8_t *)tape;
 }

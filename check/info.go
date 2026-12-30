@@ -20,6 +20,10 @@ type Info struct {
 	// Unchecked lists generic functions that nothing instantiates, so nothing
 	// inside them was looked at.
 	Unchecked []*ast.FuncDecl
+	// FuncUses is what each declared function was found to reach of the
+	// system, by where it is declared. Generic functions that nothing
+	// instantiates have no entry.
+	FuncUses map[ast.Pos]FuncUse
 
 	c *checker
 }

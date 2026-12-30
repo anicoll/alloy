@@ -10,9 +10,10 @@ import (
 
 // matchSrc says what the pattern looks at.
 type matchSrc struct {
-	move bool   // a value whose parts bindings can take
-	ro   string // for a place: why it can't be changed, "" if it can
-	up   func()
+	move   bool   // a value whose parts bindings can take
+	fields bool   // the subject is f.value in a fields round
+	ro     string // for a place: why it can't be changed, "" if it can
+	up     func()
 	// The local that owns the place, which move(..) could take apart.
 	whole string
 }
@@ -20,12 +21,13 @@ type matchSrc struct {
 // subject checks the X of a match.
 func (f *fn) subject(e ast.Expr, pats []ast.Pattern) (hir.Expr, *types.Type, matchSrc) {
 	c := f.c
+	fv := f.fieldsValue(e)
 	o := f.expr(e, nil)
 	if o.isBad(c) {
 		return nil, c.bad, matchSrc{}
 	}
 	if o.cv != nil {
-		return f.toValue(o), f.typeOf(o), matchSrc{move: true}
+		return f.toValue(o), f.typeOf(o), matchSrc{move: true, fields: fv}
 	}
 	if o.t.Kind == types.Void || o.t.Kind == types.Never {
 		f.errf(o.pos, "%s has no value to match", o.text())
@@ -44,9 +46,9 @@ func (f *fn) subject(e ast.Expr, pats []ast.Pattern) (hir.Expr, *types.Type, mat
 		o = f.deref(o)
 	}
 	if !o.place {
-		return o.x, o.t, matchSrc{move: true}
+		return o.x, o.t, matchSrc{move: true, fields: fv}
 	}
-	src := matchSrc{ro: o.ro, up: o.up}
+	src := matchSrc{ro: o.ro, up: o.up, fields: fv}
 	if o.v != nil && o.v.owned && !o.v.byRef && !f.isCapture(o.v) {
 		src.whole = o.name
 	}

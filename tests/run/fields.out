@@ -1,0 +1,16 @@
+Name kv:"name" ann
+Age  3
+In  {1}
+secret  s
+bob 7 0
+before Name
+skip Name
+skip In
+skip secret
+inner Name
+inner Age
+lab Name
+lab In
+lab secret
+Age
+Two (1.5, 2.5)

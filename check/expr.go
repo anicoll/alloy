@@ -182,6 +182,9 @@ func (f *fn) ident(e *ast.Ident, want *types.Type) *opd {
 	}
 	if v := f.lookupVar(e.Name, e.Pos); v != nil {
 		v.used = true
+		if v.fields != nil {
+			return f.bad(e.Pos, "%s is a compile-time loop variable; use %s.name, %s.tag or %s.value", e.Name, e.Name, e.Name, e.Name)
+		}
 		o := f.varOpd(v, e.Pos)
 		if f.inGo {
 			t := v.t
@@ -529,6 +532,26 @@ func (f *fn) enumRef(x ast.Expr, name string, args []ast.Expr, want *types.Type,
 
 func (f *fn) selector(e *ast.Selector, want *types.Type) *opd {
 	c := f.c
+	if id, ok := e.X.(*ast.Ident); ok {
+		if v := f.localVar(id.Name); v != nil && v.fields != nil {
+			v.used = true
+			switch e.Name {
+			case "name":
+				return f.strOpd(v.fields.name, e.Pos)
+			case "tag":
+				return f.strOpd(v.fields.tag, e.Pos)
+			case "value":
+				r := v.fields.makeValue()
+				r.pos = e.Pos
+				if r.name == "" {
+					r.name = id.Name + ".value"
+				}
+				return r
+			default:
+				return f.bad(e.Pos, "%s.%s is not part of a compile-time loop variable: it has name, tag and value", id.Name, e.Name)
+			}
+		}
+	}
 	if im := f.importOf(e.X); im != nil {
 		return f.pkgMember(im, e, want)
 	}
@@ -765,6 +788,15 @@ func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	if len(e.Args) != 1 {
 		return f.bad(e.Pos, "an index needs exactly one value")
 	}
+	// A constant string base (a literal, a folded concatenation, or a
+	// fields round's f.name) keeps its value here: container would
+	// materialise it and lose cv. An in-range constant index folds to a
+	// constant byte below instead of a bounds-checked load.
+	var constStr string
+	hasConstStr := base.cv != nil && base.cv.Kind() == constant.String
+	if hasConstStr {
+		constStr = constant.StringVal(base.cv)
+	}
 	o := f.container(base)
 	if o == nil {
 		return f.bad(e.Pos, "%s can't be indexed (it's %s)", base.text(), an(c.ts(f.noRef(base).t)))
@@ -779,6 +811,11 @@ func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	i, io := f.indexValue(e.Args[0], n)
 	if io.isBad(c) {
 		return io
+	}
+	if hasConstStr && o.t.Kind == types.String && io.cv != nil {
+		if idx, exact := constant.Int64Val(constant.ToInt(io.cv)); exact && idx >= 0 && idx < int64(len(constStr)) {
+			return konst(constant.MakeInt64(int64(constStr[idx])), utNone, c.tByte, e.Pos)
+		}
 	}
 	return f.elem(o, i, io.cv != nil && n >= 0, e.Pos)
 }
@@ -801,12 +838,15 @@ func (f *fn) slice(e *ast.Slice) *opd {
 	if base.isBad(c) {
 		return base
 	}
+	// A slice is a borrowed window, even on a constant base with constant
+	// bounds: its type stays Ref[string] (or Ref[[]T]) exactly as for a
+	// variable base, so ownership and lifetime see the borrow. The folds
+	// that want the constant value (strings.Index, clone) recover it from
+	// the window with constStringValue instead.
 	o := f.container(base)
 	if o == nil || o.t.Kind == types.Struct {
 		return f.bad(e.Pos, "%s can't be sliced (it's %s)", base.text(), an(c.ts(f.noRef(base).t)))
 	}
-	p := f.asPlace(o)
-	w := &hir.Window{Place: p.x}
 	n := int64(-1)
 	et := c.tString
 	if o.t.Kind != types.String {
@@ -815,18 +855,97 @@ func (f *fn) slice(e *ast.Slice) *opd {
 	if o.t.Kind == types.Array {
 		n = o.t.Len
 	}
-	bound := func(e ast.Expr) hir.Expr {
+	bound := func(e ast.Expr) (hir.Expr, *opd) {
 		if e == nil {
-			return nil
+			return nil, nil
 		}
-		x, _ := f.indexValue(e, n)
-		return x
+		return f.indexValue(e, n)
 	}
-	w.Lo, w.Hi = bound(e.Lo), bound(e.Hi)
+	loX, _ := bound(e.Lo)
+	hiX, _ := bound(e.Hi)
+	p := f.asPlace(o)
+	w := &hir.Window{Place: p.x, Lo: loX, Hi: hiX}
 	w.T = ht(c.U.Ref(et), e.Pos)
 	r := val(w, w.Ty, e.Pos)
 	r.window, r.src = true, p
 	return r
+}
+
+// constStringValue reports the constant string an operand denotes: a plain
+// constant operand, or a window over a constant base with constant in-range
+// bounds (a slice of a slice of a constant included). Out-of-range bounds
+// report false, so the runtime window and its panic stand. The operand is
+// unchanged: a window keeps its borrowed Ref[string] type and only the
+// folds that key on a constant string (strings.Index, clone) consult this.
+func constStringValue(o *opd) (string, bool) {
+	if o == nil {
+		return "", false
+	}
+	if o.cv != nil && o.cv.Kind() == constant.String {
+		return constant.StringVal(o.cv), true
+	}
+	if w, ok := o.x.(*hir.Window); ok && o.window {
+		return constWindowString(w)
+	}
+	return "", false
+}
+
+func constWindowString(w *hir.Window) (string, bool) {
+	base, ok := constStringExpr(w.Place)
+	if !ok {
+		return "", false
+	}
+	lo, ok := constBound(w.Lo, 0)
+	if !ok {
+		return "", false
+	}
+	hi, ok := constBound(w.Hi, int64(len(base)))
+	if !ok {
+		return "", false
+	}
+	if lo < 0 || hi < lo || hi > int64(len(base)) {
+		return "", false
+	}
+	return base[lo:hi], true
+}
+
+func constStringExpr(x hir.Expr) (string, bool) {
+	switch x := x.(type) {
+	case *hir.Const:
+		s, ok := x.V.(string)
+		return s, ok
+	case *hir.Temp:
+		return constStringExpr(x.X)
+	case *hir.Window:
+		return constWindowString(x)
+	case *hir.Deref:
+		return constStringExpr(x.X)
+	case *hir.Borrow:
+		return constStringExpr(x.Place)
+	}
+	return "", false
+}
+
+func constBound(x hir.Expr, missing int64) (int64, bool) {
+	if x == nil {
+		return missing, true
+	}
+	switch x := x.(type) {
+	case *hir.Const:
+		switch v := x.V.(type) {
+		case int64:
+			return v, true
+		case uint64:
+			if v <= 9223372036854775807 {
+				return int64(v), true
+			}
+		}
+	case *hir.Conv:
+		return constBound(x.X, missing)
+	case *hir.Temp:
+		return constBound(x.X, missing)
+	}
+	return 0, false
 }
 
 // ---- operators ----
