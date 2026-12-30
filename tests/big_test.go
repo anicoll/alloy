@@ -39,7 +39,7 @@ import (
 )
 
 func parse(s string) big.Int {
-	return big.SetString(s, 10).unwrap()
+	return big.ParseInt(s, 10).unwrap()
 }
 
 func main() Result[void] {
@@ -61,14 +61,14 @@ func main() Result[void] {
 		} else {
 			fmt.Println("none")
 		}
-		e := y.Mod(big.New(100000))
-		fmt.Println(x.ExpMod(e, big.New(1000000007)).String())
+		e := y.Mod(big.NewInt(100000))
+		fmt.Println(x.ExpMod(e, big.NewInt(1000000007)).String())
 		q, r := x.QuoRem(y)
 		fmt.Println(q.String(), r.String())
 		d, m := x.DivMod(y)
 		fmt.Println(d.String(), m.String())
 		fmt.Println(x.Neg().String(), x.Abs().String())
-		fmt.Println(x.Exp(e.Mod(big.New(20))).String())
+		fmt.Println(x.Exp(e.Mod(big.NewInt(20))).String())
 		fmt.Println(x.Add(x).String(), x.Sub(x).String(), x.Mul(x).String())
 		fmt.Println(x.Text(16))
 		fmt.Println(x.BitLen())
@@ -196,7 +196,7 @@ import (
 )
 
 func parse(s string) big.Int {
-	return big.SetString(s, 10).unwrap()
+	return big.ParseInt(s, 10).unwrap()
 }
 
 func mkrat(n string, d string) big.Rat {
@@ -220,6 +220,13 @@ func f32(x big.Rat) {
 func main() Result[void] {
 	for i := 1; i+3 < len(os.Args); i += 4 {
 		x := mkrat(os.Args[i], os.Args[i+1])
+		n, fits := x.Num().Int64()
+		d, dfits := x.Denom().Int64()
+		if fits && dfits {
+			fmt.Println(big.NewRat(n, d).String())
+		} else {
+			fmt.Println("big")
+		}
 		y := mkrat(os.Args[i+2], os.Args[i+3])
 		fmt.Println(x.Add(y).String())
 		fmt.Println(x.Sub(y).String())
@@ -267,6 +274,11 @@ func main() Result[void] {
 		x := new(big.Rat).SetFrac(xn, xd)
 		y := new(big.Rat).SetFrac(yn, yd)
 		add := new(big.Rat).Add(x, y)
+		if x.Num().IsInt64() && x.Denom().IsInt64() {
+			fmt.Fprintln(&want, big.NewRat(x.Num().Int64(), x.Denom().Int64()))
+		} else {
+			fmt.Fprintln(&want, "big")
+		}
 		fmt.Fprintln(&want, add)
 		fmt.Fprintln(&want, new(big.Rat).Sub(x, y))
 		fmt.Fprintln(&want, new(big.Rat).Mul(x, y))
@@ -388,7 +400,7 @@ func main() Result[void] {
 }
 
 func argsAtRat(args []string, line int) []string {
-	p := line / 27
+	p := line / 28
 	if 4*p+3 < len(args) {
 		return args[4*p : 4*p+4]
 	}
@@ -426,13 +438,12 @@ import (
 func main() {
 	for i := 1; i < len(os.Args); i++ {
 		if os.Args[i][0] == '@' {
-			var f big.Float
-			_ = f.SetString(os.Args[i][1:])
+			f := big.ParseFloat(os.Args[i][1:], 0, 0, big.RoundingMode.ToNearestEven).unwrap()
 			fmt.Println(f.String())
 			fmt.Println(f.Text('f', 30))
 			continue
 		}
-		x := big.SetString(os.Args[i], 16).unwrap()
+		x := big.ParseInt(os.Args[i], 16).unwrap()
 		for base := 2; base <= 36; base++ {
 			fmt.Println(x.Text(base))
 		}
@@ -476,5 +487,99 @@ func main() {
 		if i >= len(got) || got[i] != exp[i] {
 			t.Fatalf("line %d: got %.100q, want %.100q", i, gotAt(got, i), exp[i])
 		}
+	}
+}
+
+// ProbablyPrime with no random rounds is exact below 2^64: compare it
+// with a sieve, and with Go's on the composites that pass one of the two
+// fixed tests, on squares and on random numbers.
+func TestProbablyPrimeAgainstGo(t *testing.T) {
+	bin := buildAlloy(t, `package main
+
+import (
+	"fmt"
+	"math/big"
+	"os"
+	"rand"
+	"strconv"
+)
+
+func main() {
+	rng := rand.New(1)
+	args := os.Args
+	for n := 0; n < strconv.Atoi(args[1]).unwrap(); n++ {
+		if big.ProbablyPrime(big.NewInt(n), rng, 0) {
+			fmt.Println(n)
+		}
+	}
+	for i := 2; i < len(args); i++ {
+		n := big.ParseInt(args[i], 10).unwrap()
+		fmt.Println(args[i], big.ProbablyPrime(n, rng, 0), big.ProbablyPrime(n, rng, 5))
+	}
+}
+`)
+	const limit = 2_000_000
+	var want strings.Builder
+	composite := make([]bool, limit)
+	for n := 2; n < limit; n++ {
+		if composite[n] {
+			continue
+		}
+		fmt.Fprintln(&want, n)
+		for m := n * n; m < limit; m += n {
+			composite[m] = true
+		}
+	}
+	args := []string{strconv.Itoa(limit)}
+	add := func(n *big.Int) {
+		args = append(args, n.String())
+		fmt.Fprintln(&want, n, n.ProbablyPrime(0), n.ProbablyPrime(5))
+	}
+	for _, s := range []string{
+		"-7", "0", "1", "2", "97", "101",
+		// Strong pseudoprimes to base 2, two of them squares.
+		"2047", "3277", "4033", "1194649", "12327121", "3215031751",
+		"341550071728321", "3825123056546413051",
+		// Lucas pseudoprimes, strong and extra strong.
+		"989", "3239", "5459", "5777", "10877", "16109", "27971", "29681", "75077", "97439",
+		// Above 2^64: pseudoprimes to many prime bases.
+		"318665857834031151167461", "3317044064679887385961981",
+		// Primes and composites near limb boundaries, and squares.
+		"18446744073709551557", "18446744073709551615", "18446744030759878681",
+		"2305843009213693951", "618970019642690137449562111",
+		"170141183460469231731687303715884105727",
+		"340282366920938463463374607431768211457",
+	} {
+		n, ok := new(big.Int).SetString(s, 10)
+		if !ok {
+			t.Fatalf("bad number %q", s)
+		}
+		add(n)
+	}
+	rng := rand.New(rand.NewSource(9))
+	for _, bits := range []uint{32, 64, 65, 128} {
+		for i := 0; i < 200; i++ {
+			n := new(big.Int).Rand(rng, new(big.Int).Lsh(big.NewInt(1), bits))
+			add(n.SetBit(n, 0, 1))
+		}
+		p := new(big.Int).Rand(rng, new(big.Int).Lsh(big.NewInt(1), bits))
+		for !p.ProbablyPrime(20) {
+			p.Add(p, big.NewInt(1))
+		}
+		add(p)
+		add(new(big.Int).Mul(p, p))
+	}
+	out, err := exec.Command(bin, args...).Output()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	got, exp := strings.Split(string(out), "\n"), strings.Split(want.String(), "\n")
+	for i := range exp {
+		if i >= len(got) || got[i] != exp[i] {
+			t.Fatalf("line %d: got %q, want %q", i, gotAt(got, i), exp[i])
+		}
+	}
+	if len(got) != len(exp) {
+		t.Fatalf("got %d lines, want %d", len(got), len(exp))
 	}
 }
