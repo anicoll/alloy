@@ -216,9 +216,6 @@ type checker struct {
 	// to decide whether a callee's parameter-explained unknown reaches a
 	// caller at all, and as what.
 	callArgs map[callEdge]*callArgsRec
-	pend     []pendCall
-	// liveCache memoizes paramCallKind for one funcUses run.
-	liveCache map[liveParamKey]int
 	// ifaceStubs is, for a dispatch stub, the interface it dispatches for,
 	// and ifaceStubIdx its method's index in that interface's method list,
 	// which is the order vtable entries are built in.
@@ -272,38 +269,15 @@ type callEdge struct {
 	from, to *hir.Func
 }
 
-// liveParamKey identifies one parameter of one instantiated function for
-// paramInvokedLive's memo.
-type liveParamKey struct {
-	hf *hir.Func
-	i  int
-}
-
 // callArgsRec is what recorded calls from one caller to one callee supplied
 // for each callee parameter index: allLit when every recorded call supplied
 // a literal closure, paramSrc the caller parameters some call supplied
-// instead, and otherSrc when some call supplied anything else. litFns are
-// the literal functions supplied for an index, when the supplied values
-// unwrapped to ones directly: funcUses walks chains through them, and a
-// caller may supply different literals at different calls.
+// instead, and otherSrc when some call supplied anything else.
 type callArgsRec struct {
 	seen     map[int]bool
 	allLit   map[int]bool
 	paramSrc map[int]map[int]bool
 	otherSrc map[int]bool
-	litFns   map[int]map[*hir.Func]bool
-}
-
-// pendCall is an indirect call through a local func value whose target is
-// only known once the caller's body is complete (the local's initializer).
-// funcUses resolves it, then records it like a direct call.
-type pendCall struct {
-	from         *hir.Func
-	local        *hir.Local
-	lit          []bool
-	litFn        []*hir.Func
-	param        []int // caller parameter index per argument, or -1
-	anyParamCall bool  // some argument is a caller parameter of may-call type
 }
 
 // mutSite is a func value passed to a parameter: a closure that changes what it

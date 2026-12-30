@@ -1069,7 +1069,7 @@ func main() { Caller(func() {}) }
 		unknown(t, get(t, found, f, "CallerAliasOnly"))
 	})
 
-	t.Run("local literal called with a literal stays known", func(t *testing.T) {
+	t.Run("local literal called with a literal is unknown", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
 import "os"
@@ -1091,8 +1091,8 @@ func main() {
 `)
 		for _, name := range []string{"UseLocalCall", "UseLocalNoArg"} {
 			fu := get(t, found, f, name)
-			if fu.Unknown || !slices.Contains(fu.Services, "env") {
-				t.Errorf("%s = %+v, want env and known", name, fu)
+			if !fu.Unknown || !slices.Contains(fu.Services, "env") {
+				t.Errorf("%s = %+v, want env and unknown", name, fu)
 			}
 		}
 	})
@@ -1335,8 +1335,7 @@ func main() {
 	}
 }
 
-// TestFuncUsesLiteralChains: a chain through a literal closure names the
-// helpers actually called to reach it, in order.
+// TestFuncUsesLiteralChains: chains through literal closures.
 func TestFuncUsesLiteralChains(t *testing.T) {
 	found, f := funcUsesFor(t, `package main
 
@@ -1373,21 +1372,12 @@ func main() {
 		}
 		return fu
 	}
-	before := func(t *testing.T, chain []string, a, b string) {
-		t.Helper()
-		ia, ib := slices.Index(chain, a), slices.Index(chain, b)
-		if ia < 0 || ib < 0 || ia >= ib {
-			t.Errorf("chain %v, want %s before %s", chain, a, b)
+	// The chain is a shortest one: a literal is reached from where it is
+	// made, so the function it is passed to is not named.
+	for _, name := range []string{"UseLit", "UseChain", "UseMap"} {
+		if chain := get(name).Via["env"]; !slices.Equal(chain, []string{"os.Getenv"}) {
+			t.Errorf("%s env chain = %v, want os.Getenv", name, chain)
 		}
-	}
-	chain := get("UseLit").Via["env"]
-	before(t, chain, "main.With", "os.Getenv")
-	chain = get("UseChain").Via["env"]
-	before(t, chain, "main.With2", "main.With")
-	before(t, chain, "main.With", "os.Getenv")
-	chain = get("UseMap").Via["env"]
-	if len(chain) < 2 || chain[len(chain)-1] != "os.Getenv" {
-		t.Errorf("UseMap env chain = %v, want a helper then os.Getenv", chain)
 	}
 }
 
@@ -1564,7 +1554,7 @@ func main() { MutPoison(Pure) }
 		unknown(t, found, f, "MutPoison")
 	})
 
-	t.Run("internal reassignments stay known", func(t *testing.T) {
+	t.Run("internal reassignments are unknown", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
 import "os"
@@ -1600,8 +1590,8 @@ func main() {}
 			if !ok {
 				t.Fatalf("%s has no entry", name)
 			}
-			if fu.Unknown || !slices.Contains(fu.Services, "env") {
-				t.Errorf("%s = %+v, want env and known", name, fu)
+			if !fu.Unknown || !slices.Contains(fu.Services, "env") {
+				t.Errorf("%s = %+v, want env and unknown", name, fu)
 			}
 		}
 	})
@@ -1631,7 +1621,7 @@ func main() {}
 		if fu.Unknown {
 			t.Errorf("TopTwoLits = %+v, want known", fu)
 		}
-		for svc, want := range map[string]string{"env": "main.With", "files": "main.With"} {
+		for svc, want := range map[string]string{"env": "main.HelperEnv", "files": "main.HelperFiles"} {
 			chain := fu.Via[svc]
 			if !slices.Contains(chain, want) {
 				t.Errorf("TopTwoLits Via[%s] = %v, want it to contain %s", svc, chain, want)
@@ -1639,7 +1629,7 @@ func main() {}
 		}
 	})
 
-	t.Run("call-returned closure stays known", func(t *testing.T) {
+	t.Run("call-returned closure is unknown", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
 import "os"
@@ -1661,215 +1651,9 @@ func main() {}
 		if !ok {
 			t.Fatal("ViaCall has no entry")
 		}
-		if fu.Unknown || !slices.Contains(fu.Services, "env") {
-			t.Errorf("ViaCall = %+v, want env and known", fu)
+		if !fu.Unknown || !slices.Contains(fu.Services, "env") {
+			t.Errorf("ViaCall = %+v, want env and unknown", fu)
 		}
-	})
-}
-
-// TestFuncUsesChainHopValidation: a chain names a hop as invoking a literal
-// only when that hop actually calls the parameter it received the literal
-// for. A sink that never calls its func value is not named, and a forwarder
-// is routed through its invoking call, not its first call.
-func TestFuncUsesChainHopValidation(t *testing.T) {
-	get := func(t *testing.T, found map[ast.Pos]FuncUse, f *ast.File, name string) FuncUse {
-		t.Helper()
-		fu, ok := found[funcPos(t, f, name)]
-		if !ok {
-			t.Fatalf("%s has no entry", name)
-		}
-		return fu
-	}
-	absent := func(t *testing.T, chain []string, name string) {
-		t.Helper()
-		if slices.Contains(chain, name) {
-			t.Errorf("chain %v, want no %s", chain, name)
-		}
-	}
-	before := func(t *testing.T, chain []string, a, b string) {
-		t.Helper()
-		ia, ib := slices.Index(chain, a), slices.Index(chain, b)
-		if ia < 0 || ib < 0 || ia >= ib {
-			t.Errorf("chain %v, want %s before %s", chain, a, b)
-		}
-	}
-
-	t.Run("sink first does not name the sink", func(t *testing.T) {
-		found, f := funcUsesFor(t, `package main
-
-import "os"
-
-func Sink(f func()) { _ = 1 }
-
-func Call(f func()) { f() }
-
-func HelperA() { _ = os.Getenv("A") }
-
-func TopSinkFirst() {
-	Sink(func() { HelperA() })
-	Call(func() { _ = 1 })
-}
-
-func TopCallFirst() {
-	Call(func() { HelperA() })
-	Sink(func() { _ = 1 })
-}
-
-func main() {}
-`)
-		chain := get(t, found, f, "TopSinkFirst").Via["env"]
-		absent(t, chain, "main.Sink")
-		before(t, chain, "main.HelperA", "os.Getenv")
-		chain = get(t, found, f, "TopCallFirst").Via["env"]
-		before(t, chain, "main.Call", "main.HelperA")
-	})
-
-	t.Run("forwarding routes through the invoking call", func(t *testing.T) {
-		found, f := funcUsesFor(t, `package main
-
-import "os"
-
-func Sink(f func()) { _ = 1 }
-
-func Call(f func()) { f() }
-
-func Mid(f func()) {
-	Sink(f)
-	Call(f)
-}
-
-func HelperEnv() { _ = os.Getenv("X") }
-
-func Top() { Mid(func() { HelperEnv() }) }
-
-func main() {}
-`)
-		chain := get(t, found, f, "Top").Via["env"]
-		absent(t, chain, "main.Sink")
-		before(t, chain, "main.Mid", "main.Call")
-		before(t, chain, "main.Call", "main.HelperEnv")
-	})
-
-	t.Run("a call under a constant condition does not name its hop", func(t *testing.T) {
-		found, f := funcUsesFor(t, `package main
-
-import "os"
-
-func DeadCall(f func()) {
-	if false {
-		f()
-	}
-}
-
-func ElseDead(f func()) {
-	if true {
-		_ = 1
-	} else {
-		f()
-	}
-}
-
-func LiveCall(f func()) {
-	if true {
-		f()
-	} else {
-		_ = 1
-	}
-}
-
-func DeadVarCall(f func()) {
-	b := false
-	if b {
-		f()
-	}
-}
-
-func LiveVarCall(f func()) {
-	b := true
-	if b {
-		f()
-	}
-}
-
-func ReassignedVarCall(f func()) {
-	b := false
-	b = true
-	if b {
-		f()
-	}
-}
-
-func TwoHopVarCall(f func()) {
-	b := false
-	c := b
-	if c {
-		f()
-	}
-}
-
-func CapturedMutVarCall(f func()) {
-	b := false
-	g := func() { b = true }
-	g()
-	if b {
-		f()
-	}
-}
-
-func ElseDeadVarCall(f func()) {
-	b := true
-	if b {
-		_ = 1
-	} else {
-		f()
-	}
-}
-
-func HelperEnv() { _ = os.Getenv("X") }
-
-func TopDead() { DeadCall(func() { HelperEnv() }) }
-
-func TopElseDead() { ElseDead(func() { HelperEnv() }) }
-
-func TopLive() { LiveCall(func() { HelperEnv() }) }
-
-func TopDeadVar() { DeadVarCall(func() { HelperEnv() }) }
-
-func TopLiveVar() { LiveVarCall(func() { HelperEnv() }) }
-
-func TopReassignedVar() { ReassignedVarCall(func() { HelperEnv() }) }
-
-func TopTwoHopVar() { TwoHopVarCall(func() { HelperEnv() }) }
-
-func TopCapturedMutVar() { CapturedMutVarCall(func() { HelperEnv() }) }
-
-func TopElseDeadVar() { ElseDeadVarCall(func() { HelperEnv() }) }
-
-func main() {}
-`)
-		chain := get(t, found, f, "TopDead").Via["env"]
-		absent(t, chain, "main.DeadCall")
-		before(t, chain, "main.HelperEnv", "os.Getenv")
-		chain = get(t, found, f, "TopElseDead").Via["env"]
-		absent(t, chain, "main.ElseDead")
-		before(t, chain, "main.HelperEnv", "os.Getenv")
-		chain = get(t, found, f, "TopLive").Via["env"]
-		before(t, chain, "main.LiveCall", "main.HelperEnv")
-		chain = get(t, found, f, "TopDeadVar").Via["env"]
-		absent(t, chain, "main.DeadVarCall")
-		before(t, chain, "main.HelperEnv", "os.Getenv")
-		chain = get(t, found, f, "TopLiveVar").Via["env"]
-		before(t, chain, "main.LiveVarCall", "main.HelperEnv")
-		chain = get(t, found, f, "TopReassignedVar").Via["env"]
-		before(t, chain, "main.ReassignedVarCall", "main.HelperEnv")
-		chain = get(t, found, f, "TopTwoHopVar").Via["env"]
-		absent(t, chain, "main.TwoHopVarCall")
-		before(t, chain, "main.HelperEnv", "os.Getenv")
-		chain = get(t, found, f, "TopCapturedMutVar").Via["env"]
-		before(t, chain, "main.CapturedMutVarCall", "main.HelperEnv")
-		chain = get(t, found, f, "TopElseDeadVar").Via["env"]
-		absent(t, chain, "main.ElseDeadVarCall")
-		before(t, chain, "main.HelperEnv", "os.Getenv")
 	})
 }
 

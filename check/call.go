@@ -289,38 +289,10 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		for i, a := range argOps {
 			f.recordCallArg(tgt, i, a)
 		}
-	} else if loc := varLocal(o); loc != nil {
-		// A local func value: its target is known once the body is
-		// complete. Pend the call for funcUses to resolve and record.
-		p := pendCall{from: f.hf, local: loc, lit: make([]bool, len(args)), litFn: make([]*hir.Func, len(args)), param: make([]int, len(args))}
-		for i, a := range argOps {
-			p.param[i] = -1
-			if pj, ok := f.sourceIndex(a); ok {
-				p.param[i] = pj
-				if typeMayCall(a.t) {
-					p.anyParamCall = true
-				}
-			}
-			p.lit[i] = f.isLiteralFunc(a)
-			if p.lit[i] {
-				p.litFn[i] = f.directTarget(a)
-			}
-		}
-		f.c.pend = append(f.c.pend, p)
-	} else if !f.isLiteralFunc(o) {
-		// A func value from a field, a local holding an unknown func, or
-		// anything else whose body funcUses did not walk through a dep
-		// edge here: opaque, and never explained by a parameter.
-		f.c.seedIndirectRest(f.hf)
 	} else {
-		// A literal-ish func value we cannot resolve (a capture): a
-		// forwarded caller parameter escapes recording here.
-		for _, a := range argOps {
-			if _, ok := f.sourceIndex(a); ok && typeMayCall(a.t) {
-				f.c.seedIndirectRest(f.hf)
-				break
-			}
-		}
+		// A func value from a local, a field or anywhere else: which one
+		// it is isn't followed.
+		f.c.seedIndirectRest(f.hf)
 	}
 	if o.clo == cloMut && f.parent != nil && o.v != nil && f.isCapture(o.v) {
 		f.mutates = true
@@ -750,35 +722,6 @@ func (f *fn) directTarget(o *opd) *hir.Func {
 	return nil
 }
 
-// varLocal returns the local o is exactly, through borrows, derefs, copies,
-// moves and temps: a capture read by copy of a borrowed func value is still
-// exactly that local (see funcUses' resolvePendings seeding).
-func varLocal(o *opd) *hir.Local {
-	if o == nil {
-		return nil
-	}
-	x := o.x
-	for {
-		switch e := x.(type) {
-		case *hir.Borrow:
-			x = e.Place
-		case *hir.Deref:
-			x = e.X
-		case *hir.Copy:
-			x = e.Place
-		case *hir.Move:
-			x = e.Place
-		case *hir.Temp:
-			x = e.X
-		default:
-			if v, ok := x.(*hir.Var); ok {
-				return v.Local
-			}
-			return nil
-		}
-	}
-}
-
 // callRec returns the record for (from, to), creating it if needed.
 func (c *checker) callRec(from, to *hir.Func) *callArgsRec {
 	if c.callArgs == nil {
@@ -786,28 +729,20 @@ func (c *checker) callRec(from, to *hir.Func) *callArgsRec {
 	}
 	rec := c.callArgs[callEdge{from, to}]
 	if rec == nil {
-		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}, litFns: map[int]map[*hir.Func]bool{}}
+		rec = &callArgsRec{seen: map[int]bool{}, allLit: map[int]bool{}, paramSrc: map[int]map[int]bool{}, otherSrc: map[int]bool{}}
 		c.callArgs[callEdge{from, to}] = rec
 	}
 	return rec
 }
 
 // add notes one supplied argument for callee parameter i.
-func (rec *callArgsRec) add(i int, lit bool, litFn *hir.Func, paramIdx int) {
+func (rec *callArgsRec) add(i int, lit bool, paramIdx int) {
 	if !rec.seen[i] {
 		rec.seen[i], rec.allLit[i] = true, lit
 	} else if !lit {
 		rec.allLit[i] = false
 	}
 	if lit {
-		if litFn != nil {
-			m := rec.litFns[i]
-			if m == nil {
-				m = map[*hir.Func]bool{}
-				rec.litFns[i] = m
-			}
-			m[litFn] = true
-		}
 		return
 	}
 	if paramIdx >= 0 {
@@ -831,15 +766,11 @@ func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
 		return
 	}
 	lit := f.isLiteralFunc(o)
-	var litFn *hir.Func
-	if lit {
-		litFn = f.directTarget(o)
-	}
 	pi, isParam := f.sourceIndex(o)
 	if !isParam {
 		pi = -1
 	}
-	f.c.callRec(f.hf, to).add(i, lit, litFn, pi)
+	f.c.callRec(f.hf, to).add(i, lit, pi)
 }
 
 // seedIndirectParam marks h as calling through its parameter i.

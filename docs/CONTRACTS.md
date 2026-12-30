@@ -53,6 +53,12 @@ rule below.
   function whose type parameter has an interface as its constraint, an
   interface parameter among them, when it calls a method of that argument or
   makes an interface value of it.
+- A call of a func value is explained only when the value is a parameter or a
+  capture, or a func literal called where it is written. A caller that passes a
+  literal for the parameter doesn't inherit "more may be used". Func values in
+  local variables are not followed.
+- A chain is a shortest one in the graph. It doesn't say who calls a literal, and
+  may go through a branch that can't run.
 - A generator that the function is given runs its maker's body, when asked for
   a value and when dropped.
 - One general rule about generic functions: a line speaks for the function's own

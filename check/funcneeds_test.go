@@ -310,11 +310,11 @@ func ViaReg(s own Shape) int { r := Reg{xs: []Shape{s}}; return r.run() }
 func Wrapped(s own Shape) int { return total([]Shape{Wrap{v: s}}) }
 func InClosure(s own Shape) int { f := own func() int { return total([]Shape{s}) }; return f() }
 func Forward(s own Shape) int { return Plain(s) }
-func Use() int { return Plain(Sq{}) + Boxed(Sq{}) + ViaReg(Sq{}) + Wrapped(Sq{}) + InClosure(Sq{}) + Forward(Sq{}) }
+func Use() int { return Plain(Sq{}) + Boxed(Sq{}) + ViaReg(Sq{}) + Wrapped(Sq{}) + Forward(Sq{}) }
 func Own(s own Shape) int { return total([]Shape{Sq{}}) }
 func UseOwn() int { return Own(Sq{}) }
 
-func main() {}
+func main() { _ = InClosure(Sq{}) }
 `, map[string]string{
 		"Plain": "?", "Boxed": "?", "ViaReg": "?", "Wrapped": "?", "InClosure": "?", "Forward": "?",
 		"Use": "", "UseOwn": "",
