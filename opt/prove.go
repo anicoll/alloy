@@ -33,7 +33,10 @@ type prover struct {
 	// same is the reference a local is a copy of, if both are set once.
 	same map[mir.LocalID]mir.LocalID
 	// muts lists the places a local may hold a mutable borrow of.
-	muts    map[mir.LocalID][]mir.Place
+	muts map[mir.LocalID][]mir.Place
+	// lent are the locals that are borrowed mutably somewhere: whoever holds
+	// the borrow writes them without an assignment to see.
+	lent    []bool
 	defs    []int
 	exposed []bool // address taken: nothing about it is tracked
 	places  []mir.Place
@@ -53,7 +56,7 @@ type stmtPos struct {
 func prove(f *mir.Func, o Options) {
 	p := &prover{f: f, g: flow.NewGraph(f), src: map[mir.LocalID]mir.Place{}, muts: map[mir.LocalID][]mir.Place{}, same: map[mir.LocalID]mir.LocalID{},
 		defn: map[mir.LocalID]mir.Rvalue{}, defAt: map[mir.LocalID]stmtPos{},
-		defs: make([]int, len(f.Locals)), exposed: make([]bool, len(f.Locals)), ids: map[string]int{}}
+		defs: make([]int, len(f.Locals)), exposed: make([]bool, len(f.Locals)), lent: make([]bool, len(f.Locals)), ids: map[string]int{}}
 	p.scan()
 	p.homes()
 	in := map[*mir.Block]facts{p.g.Order[0]: {}}
@@ -132,6 +135,9 @@ func (p *prover) scan() {
 					if r, ok := s.X.(*mir.Ref); ok {
 						p.src[s.Dst.Local] = r.Place
 					}
+				}
+				if r, ok := s.X.(*mir.Ref); ok && r.Mut {
+					p.lent[r.Place.Local] = true
 				}
 			case *mir.Call:
 				if len(s.Dst.Proj) == 0 {
@@ -534,6 +540,9 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 				}
 				// The sum must not wrap: a+1 is safe below any int, and no list
 				// is anywhere near 1<<62 long (maxListLen in check).
+				// A narrow type wraps much earlier, so there only its own
+				// constant bounds count.
+				wide := dt.Bits() == 64
 				safe := false
 				var above, below []fact
 				for k := range s {
@@ -545,7 +554,11 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 							above = append(above, k)
 							safe = safe || b.n == 1
 						}
-						safe = safe || k.b.kind == tLen || k.b.kind == tConst && k.b.n < 1<<62
+						if wide {
+							safe = safe || k.b.kind == tLen || k.b.kind == tConst && k.b.n < 1<<62
+						} else {
+							safe = safe || k.b.kind == tConst && k.b.n+b.n < 1<<(dt.Bits()-1)
+						}
 					}
 				}
 				if !safe {
@@ -583,7 +596,7 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 				nonneg()
 				break
 			}
-			if a.kind == tLocal && b.kind == tLocal && s.nonNeg(a) && s.nonNeg(b) && s.bounded(a) && s.bounded(b) {
+			if dt.Bits() == 64 && a.kind == tLocal && b.kind == tLocal && s.nonNeg(a) && s.nonNeg(b) && s.bounded(a) && s.bounded(b) {
 				le(a, v)
 				le(b, v)
 				nonneg()
@@ -653,10 +666,13 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 // result t satisfies base <= t <= hi, and t < hi when base < hi, because
 // (hi-base)/k is at most hi-base-1 then. It returns the base and hi terms,
 // whether base < hi is known, and the lengths hi is at most.
+//
+// The shape rests on definitions, not on facts, so none of the four values may
+// be lent mutably anywhere: a call can then change one without a definition.
 func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, bool) {
 	whole := func(o mir.Operand) (mir.LocalID, bool) {
 		l := o.Place.Local
-		return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && signed(p.f.Locals[l].Type)
+		return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && !p.lent[l] && signed(p.f.Locals[l].Type)
 	}
 	for _, pair := range [2][2]mir.Operand{{x.X, x.Y}, {x.Y, x.X}} {
 		base, ok1 := whole(pair[0])

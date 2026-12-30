@@ -1,0 +1,35 @@
+package main
+
+import "fmt"
+
+// A sum in a narrow type wraps far below the length of any list, so nothing may
+// be concluded about its sign from the bounds of its operands.
+func both(a int8, b int8) int8 {
+	if a < 0 || a > 100 || b < 0 || b > 100 { return 0 }
+	c := a + b
+	return c / 4
+}
+
+func constant(a int32) int32 {
+	if a < 0 || a > 2147483000 { return 0 }
+	c := a + 1001
+	return c / 4
+}
+
+func fits(a int16) int16 {
+	if a < 0 || a > 100 { return 0 }
+	c := a + 32667
+	return c / 4
+}
+
+func fitsNot(a int16) int16 {
+	if a < 0 || a > 100 { return 0 }
+	c := a + 32668
+	return c / 4
+}
+
+func main() {
+	fmt.Println(both(100, 99), both(20, 21))
+	fmt.Println(constant(2147483000), constant(1))
+	fmt.Println(fits(100), fitsNot(100))
+}
