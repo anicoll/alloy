@@ -97,3 +97,60 @@ func TestDocUsesGoFuncValue(t *testing.T) {
 		t.Errorf("GoVal not listed unknown:\n%s", list)
 	}
 }
+
+// What a function uses is compared, not the private helpers it goes through.
+func TestDocUsesAgainstRenamedHelper(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "lib.alloy")
+	write := func(helper string) {
+		t.Helper()
+		src := "package lib\n\nimport \"os\"\n\nfunc " + helper + "() { _ = os.ReadTextFile(\"x\") }\n\nfunc Load() { " + helper + "() }\n"
+		if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("read")
+	list, _, _ := output(t, "-uses", dir)
+	old := filepath.Join(t.TempDir(), "uses.txt")
+	if err := os.WriteFile(old, []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write("load")
+	if diff, _, status := output(t, "-uses", "-against", old, dir); status != 0 || diff != "" {
+		t.Errorf("status %d after renaming a helper:\n%s", status, diff)
+	}
+}
+
+func TestDocUsesProgram(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.alloy"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	list, note, status := output(t, "-uses", dir)
+	if status != 0 || list != "" || !strings.Contains(note, "package main has no public functions") {
+		t.Errorf("status %d, list %q, stderr %q", status, list, note)
+	}
+}
+
+// A generic function that nothing instantiates may use anything, so a new one
+// is a difference.
+func TestDocUsesAgainstNewGeneric(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "lib.alloy")
+	write := func(src string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte("package lib\n\nfunc Pure() {}\n"+src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("")
+	old := filepath.Join(t.TempDir(), "uses.txt")
+	if err := os.WriteFile(old, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	write("\nfunc Count[T any](xs []T) int { return len(xs) }\n")
+	diff, _, status := output(t, "-uses", "-against", old, dir)
+	if status != 1 || diff != "+ Count: not known, as the package doesn't use it\n" {
+		t.Errorf("status %d:\n%s", status, diff)
+	}
+}

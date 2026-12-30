@@ -96,7 +96,7 @@ type variable struct {
 	window  bool       // holds xs[a:b]
 	recast  bool       // a &mut Iface made from a value of another interface
 	whole   string     // a pattern binding: the owned local it is a part of
-	fields  *fieldsVar // a fields/variants loop variable (check/fields.go)
+	fields  *fieldsVar // a fields loop variable (check/fields.go)
 	give    bool       // a deferred call's temporary that its closure takes
 }
 

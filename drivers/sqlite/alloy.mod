@@ -1,3 +1,3 @@
-module github.com/anicoll/sqlite
+module github.com/anicoll/alloy/drivers/sqlite
 
 link sqlite3

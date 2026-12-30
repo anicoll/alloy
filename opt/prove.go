@@ -36,8 +36,9 @@ type prover struct {
 	muts    map[mir.LocalID][]mir.Place
 	defs    []int
 	exposed []bool // address taken: nothing about it is tracked
-	// lent locals are borrowed somewhere: a write through a mut borrow is no
-	// definition that scan counts, so evenProduct leaves them alone.
+	// lent locals are borrowed mutably somewhere: a write through such a borrow
+	// is no definition that scan counts, so evenProduct and midpoint leave them
+	// alone.
 	lent   []bool
 	places []mir.Place
 	ids    map[string]int
@@ -127,7 +128,7 @@ func (p *prover) scan() {
 	for _, b := range p.g.Order {
 		for i, s := range b.Stmts {
 			flow.Stmt(s, func(q mir.Place, a flow.Acc, _ *mir.Operand) {
-				if a == flow.Borrow || a == flow.BorrowMut {
+				if a == flow.BorrowMut {
 					p.lent[q.Local] = true
 				}
 			})
@@ -546,6 +547,9 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 				}
 				// The sum must not wrap: a+1 is safe below any int, and no list
 				// is anywhere near 1<<62 long (maxListLen in check).
+				// A narrow type wraps much earlier, so there only its own
+				// constant bounds count.
+				wide := dt.Bits() == 64
 				safe := false
 				var above, below []fact
 				for k := range s {
@@ -557,7 +561,11 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 							above = append(above, k)
 							safe = safe || b.n == 1
 						}
-						safe = safe || k.b.kind == tLen || k.b.kind == tConst && k.b.n < 1<<62
+						if wide {
+							safe = safe || k.b.kind == tLen || k.b.kind == tConst && k.b.n < 1<<62
+						} else {
+							safe = safe || k.b.kind == tConst && k.b.n+b.n < 1<<(dt.Bits()-1)
+						}
 					}
 				}
 				if !safe {
@@ -595,7 +603,7 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 				nonneg()
 				break
 			}
-			if a.kind == tLocal && b.kind == tLocal && s.nonNeg(a) && s.nonNeg(b) && s.bounded(a) && s.bounded(b) {
+			if dt.Bits() == 64 && a.kind == tLocal && b.kind == tLocal && s.nonNeg(a) && s.nonNeg(b) && s.bounded(a) && s.bounded(b) {
 				le(a, v)
 				le(b, v)
 				nonneg()
@@ -665,10 +673,13 @@ func (p *prover) gen(s facts, dst mir.LocalID, x mir.Rvalue) []fact {
 // result t satisfies base <= t <= hi, and t < hi when base < hi, because
 // (hi-base)/k is at most hi-base-1 then. It returns the base and hi terms,
 // whether base < hi is known, and the lengths hi is at most.
+//
+// The shape rests on definitions, not on facts, so none of the four values may
+// be lent mutably anywhere: a call can then change one without a definition.
 func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, bool) {
 	whole := func(o mir.Operand) (mir.LocalID, bool) {
 		l := o.Place.Local
-		return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && signed(p.f.Locals[l].Type)
+		return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && !p.lent[l] && signed(p.f.Locals[l].Type)
 	}
 	for _, pair := range [2][2]mir.Operand{{x.X, x.Y}, {x.Y, x.X}} {
 		base, ok1 := whole(pair[0])
@@ -735,7 +746,7 @@ func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, boo
 }
 
 // wholeSigned names a signed local held whole that only assignments and calls
-// write: it is never borrowed, and defs counts every value it has, so not a
+// write: it is never lent mutably, and defs counts every value it has, so not a
 // parameter that is assigned to.
 func (p *prover) wholeSigned(o mir.Operand) (mir.LocalID, bool) {
 	l := o.Place.Local

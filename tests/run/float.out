@@ -1,26 +1,27 @@
-1.75 0
-1.25 0
-0.375 0
-6 0
-0.1666666667 -1
-1.5 -1
-1.75 1
-1.5 -1
-1.75 1
-1.5 -1
-1.75 1
+1.75 Exact
+1.25 Exact
+0.375 Exact
+6 Exact
+0.1666666667 Below
+1.5 Below
+1.75 Above
+1.5 Below
+1.75 Above
+1.5 Below
+1.75 Above
 20 3.75
 -42 true 64
 1.844674407e+19 64
 3.141592654 64
-3 -1
-3.141592653589793 0
-true 3
-true 3
-true 15
-true 1000.5
+3 Below
+3.141592653589793 Exact
+3
+3
+15
+1000.5
 true
-true
+math/big: ParseFloat: invalid syntax "1.2.3"
+math/big: ParseFloat: invalid syntax ""
 123456789.12
 1.2345678912e+08
 1.23456789125e+08
@@ -32,3 +33,13 @@ true
 +Inf true 1
 -0 0 true
 +Inf true
+30
+53 true 1.0010000000000001 Above
+53 true
+4 true 1 Below
+0.9375 Below
+1.072883606e-06 Above
+53 1000 Below
+-1000 1000 Exact
+true Exact
+above

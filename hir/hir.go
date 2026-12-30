@@ -159,6 +159,9 @@ type (
 	Const struct {
 		T
 		V any
+		// Folded: the value of a call or an index that the checker worked
+		// out. It isn't a constant of the language, so it isn't const data.
+		Folded bool
 	}
 	Copy struct {
 		T

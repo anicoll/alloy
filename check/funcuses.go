@@ -1,6 +1,7 @@
 package check
 
 import (
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -8,7 +9,6 @@ import (
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/service"
-	"github.com/anicoll/alloy/types"
 )
 
 // FuncUse is what one function was found to reach of the system: the services
@@ -55,638 +55,17 @@ func (c *checker) ffiSeed(h *hir.Func) bool {
 	return o.decl != nil && o.pkg != nil && o.pkg.kind == pkgStd && o.pkg.path == "ffi"
 }
 
-// stubCovered reports whether h, which calls the interface dispatch stub g,
-// can only dispatch values it boxed itself: every type that could be boxed
-// as the stub's interface in this program is one h boxed. Boxing one type
-// while dispatching values a caller supplied is not covered, as a type h
-// never boxed may be among them.
-func (c *checker) stubCovered(h, g *hir.Func) bool {
-	if c.stubCovCache != nil {
-		if v, ok := c.stubCovCache[callEdge{h, g}]; ok {
-			return v
-		}
-	}
-	v := c.stubCoveredUncached(h, g)
-	if c.stubCovCache != nil {
-		c.stubCovCache[callEdge{h, g}] = v
-	}
-	return v
-}
-
-func (c *checker) stubCoveredUncached(h, g *hir.Func) bool {
-	t, ok := c.ifaceStubs[g]
-	if !ok {
-		return false
-	}
-	for _, cand := range c.ifaceCandidates(t) {
-		if !c.boxesAs(h, cand, t) {
-			return false
-		}
-	}
-	return true
-}
-
-// cleanCoveredStubs reports the dispatch stubs that may stop seeding
-// unknown because every implementation they can dispatch to is already
-// known to reach nothing.
-//
-// The candidates are every type that could be boxed as t in this program
-// (ifaceCandidates, including types that merely implement t and were
-// never boxed here): a caller may supply a value of any of them, so
-// coverage requires a non-empty candidate set and every candidate clean
-// in the pass-1 results. A candidate of generic origin is never clean
-// here (see genericOrigin): its instantiations in this program may all
-// be clean while a downstream instantiation another program supplies is
-// not, so it blocks coverage outright, by either route below. Otherwise
-// a candidate with a (t, T) vtable is clean when its k-th entry (the
-// method's, as vtable entries are built in the interface's method order
-// — the order k indexes — checked here by the entry's name) reaches
-// nothing. A candidate without one is clean when the declaration of its
-// method for k is clean in every instantiation and the declaration is
-// not generic. A declaration with no instantiation is not clean —
-// nothing was checked of it. The prelude error type is exempt for
-// __Failure: an error value
-// wraps a __Failure, it is never boxed as one, so it can never be
-// dispatched to through that interface.
-//
-// Two passes are sound together because coverage only shrinks unknown:
-// pass 1, with boxed coverage alone, over-approximates unknown, so a
-// method clean in pass 1 is clean in truth. Suppressing clean-covered
-// stubs in pass 2 therefore removes only unknown that cannot happen; a
-// stub missed in pass 2 stays unknown. Coverage is not iterated to a
-// fixpoint.
-func (c *checker) cleanCoveredStubs(svc map[*hir.Func]uint16, unkRest map[*hir.Func]bool, unkParam map[*hir.Func]map[int]bool) map[*hir.Func]bool {
-	clean := func(h *hir.Func) bool {
-		return h != nil && svc[h] == 0 && !unkRest[h] && len(unkParam[h]) == 0
-	}
-	byDecl := map[*ast.FuncDecl][]*hir.Func{}
-	for _, h := range c.funcs {
-		if h == nil {
-			continue
-		}
-		if d := c.owners[h].decl; d != nil {
-			byDecl[d] = append(byDecl[d], h)
-		}
-	}
-	declCache := map[*ast.FuncDecl]bool{}
-	declClean := func(d *ast.FuncDecl) bool {
-		if d == nil {
-			return false
-		}
-		if v, ok := declCache[d]; ok {
-			return v
-		}
-		res := len(byDecl[d]) > 0
-		for _, h := range byDecl[d] {
-			if !clean(h) {
-				res = false
-				break
-			}
-		}
-		declCache[d] = res
-		return res
-	}
-	out := map[*hir.Func]bool{}
-	for g, t := range c.ifaceStubs {
-		k, ok := c.ifaceStubIdx[g]
-		if !ok {
-			continue
-		}
-		info := c.ifaces[t]
-		if info == nil || k < 0 || k >= len(info.all) {
-			continue
-		}
-		bm := info.all[k]
-		name := bm.d.Name
-		// An enumeration blocked by a never-instantiated generic
-		// implementer grants no coverage at all: a caller may supply
-		// a value of that generic type, boxed downstream, whose
-		// methods were never checked here (see
-		// ifaceCandidatesBlocked).
-		cands, blocked := c.ifaceCandidatesBlocked(t)
-		if blocked {
-			continue
-		}
-		if len(cands) == 0 {
-			continue
-		}
-		covered := true
-		for _, T := range cands {
-			if c.isPrelude(T, "error") && c.isPrelude(t, "__Failure") {
-				continue
-			}
-			if genericOrigin(T) {
-				// A candidate of generic origin blocks coverage
-				// outright: its clean instantiations and vtables here
-				// say nothing about a downstream instantiation
-				// another program supplies (a Box[EvilInner] boxed
-				// downstream arrives as a service here). The boxed
-				// rule in pass 1 still covers a dispatch over exactly
-				// the values h boxed itself.
-				covered = false
-				break
-			}
-			if i, ok := c.vtableIdx[vtableKey{t, T}]; ok {
-				methods := c.vtables[i].Methods
-				if k >= len(methods) || methods[k] == nil || !strings.HasSuffix(methods[k].Sym, "."+name) || !clean(methods[k]) {
-					covered = false
-					break
-				}
-				continue
-			}
-			ok := false
-			// A generic declaration cannot vouch for dispatch: its
-			// instantiations in this program may all be clean while a
-			// downstream instantiation, checked in the downstream
-			// program that supplies it, is not. The decl route therefore
-			// does not apply to a generic method declaration or a generic
-			// instantiation of a receiver type — such candidates block
-			// coverage (the vtable route above still applies per
-			// instantiation). The clone fallback takes the same block
-			// through the origin type: a generic instantiation's clone
-			// can reach whatever its type arguments reach downstream.
-			hit := c.method(T, name)
-			generic := hit.obj != nil && len(hit.obj.tparams) > 0
-			if hit.obj != nil && hit.obj.d != nil && !generic && declClean(hit.obj.d) {
-				ok = true
-			} else if name == "clone" && !generic {
-				// The compiler-generated clone of T, when one was made.
-				if hf := c.gen["clone$"+T.String()]; hf != nil && clean(hf) {
-					ok = true
-				}
-			}
-			if !ok {
-				covered = false
-				break
-			}
-		}
-		if covered {
-			out[g] = true
-		}
-	}
-	return out
-}
-
-// boxesAs reports whether h boxed a value of exactly cand's type as the
-// interface t, or as an interface that converts to t. Boxing a different
-// instantiation of a generic candidate does not count: the candidate set
-// names concrete types, and an uninstantiated generic candidate (resolved
-// from a method's receiver) matches nothing and so blocks coverage.
-func (c *checker) boxesAs(h *hir.Func, cand, t *types.Type) bool {
-	for _, b := range c.boxed[h] {
-		if b.iface != t && !slices.Contains(c.convertible(b.iface), t) {
-			continue
-		}
-		if sameType(b.t, cand) {
-			return true
-		}
-	}
-	return false
-}
-
-// genericOrigin reports whether t is an instantiation of a generic type
-// declaration, or such a declaration half-resolved without its arguments.
-func genericOrigin(t *types.Type) bool {
-	if t == nil {
-		return false
-	}
-	if t.Named != nil && len(t.Named.Args) > 0 {
-		return true
-	}
-	o := origin(t)
-	return o != nil && o.d != nil && len(o.d.TypeParams) > 0
-}
-
-// sameType reports whether a and b are the same type: pointer-equal (types
-// are canonicalised by instantiation), or the same origin with equal type
-// arguments.
-func sameType(a, b *types.Type) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil || a.Named == nil || b.Named == nil {
-		return false
-	}
-	if origin(a) == nil || origin(a) != origin(b) {
-		return false
-	}
-	if len(a.Named.Args) != len(b.Named.Args) {
-		return false
-	}
-	for i := range a.Named.Args {
-		if !sameType(a.Named.Args[i], b.Named.Args[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-// candEntry is one memoized candidate enumeration: the candidate types,
-// and whether an uninstantiated generic implementer blocks clean
-// coverage for the interface (see ifaceCandidatesUncached).
-type candEntry struct {
-	list    []*types.Type
-	blocked bool
-}
-
-// ifaceCandidates are the types that could be boxed as the interface t in
-// this program: the concrete types of its vtables, the types boxed as it
-// anywhere, and every type that has all its methods.
-func (c *checker) ifaceCandidates(t *types.Type) []*types.Type {
-	list, _ := c.ifaceCandidatesBlocked(t)
-	return list
-}
-
-// ifaceCandidatesBlocked is ifaceCandidates with the enumeration's
-// blocked flag: some generic type that implements t was never
-// instantiated here, so its (half-resolved) receiver never became a
-// candidate at all. A caller may still supply such a value, so clean
-// coverage must not be granted on the candidate list alone.
-func (c *checker) ifaceCandidatesBlocked(t *types.Type) ([]*types.Type, bool) {
-	if c.candCache != nil {
-		if out, ok := c.candCache[t]; ok {
-			return out.list, out.blocked
-		}
-	}
-	list, blocked := c.ifaceCandidatesUncached(t)
-	if c.candCache != nil {
-		c.candCache[t] = candEntry{list, blocked}
-	}
-	return list, blocked
-}
-
-func (c *checker) ifaceCandidatesUncached(t *types.Type) ([]*types.Type, bool) {
-	seen := map[*types.Type]bool{}
-	var out []*types.Type
-	add := func(x *types.Type) {
-		if x != nil && x != c.bad && !seen[x] {
-			seen[x] = true
-			out = append(out, x)
-		}
-	}
-	for _, v := range c.vtables {
-		if v.Iface == t {
-			add(v.Concrete)
-		}
-	}
-	for _, bs := range c.boxed {
-		for _, b := range bs {
-			if b.iface == t {
-				add(b.t)
-			}
-		}
-	}
-	info := c.ifaces[t]
-	if info == nil {
-		return out, false
-	}
-	blocked := false
-	for _, bm := range info.all {
-		for _, fo := range c.methods[bm.d.Name] {
-			if fo.recv == nil || fo.pkg == nil {
-				continue
-			}
-			// A generic receiver resolves half-way without its type
-			// arguments, which must not become errors of the program.
-			// When it does not resolve at all and its origin is a
-			// generic type, the implementer was never instantiated
-			// here: it never becomes a candidate, so the candidate
-			// list alone would wrongly grant clean coverage over a
-			// dispatch a caller may supply it to. The blocked flag
-			// records it for cleanCoveredStubs.
-			n := len(c.d.Diags)
-			cand := c.resolve(&tscope{pkg: fo.pkg, file: fo.file}, fo.recv)
-			isBad := cand == c.bad
-			generic := isBad && c.recvGeneric(fo)
-			ok := cand != c.bad && !seen[cand] && c.implementsAll(cand, t, info)
-			c.d.Diags = c.d.Diags[:n]
-			if generic {
-				blocked = true
-			}
-			if !ok {
-				continue
-			}
-			add(cand)
-		}
-	}
-	return out, blocked
-}
-
-// recvGeneric reports whether fo's receiver type names a generic type
-// declaration (one with type parameters), as genericOrigin does for a
-// resolved type. It is the syntactic fallback for a receiver that only
-// resolves half-way, without its type arguments.
-func (c *checker) recvGeneric(fo *funcObj) bool {
-	generic := false
-	walkType(fo.recv, func(nt *ast.NamedType) {
-		if generic {
-			return
-		}
-		if o, ok := c.lookupType(&tscope{pkg: fo.pkg, file: fo.file}, nt, false).(*typeObj); ok && o.d != nil && len(o.d.TypeParams) > 0 {
-			generic = true
-		}
-	})
-	return generic
-}
-
-// implementsAll reports whether cand has every method of the interface, as
-// vtable would need, without building the vtable.
-func (c *checker) implementsAll(cand, t *types.Type, info *ifaceInfo) bool {
-	for _, bm := range info.all {
-		if _, own := c.clones(cand, t, bm.d, bm.scope); own {
-			continue
-		}
-		if c.method(cand, bm.d.Name).obj == nil {
-			return false
-		}
-	}
-	return true
-}
-
 // useEdges are the edges funcUses walks from h: what h calls, without the
-// vtable methods it depended on only for boxing, plus the credited ones —
-// for each type h boxed as an interface it also dispatches through, the
-// methods of that type's vtable for the dispatched interface. Boxing alone
-// (constructing and returning a value) earns no credit: nothing is called.
+// vtable methods it depended on only for boxing. Boxing alone (constructing and
+// returning a value) earns no credit: nothing is called. See closeNeeds.
 func (c *checker) useEdges(h *hir.Func) []*hir.Func {
 	var out []*hir.Func
 	for _, g := range c.deps[h] {
-		if !c.boxDeps[h][g] {
+		if !c.boxDeps[h][g] && !slices.Contains(out, g) {
 			out = append(out, g)
 		}
 	}
-	added := map[*hir.Func]bool{}
-	for _, g := range out {
-		added[g] = true
-	}
-	for _, b := range c.boxed[h] {
-		targets := append([]*types.Type{b.iface}, c.convertible(b.iface)...)
-		for _, to := range targets {
-			if !c.depsStub(h, to) {
-				continue
-			}
-			if i, ok := c.vtableIdx[vtableKey{to, b.t}]; ok {
-				for _, m := range c.vtables[i].Methods {
-					if !added[m] {
-						added[m] = true
-						out = append(out, m)
-					}
-				}
-			}
-		}
-	}
 	return out
-}
-
-// depsStub reports whether h directly calls a dispatch stub for the
-// interface to, or calls a function that does: error.message dispatches
-// __Failure.Error on h's behalf, so boxing an error and calling message
-// on it counts as dispatching __Failure.
-func (c *checker) depsStub(h *hir.Func, to *types.Type) bool {
-	for _, g := range c.deps[h] {
-		if c.ifaceStubs[g] == to {
-			return true
-		}
-	}
-	for _, g := range c.deps[h] {
-		for _, s := range c.deps[g] {
-			if c.ifaceStubs[s] == to {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// dropEdges are the drop methods of user types in the types of h's own
-// parameters and locals that h itself drops. Drops are emitted by the code
-// generator from the types alone, so no call is on record in deps. A
-// borrowed parameter (a Ref) is never dropped by the borrower, and a local
-// or parameter moved out by a return is dropped by the caller, not here:
-// neither earns an edge. A local moved into an own argument or a returned
-// structure through other shapes may still be credited: that overstates
-// what h reaches, which is the safe direction.
-func (c *checker) dropEdges(h *hir.Func, bySym map[string]*hir.Func) []*hir.Func {
-	seen := map[*hir.Func]bool{}
-	var out []*hir.Func
-	var walk func(t *types.Type, seenT map[*types.Type]bool)
-	walk = func(t *types.Type, seenT map[*types.Type]bool) {
-		if t == nil || t == c.bad || seenT[t] {
-			return
-		}
-		seenT[t] = true
-		switch t.Kind {
-		case types.Ref, types.Box, types.List, types.Array:
-			walk(t.Elem, seenT)
-		case types.Tuple:
-			for _, e := range t.Elems {
-				walk(e, seenT)
-			}
-		case types.Struct, types.Enum:
-			if t.Named != nil && t.Named.DropFn != "" {
-				if df, ok := bySym[t.Named.DropFn]; ok && c.userDrop(df) && !seen[df] {
-					seen[df] = true
-					out = append(out, df)
-				}
-			}
-			for _, a := range t.Named.Args {
-				walk(a, seenT)
-			}
-			if o := origin(t); o == nil || o.pkg == c.prelude {
-				return
-			}
-			for _, fd := range t.Named.Fields {
-				walk(fd.Type, seenT)
-			}
-			for _, v := range t.Named.Variants {
-				for _, e := range v.Types {
-					walk(e, seenT)
-				}
-			}
-		}
-	}
-	seenT := map[*types.Type]bool{}
-	locals, moved := bodyLocals(h)
-	visit := func(l *hir.Local) {
-		if l == nil || l.Type == nil || l.Type.Kind == types.Ref || moved[l] {
-			return
-		}
-		walk(l.Type, seenT)
-	}
-	for _, p := range h.Params {
-		visit(p)
-	}
-	for _, p := range h.Captures {
-		visit(p)
-	}
-	for l := range locals {
-		visit(l)
-	}
-	return out
-}
-
-// userDrop reports whether df is the drop method a user wrote for a type.
-func (c *checker) userDrop(df *hir.Func) bool {
-	o := c.owners[df]
-	return o.decl != nil && o.decl.Name == "drop" && o.pkg != nil && o.pkg.kind == pkgUser
-}
-
-// bodyLocals gathers every *hir.Local in h's body, and those the body
-// moves out on every path out of it: h has at least one return, every
-// return in the body moves the local out (see movedOut), and the body
-// cannot fall off its end. A local moved out on only some paths — or named
-// in a return only under a borrow, a call or an index — is dropped here on
-// the remaining paths and keeps its drop edge. Struct fields that cannot
-// be read are skipped. Closure bodies are other functions and are not
-// entered; a closure literal named in a return is not entered either, so
-// a local it captures by borrow keeps its drop edge here, which overstates
-// (never understates) what h reaches.
-func bodyLocals(h *hir.Func) (locals, moved map[*hir.Local]bool) {
-	locals = map[*hir.Local]bool{}
-	moved = map[*hir.Local]bool{}
-	var rets []hir.Expr
-	var walk func(v reflect.Value)
-	walk = func(v reflect.Value) {
-		if !v.IsValid() {
-			return
-		}
-		if v.Kind() == reflect.Pointer {
-			if v.IsNil() {
-				return
-			}
-			switch e := v.Interface().(type) {
-			case *hir.Local:
-				locals[e] = true
-				return
-			case *hir.Var:
-				return
-			case *hir.Return:
-				rets = append(rets, e.Value)
-				if e.Value != nil {
-					walk(reflect.ValueOf(e.Value))
-				}
-				return
-			case *hir.Closure, *hir.Func:
-				return
-			}
-			// Types and other functions are not part of this body, and their
-			// graphs cycle.
-			if v.Type() == reflect.TypeOf(&hir.Func{}) || v.Elem().Type().PkgPath() == "github.com/anicoll/alloy/types" {
-				return
-			}
-			if v.Elem().Kind() == reflect.Struct {
-				walk(v.Elem())
-			}
-			return
-		}
-		switch v.Kind() {
-		case reflect.Interface:
-			if !v.IsNil() {
-				walk(v.Elem())
-			}
-		case reflect.Slice, reflect.Array:
-			for i := 0; i < v.Len(); i++ {
-				walk(v.Index(i))
-			}
-		case reflect.Struct:
-			vt := v.Type()
-			for i := 0; i < v.NumField(); i++ {
-				if vt.Field(i).IsExported() {
-					walk(v.Field(i))
-				}
-			}
-		}
-	}
-	walk(reflect.ValueOf(h.Body))
-	if len(rets) == 0 || !blockReturns(h.Body) {
-		return locals, moved
-	}
-	for loc := range movedOut(rets[0]) {
-		moved[loc] = true
-	}
-	for _, v := range rets[1:] {
-		here := movedOut(v)
-		for loc := range moved {
-			if !here[loc] {
-				delete(moved, loc)
-			}
-		}
-	}
-	return locals, moved
-}
-
-// movedOut are the locals a return value moves out: the value itself, or a
-// direct element or field of a composite literal being returned, nested
-// composites included. A local merely borrowed, called, indexed or passed
-// under any other expression in the return value is not moved out.
-func movedOut(x hir.Expr) map[*hir.Local]bool {
-	out := map[*hir.Local]bool{}
-	var add func(x hir.Expr)
-	var placeVar func(p hir.Expr)
-	placeVar = func(p hir.Expr) {
-		if v, ok := p.(*hir.Var); ok && v.Local != nil {
-			out[v.Local] = true
-		}
-	}
-	add = func(x hir.Expr) {
-		switch e := x.(type) {
-		case *hir.Var:
-			placeVar(e)
-		case *hir.Move:
-			placeVar(e.Place)
-		case *hir.Copy:
-			placeVar(e.Place)
-		case *hir.StructLit:
-			for _, f := range e.Fields {
-				add(f)
-			}
-		case *hir.EnumLit:
-			for _, a := range e.Args {
-				add(a)
-			}
-		case *hir.ArrayLit:
-			for _, a := range e.Elems {
-				add(a)
-			}
-		case *hir.ListLit:
-			for _, a := range e.Elems {
-				add(a)
-			}
-		case *hir.Temp:
-			add(e.X)
-		case *hir.BlockExpr:
-			if len(e.Block.Stmts) == 0 && e.Value != nil {
-				add(e.Value)
-			}
-		}
-	}
-	add(x)
-	return out
-}
-
-// blockReturns reports whether a block cannot fall off its end, by its
-// last statement alone: a return, or an if whose both branches return.
-// Anything else is treated as falling off, which keeps drop edges the
-// function may still earn (the safe direction).
-func blockReturns(b *hir.Block) bool {
-	if b == nil || len(b.Stmts) == 0 {
-		return false
-	}
-	return stmtReturns(b.Stmts[len(b.Stmts)-1])
-}
-
-func stmtReturns(s hir.Stmt) bool {
-	switch e := s.(type) {
-	case *hir.Return:
-		return true
-	case *hir.IfStmt:
-		return e.Else != nil && blockReturns(e.Then) && blockReturns(e.Else)
-	case *hir.BlockStmt:
-		return blockReturns(e.Block)
-	case *hir.Scope:
-		return blockReturns(e.Body)
-	}
-	return false
 }
 
 // resolvePendings records indirect calls through local func values whose
@@ -762,6 +141,7 @@ type localInfo struct {
 	assigns   map[*hir.Local][]hir.Expr
 	argPassed map[*hir.Local]bool // supplied as an argument to some call
 	capMut    map[*hir.Local]bool // captured by mut borrow by a closure here
+	memo      map[*hir.Local]bool // of external
 }
 
 func collectLocalInfo(h *hir.Func) *localInfo {
@@ -920,10 +300,21 @@ func collectLocalInfo(h *hir.Func) *localInfo {
 // a Let whose initializer is external, following Var-to-Var chains through
 // Let initializers. A local with no Let initializer is external as well:
 // shapes this does not classify default to external, never to internal.
-func (in *localInfo) external(loc *hir.Local, visiting map[*hir.Local]bool) bool {
+func (in *localInfo) external(loc *hir.Local, visiting map[*hir.Local]bool) (out bool) {
 	if loc == nil || visiting[loc] {
 		return true
 	}
+	// A cycle answers true, and true goes all the way up, so what was found
+	// once holds wherever it is asked again.
+	if v, ok := in.memo[loc]; ok {
+		return v
+	}
+	defer func() {
+		if in.memo == nil {
+			in.memo = map[*hir.Local]bool{}
+		}
+		in.memo[loc] = out
+	}()
 	if in.params[loc] || in.captures[loc] || in.binds[loc] || in.multi[loc] || in.argPassed[loc] || in.capMut[loc] {
 		return true
 	}
@@ -1084,12 +475,11 @@ func varLocalExpr(x hir.Expr) *hir.Local {
 // funcUses works out, for every declared function that was instantiated, what
 // it reaches. Terminal functions of std cut the walk: their noted services
 // are theirs, and what they call below the note does not reach their callers.
-func (c *checker) funcUses() map[ast.Pos]FuncUse {
+// broken says that the program has errors, so there is no MIR to see the drops in.
+func (c *checker) funcUses(broken bool) map[ast.Pos]FuncUse {
 	out := map[ast.Pos]FuncUse{}
-	c.candCache = map[*types.Type]candEntry{}
-	c.stubCovCache = map[callEdge]bool{}
 	c.liveCache = map[liveParamKey]int{}
-	defer func() { c.candCache, c.stubCovCache, c.liveCache = nil, nil, nil }()
+	defer func() { c.liveCache = nil }()
 	var nodes []*hir.Func
 	seenNode := map[*hir.Func]bool{}
 	for _, h := range c.funcs {
@@ -1100,17 +490,6 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 	}
 	lateRest := c.resolvePendings()
 	svc := map[*hir.Func]uint16{}
-	// unkRest is unknown no parameter of the function explains (a user
-	// extern, a func value from a field or a local, an uncovered interface
-	// stub); unkParam[i] is unknown explained by calling the func value in
-	// parameter i, directly or through calls that forwarded it. A caller
-	// that supplied a literal closure for parameter i does not inherit
-	// that unknown: the literal's body is walked through the dep edge.
-	// They are filled by runUnk below, first with no coverage beyond the
-	// boxed rule (pass 1) and then, if any stub is clean-covered from
-	// pass 1, again with those stubs suppressed (pass 2).
-	var unkRest map[*hir.Func]bool
-	var unkParam map[*hir.Func]map[int]bool
 	terminal := map[*hir.Func]bool{}
 	seedRest := map[*hir.Func]bool{}
 	for _, h := range nodes {
@@ -1127,22 +506,17 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 			seedRest[h] = true
 		}
 	}
-	bySym := map[string]*hir.Func{}
-	for _, h := range nodes {
-		bySym[h.Sym] = h
-	}
 	edgeOf := map[*hir.Func][]*hir.Func{}
+	captured := map[callEdge][]hir.Expr{}
 	for _, h := range nodes {
 		if !terminal[h] && !c.isConv(h) {
-			edges := c.useEdges(h)
-			for _, df := range c.dropEdges(h, bySym) {
-				if df != h && !slices.Contains(edges, df) {
-					edges = append(edges, df)
-				}
-			}
-			edgeOf[h] = edges
+			edgeOf[h] = c.useEdges(h)
+			closureCaptures(h, captured)
 		}
 	}
+	// Adds the edges of the drops and of the interface values.
+	given := c.closeNeeds(nodes, terminal, edgeOf, broken)
+	bound := c.dispatchesBound(nodes)
 	// Services do not depend on unknown, so their fixpoint runs alone;
 	// the unknown fixpoint then runs on the same edges.
 	for changed := true; changed; {
@@ -1160,81 +534,79 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 			}
 		}
 	}
-	// runUnk is the unknown fixpoint. A stub in covered in addition to the
-	// boxed rule does not seed unknown and its unknown does not reach
-	// callers: every implementation it can dispatch to is known clean.
-	runUnk := func(covered map[*hir.Func]bool) (map[*hir.Func]bool, map[*hir.Func]map[int]bool) {
-		rest := map[*hir.Func]bool{}
-		param := map[*hir.Func]map[int]bool{}
-		for changed := true; changed; {
-			changed = false
-			for _, h := range nodes {
-				if terminal[h] || c.isConv(h) {
+	// unkRest is unknown no parameter of the function explains (a user
+	// extern, a func value from a field or a local); unkParam[i] is unknown
+	// explained by calling the func value in parameter or capture i, directly
+	// or through calls that forwarded it. A caller that supplied a literal
+	// closure for parameter i does not inherit that unknown: the literal's
+	// body is walked through the dep edge.
+	unkRest := map[*hir.Func]bool{}
+	unkParam := map[*hir.Func]map[int]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, h := range nodes {
+			if terminal[h] || c.isConv(h) {
+				continue
+			}
+			r := seedRest[h]
+			pm := map[int]bool{}
+			for i := range c.indirectParam[h] {
+				pm[i] = true
+			}
+			for _, g := range edgeOf[h] {
+				if unkRest[g] {
+					r = true
+				}
+				if len(unkParam[g]) == 0 {
 					continue
 				}
-				r := seedRest[h] && !covered[h]
-				pm := map[int]bool{}
-				for i := range c.indirectParam[h] {
-					pm[i] = true
-				}
-				for _, g := range edgeOf[h] {
-					if covered[g] || c.stubCovered(h, g) {
+				rec := c.callArgs[callEdge{h, g}]
+				for j := range unkParam[g] {
+					if j >= len(g.Params) {
+						// A closure calling what it captured: from h,
+						// that is what h captured it from.
+						if caps := captured[callEdge{h, g}]; j-len(g.Params) < len(caps) {
+							if i, ok := sourceOf(h, caps[j-len(g.Params)]); ok {
+								pm[i] = true
+								continue
+							}
+						}
+						r = true
 						continue
 					}
-					if rest[g] {
+					if rec != nil && rec.seen[j] && rec.allLit[j] {
+						// Every recorded call from h to g supplied a
+						// literal for parameter j: its body was walked
+						// through a dep edge of h, so g's unknown
+						// through j does not reach h.
+						continue
+					}
+					if rec == nil || !rec.seen[j] {
+						// h reached g without a recorded direct call
+						// supplying j (a closure body, a drop, a boxed
+						// credit, a go wrapper): nothing here explains
+						// the unknown as one of h's parameters.
+						r = true
+						continue
+					}
+					if rec.otherSrc[j] {
 						r = true
 					}
-					if len(param[g]) == 0 {
-						continue
+					for pi := range rec.paramSrc[j] {
+						pm[pi] = true
 					}
-					rec := c.callArgs[callEdge{h, g}]
-					for j := range param[g] {
-						if rec != nil && rec.seen[j] && rec.allLit[j] {
-							// Every recorded call from h to g supplied a
-							// literal for parameter j: its body was walked
-							// through a dep edge of h, so g's unknown
-							// through j does not reach h.
-							continue
-						}
-						if rec == nil || !rec.seen[j] {
-							// h reached g without a recorded direct call
-							// supplying j (a closure body, a drop, a boxed
-							// credit, a go wrapper): nothing here explains
-							// the unknown as one of h's parameters.
-							r = true
-							continue
-						}
-						if rec.otherSrc[j] {
-							r = true
-						}
-						for pi := range rec.paramSrc[j] {
-							pm[pi] = true
-						}
-						if !rec.otherSrc[j] && len(rec.paramSrc[j]) == 0 {
-							r = true
-						}
-					}
-				}
-				if r != rest[h] {
-					rest[h], changed = r, true
-				}
-				if len(pm) != len(param[h]) {
-					param[h], changed = pm, true
-				} else {
-					for i := range pm {
-						if !param[h][i] {
-							param[h], changed = pm, true
-							break
-						}
+					if !rec.otherSrc[j] && len(rec.paramSrc[j]) == 0 {
+						r = true
 					}
 				}
 			}
+			if r != unkRest[h] {
+				unkRest[h], changed = r, true
+			}
+			if !maps.Equal(pm, unkParam[h]) {
+				unkParam[h], changed = pm, true
+			}
 		}
-		return rest, param
-	}
-	unkRest, unkParam = runUnk(nil)
-	if clean := c.cleanCoveredStubs(svc, unkRest, unkParam); len(clean) > 0 {
-		unkRest, unkParam = runUnk(clean)
 	}
 	// dist[h][i] is the fewest edges from h to a terminal with service i.
 	dist := map[*hir.Func]map[int]int{}
@@ -1272,7 +644,7 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 	}
 	groups := map[ast.Pos][]*hir.Func{}
 	for _, h := range nodes {
-		if o := c.owners[h]; o.decl != nil {
+		if o := c.owners[h]; o.decl != nil && !terminal[h] {
 			groups[o.decl.Pos] = append(groups[o.decl.Pos], h)
 		}
 	}
@@ -1281,7 +653,7 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 		unknown := false
 		for _, h := range insts {
 			bits |= svc[h]
-			unknown = unknown || unkRest[h] || len(unkParam[h]) > 0
+			unknown = unknown || unkRest[h] || len(unkParam[h]) > 0 || given[h] || bound[h] || broken
 		}
 		fu := FuncUse{Unknown: unknown}
 		for i, name := range service.All {
@@ -1335,14 +707,13 @@ func (c *checker) paramCallValidated(h *hir.Func, pj, i int, edgeOf map[*hir.Fun
 		return false
 	}
 	visiting[key] = true
-	defer delete(visiting, key)
 	for _, g := range edgeOf[h] {
 		rec := c.callArgs[callEdge{h, g}]
 		if rec == nil {
 			continue
 		}
-		for pj2, srcs := range rec.paramSrc {
-			if !srcs[pj] || !unkParam[g][pj2] {
+		for _, pj2 := range slices.Sorted(maps.Keys(rec.paramSrc)) {
+			if !rec.paramSrc[pj2][pj] || !unkParam[g][pj2] {
 				continue
 			}
 			if dh, ok := dist[g][i]; ok && dh == 0 {
@@ -1703,7 +1074,8 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 	// for another service, like os.Walk handed a literal) can only reach
 	// it through the literal.
 	_, curHasD := dist[cur][i]
-	for j, lit := range pending {
+	for _, j := range slices.Sorted(maps.Keys(pending)) {
+		lit := pending[j]
 		if !unkParam[cur][j] && curHasD {
 			continue
 		}
@@ -1719,7 +1091,7 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 			if rec == nil {
 				continue
 			}
-			for pj := range rec.paramSrc {
+			for _, pj := range slices.Sorted(maps.Keys(rec.paramSrc)) {
 				if !rec.paramSrc[pj][j] || !unkParam[h][pj] {
 					continue
 				}
@@ -1756,7 +1128,8 @@ func (c *checker) chainStep(cur *hir.Func, i int, pending map[int]*hir.Func, edg
 			if dh, ok := dist[h][i]; ok && dh == 0 {
 				hTerm = true
 			}
-			for pj, hfs := range rec.litFns {
+			for _, pj := range slices.Sorted(maps.Keys(rec.litFns)) {
+				hfs := rec.litFns[pj]
 				if !hTerm && (!unkParam[h][pj] || !c.paramCallValidated(h, pj, i, edgeOf, dist, unkParam, map[liveParamKey]bool{})) {
 					continue
 				}

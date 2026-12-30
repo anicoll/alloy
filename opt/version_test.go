@@ -3,6 +3,7 @@ package opt
 import (
 	"testing"
 
+	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/mir"
 )
 
@@ -69,6 +70,70 @@ func TestVersionConditional(t *testing.T) {
 	fast, slow := versioned(l)
 	if fast == nil || slow.Slow {
 		t.Errorf("copy made: %v, marked slow: %v", fast != nil, slow.Slow)
+	}
+}
+
+// Checks of one list that differ by a constant share their guards. Those that
+// differ by anything else keep their own, and no guard is made up.
+func TestVersionImplied(t *testing.T) {
+	const big = maxOffset + 1
+	for _, c := range []struct {
+		name string
+		// xs[i], in every loop, and the checks beside it: xs[i + s*sign + c]
+		more   []struct{ sign, c int64 }
+		guards int // that go to the slow loop, but for those of xs[i] alone
+	}{
+		{"none", nil, 0},
+		{"i+1", []struct{ sign, c int64 }{{0, 1}}, 1},                         // hi
+		{"i-1 i+1", []struct{ sign, c int64 }{{0, -1}, {0, 1}}, 2},            // lo of i-1, hi of i+1
+		{"i+1 i+2 i+3", []struct{ sign, c int64 }{{0, 1}, {0, 2}, {0, 3}}, 1}, // hi of i+3
+		{"i+s i+s+1", []struct{ sign, c int64 }{{1, 0}, {1, 1}}, 2},           // lo and hi
+		{"i-s i+s", []struct{ sign, c int64 }{{-1, 0}, {1, 0}}, 4},            // nothing shared
+		{"i-1 i-s", []struct{ sign, c int64 }{{0, -1}, {-1, 0}}, 3},           // no hi for i-1
+		{"i+big i-big", []struct{ sign, c int64 }{{0, big}, {0, -big}}, 4},    // too far apart
+	} {
+		l := build(0, 1, 0, func(l *loop) {
+			it := l.intT
+			cp := func(id mir.LocalID) mir.Operand {
+				return mir.Operand{Kind: mir.OpCopy, Place: mir.L(id), Type: it}
+			}
+			put := func(x mir.Rvalue) mir.LocalID {
+				id := l.f.NewLocal("", it, ast.Pos{})
+				l.body.Stmts = append(l.body.Stmts, &mir.Assign{Dst: mir.L(id), X: x})
+				return id
+			}
+			list := mir.L(l.xs).With(mir.Proj{Kind: mir.ProjDeref, Type: l.u.List(it)})
+			s := l.f.NewLocal("s", it, ast.Pos{})
+			// build adds a check of i+0, which shares both guards of this one.
+			l.body.Stmts = append(l.body.Stmts, &mir.BoundsCheck{Idx: cp(l.i), Len: cp(put(&mir.Len{Place: list}))})
+			for _, m := range c.more {
+				at := l.i
+				switch m.sign {
+				case 1:
+					at = put(&mir.Binary{Op: "+", X: cp(at), Y: cp(s)})
+				case -1:
+					at = put(&mir.Binary{Op: "-", X: cp(at), Y: cp(s)})
+				}
+				if m.c != 0 {
+					at = put(&mir.Binary{Op: "+", X: cp(at), Y: k(it, m.c)})
+				}
+				l.body.Stmts = append(l.body.Stmts, &mir.BoundsCheck{Idx: cp(at), Len: cp(put(&mir.Len{Place: list}))})
+			}
+		})
+		n := len(l.f.Blocks)
+		fast, slow := versioned(l)
+		if fast == nil {
+			t.Fatalf("%s: copy not made", c.name)
+		}
+		guards := 0
+		for _, b := range l.f.Blocks[n:] {
+			if iff, ok := b.Term.(*mir.If); ok && !b.Loop && iff.Else == slow {
+				guards++
+			}
+		}
+		if guards -= 4; guards != c.guards { // the header, first <= last, the rounds, i < len
+			t.Errorf("%s: %d more guards, want %d", c.name, guards, c.guards)
+		}
 	}
 }
 

@@ -42,7 +42,8 @@ func BenchSum(b mut testing.B) {
 
 t.MaxAllocs(limit, f) runs f twice (once uncounted) and fails the test if
 the counted run allocates more than limit times; benchmarks print
-allocs/op and B/op. Only allocations Alloy code makes count.
+allocs/op and B/op. Only allocations Alloy code makes count. A package that
+calls MaxAllocs is tested at -O1 instead of -O0, unless -O is given.
 
 A property test calls t.Check once with a function that draws its inputs
 from a testing.Tape, and calls g.Fail(msg) when a rule breaks. "alloyc
@@ -70,8 +71,17 @@ func TestNoRepeat(t testing.T) {
 alloyc test -run TestNoRepeat -replay at1_...
 ```
 
-The token is one argument: prefix at1_, then the version, the seed and
-the draws. A token from another version is refused by name. In a check
+Shrinking keeps to failures at the same line whose message differs only in
+its values: numbers, quoted text and what is in brackets or braces. Put text in
+a message with %q, or shrinking keeps to inputs that give the same text, and
+likewise hexadecimal without a digit, such as ff. A check that hangs
+is reported with a token too, without being shrunk, and shrinking takes no
+longer than one test may.
+
+The token is one argument: prefix at1_, then the version, the test's name,
+the seed, the draws and a checksum. A token that is mistyped, of another test
+or from another version is refused. With -orders n, the search spreads its
+inputs over n orders of the tasks. In a check
 the process ends as soon as the check ends, so code after Check does not
 run in a search attempt or a replay.
 
@@ -323,6 +333,11 @@ tasks f spawns count too (they run in this process); runtime-internal
 ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
 is not supported.
 
+The failure names the line of the first allocation over the limit, or for
+one inside std the line that called into std (on Linux, without -sanitize).
+Unoptimised code allocates more, so "alloyc test" builds a package that calls
+MaxAllocs with -O1 unless -O says otherwise.
+
 Uses: stdio
 
 ```
@@ -373,9 +388,11 @@ type Tape struct { /* unexported fields */ }
 ```
 
 Tape is the input source of one check run: a list of draws handed out in
-order. A draw past the end of the tape reads as 0, so removing draws from
-a tape is always a valid smaller check, and draw 0 gives the simplest
-value of every mapping below.
+order. In a search the draws are random, and now and then an edge: the least
+or most that was asked for, a number next to those, 0, 1 or -1. In a replay a
+draw past the end of the tape reads as 0, so removing draws from a tape is
+always a valid smaller check, and draw 0 gives the simplest value of every
+mapping below. A run has at most 8192 draws; all after them are 0.
 
 ```
 func (g mut Tape) Bool() bool
@@ -418,4 +435,8 @@ Pick draws one element of xs. It panics on an empty list.
 func (g mut Tape) Text(max int) string
 ```
 
-Text draws a string of at most max bytes, any byte values included.
+Text draws a string of valid UTF-8, at most max bytes long (bytes, as len
+counts them, not runes). Most runes are printable ASCII. The others are of two
+to four bytes, or ones that code often gets wrong: NUL, a newline, quotes, a
+backslash, a combining mark, a byte order mark, U+FFFD and U+10FFFF. A failing
+text shrinks toward "" and "a"s. For any bytes at all, use Bytes.

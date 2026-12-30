@@ -24,7 +24,8 @@ usage:
   alloyc lsp                                      language server for editors
   alloyc doc [package[.symbol] | dir [symbol]]     documentation from comments
   alloyc doc -lends [-against file] [dir | path]  what public functions borrow and keep
-  alloyc doc -uses [-against file] [dir | path]   what public functions use
+  alloyc doc -uses [-against file] [dir | path]   what public functions use; not counted: what a caller's
+                                                  own String, drop, clone, == or hash does in a generic one
   alloyc vscode                                   install the VS Code extension
   alloyc version
   alloyc help

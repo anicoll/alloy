@@ -1,0 +1,47 @@
+// Type patterns on box and interface fields.
+package main
+
+import "fmt"
+
+type W struct{ N int }
+type Namer interface{ Name() string }
+type Dog struct{ n string }
+func (d Dog) Name() string { return d.n.clone() }
+
+type S struct {
+	P *W
+	V W
+	N Namer
+	I int
+	E error
+}
+
+func kind[T any](v T) string {
+	match v {
+		p *W => { return "box " + fmt.Sprint(p.N) },
+		w W => { return "plain " + fmt.Sprint(w.N) },
+		n int => { return "int " + fmt.Sprint(n) },
+		d Dog => { return "dog " + d.n },
+		_ => { return "other" }
+	}
+}
+
+func main() {
+	s := S{P: &W{1}, V: W{2}, N: Dog{"rex"}, I: 3, E: errorf("boom")}
+	for f := range fields(s) {
+		match f.value {
+			p *W => { fmt.Println(f.name, "box", p.N) },
+			w W => { fmt.Println(f.name, "plain", w.N) },
+			n int => { fmt.Println(f.name, "int", n) },
+			d Dog => { fmt.Println(f.name, "dog", d.n) },
+			_ => { fmt.Println(f.name, "other") }
+		}
+	}
+	for f := range fields(s) { fmt.Println(f.name, kind(f.value)) }
+	for f := range fields(s) {
+		match f.value {
+			n Namer => { fmt.Println(f.name, "namer", n.Name()) },
+			_ => { fmt.Println(f.name, "other") }
+		}
+	}
+}

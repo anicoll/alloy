@@ -1182,6 +1182,9 @@ func (c *checker) instantiate(fo *funcObj, env map[string]*types.Type, pos ast.P
 		in.hf.Lends = c.writtenLends(fo, in)
 	}
 	in.hf.Clones = d.Recv != nil && d.Name == "clone" && !fo.pkg.std()
+	if m, args := c.boundMethods(fo, env); m != nil && d.Body != nil {
+		c.bound[in.hf], c.boundArgs[in.hf] = m, args
+	}
 	c.insts++
 	switch {
 	case d.Extern:

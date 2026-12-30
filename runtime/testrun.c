@@ -4,9 +4,16 @@
 //
 //	c 12 7 5 T  run test 12 in a copy of this process, as turn 7, with the task
 //	            order of seed 5, or of ALLOY_SCHED_SEED if it is 0. T is "-", or
-//	            "+" and the tape for one attempt of its property check
+//	            for one attempt of its property check "+" and the tape, or "*"
+//	            and where to start random draws
 //	g 12 7 5 T  the same in this process, and go on after it
 //	p 12 7 5 T  the same, but it is the only one, and what it leaves running is stopped
+//	B 7 0   it has begun a property check
+//	D 7 V   the check has drawn V
+//	F 7 N   something in the check has failed it, for the first time: the N
+//	        bytes that follow are where, a zero byte, and what was said
+//	V 7 N   the check is over: it passed if N is -1, else it failed, and the N
+//	        bytes that follow are what it said
 //	S 7 P   turn 7 runs in process P, which leads a process group
 //	R 7 O   the test is over: O is 0 if it returned and all is well, 1 if it has
 //	        failed, 2 if it was skipped; 4 more if tasks could have run in another
@@ -52,7 +59,10 @@ static _Atomic uint64_t noted[NOTED];
 static _Atomic bool failed;  // in any part
 static _Atomic bool waited;  // it has called rt_test_wait
 static char *tape;            // for t.Check, or NULL
+static rt_spin reporting;     // tasks report one at a time
 static _Atomic bool checked;  // it has called t.Check
+static _Atomic bool checking; // and the check has not returned
+static _Atomic bool told;     // where the check first failed
 
 // fail ends a process that can't go on. The test it was to run has failed.
 static _Noreturn void fail(const char *what) {
@@ -71,7 +81,30 @@ static void report(char what, long x) {
   if (write(reports, s, (size_t)n) != n) fail("the test program can't reach alloyc");
 }
 
-static void report_over(int64_t outcome) { report('R', outcome + (rt_sched_chose() ? 4 : 0)); }
+static void send_all(const void *b, size_t n) {
+  for (const char *p = b; n;) {
+    ssize_t w = write(reports, p, n);
+    if (w < 0 && errno == EINTR) continue;
+    if (w <= 0) fail("the test program can't reach alloyc");
+    p += w;
+    n -= (size_t)w;
+  }
+}
+
+// say sends a report of the test that runs, of one or two parts, with nothing of
+// another task in between.
+static void say(const void *a, size_t n, const void *b, size_t m) {
+  rt_spin_lock(&reporting);
+  send_all(a, n);
+  if (m) send_all(b, m);
+  rt_spin_unlock(&reporting);
+}
+
+static void report_over(int64_t outcome) {
+  rt_spin_lock(&reporting);
+  report('R', outcome + (rt_sched_chose() ? 4 : 0));
+  rt_spin_unlock(&reporting);
+}
 
 typedef struct {
   char how;
@@ -168,7 +201,7 @@ static void begin(const order *o) {
   current = o->turn;
   if (rt_seeded_on) rt_sched_seed(o->seed ? o->seed : strtoull(getenv("ALLOY_SCHED_SEED"), NULL, 10));
   free(tape);
-  tape = *o->tape == '+' ? strdup(o->tape + 1) : NULL;
+  tape = *o->tape == '-' ? NULL : strdup(o->tape);
   report('S', getpid());  // before what it reports itself
   snprintf(s, sizeof s, "%s/%d.out", dir, o->test);
   int fd = open(s, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
@@ -178,7 +211,7 @@ static void begin(const order *o) {
   // What the test leaves in its temporary directory is removed with it.
   snprintf(s, sizeof s, "%s/%d", dir, o->test);
   if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) fail(s);
-  failed = waited = checked = false;
+  failed = waited = checked = checking = told = false;
   test = o->test;
   for (int i = 0; i < NOTED; i++) atomic_store_explicit(&noted[i], 0, memory_order_relaxed);
   rt_note = note;
@@ -298,12 +331,30 @@ void rt_test_end(bool has_failed) {
   report(mode == 'p' && see_off(0) ? 'L' : 'E', 0);
 }
 
+// rt_check_fail tells alloyc where the check failed and with what message, so
+// that it shrinks toward the same failure. All of the message: cut off, it could
+// differ from that of a smaller input in more than its values.
+void rt_check_fail(const uint8_t *msg, int64_t n) {
+  if (!running || !checking || atomic_exchange(&told, true)) return;
+  char place[1024], head[64 + sizeof place];
+  size_t at = rt_trace_place(place, sizeof place);
+  size_t k = (size_t)snprintf(head, 64, "\nF %d %zu\n", current, at + 1 + (size_t)n);
+  memcpy(head + k, place, at);
+  k += at;
+  head[k++] = 0;
+  say(head, k, msg, (size_t)n);
+}
+
 // rt_test_fail notes that the test has failed, whatever becomes of the part that
 // says so.
-void rt_test_fail(void) { failed = true; }
+void rt_test_fail(void) {
+  rt_check_fail(NULL, 0);
+  failed = true;
+}
 
 // rt_test_leave ends the test here, with an outcome as in R.
 _Noreturn void rt_test_leave(int64_t outcome) {
+  if (outcome == 1) rt_check_fail(NULL, 0);
   flush();
   if (!atomic_exchange(&running, false)) {
     for (;;) pause();  // another task was first, and ends the process
@@ -322,7 +373,7 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
   if (n > MAX_NAMES) rt_panic_msg("t.Lock: the names are too long");
   memcpy(s + k, names, (size_t)n);
   k += (int)n;
-  if (write(reports, s, (size_t)k) != k) fail("the test program can't reach alloyc");
+  say(s, (size_t)k, NULL, 0);
   order o;
   rt_before_block();
   while (next_order(&o) && o.how != '!') {}
@@ -334,6 +385,28 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
 // rt_test_tape returns the tape that t.Check is to use, or a length of -1.
 const uint8_t *rt_test_tape(int64_t *n) {
   if (atomic_exchange(&checked, true)) rt_panic_msg("testing: alloyc test supports one Check per test");
+  rt_spin_lock(&reporting);
+  report('B', 0);
+  rt_spin_unlock(&reporting);
+  checking = true;
   *n = tape ? (int64_t)strlen(tape) : -1;
   return (const uint8_t *)tape;
+}
+
+// What t.Check does goes to alloyc as it happens, so that it has the draws also
+// of a run that ends in the middle, and so that nothing a test prints counts.
+void rt_check_draw(uint64_t v) {
+  if (!running) return;
+  char s[64];
+  say(s, (size_t)snprintf(s, sizeof s, "\nD %d %llu\n", current, (unsigned long long)v), NULL, 0);
+}
+
+// rt_check_done says that the check has returned. n is the length of the message
+// it failed with, or -1 if it passed.
+void rt_check_done(const uint8_t *msg, int64_t n) {
+  if (!running) return;
+  checking = false;
+  char s[64];
+  int k = snprintf(s, sizeof s, "\nV %d %ld\n", current, (long)n);
+  say(s, (size_t)k, msg, n > 0 ? (size_t)n : 0);
 }

@@ -223,7 +223,8 @@ func (f *fn) call(e *ast.Call, want *types.Type) *opd {
 }
 
 // foldStringsIndex folds a call to the std strings.Index on two constant
-// string arguments to the constant byte index, matching the std
+// string arguments to the byte index, as an ordinary value: a call is never a
+// constant, so nothing the program may or may not do changes. It gives matching the std
 // implementation (__find with from 0): the first index of sub in s, 0 for
 // an empty sub, -1 when absent. It keys on the resolved function's origin
 // package, never on the written import name, so a user package's own Index
@@ -249,7 +250,8 @@ func (f *fn) foldStringsIndex(fo *funcObj, args []arg, pos ast.Pos) (*opd, bool)
 		ss[i] = s
 	}
 	f.c.noteFunc(fo, pos)
-	return konst(constant.MakeInt64(int64(strings.Index(ss[0], ss[1]))), utNone, f.c.tInt, pos), true
+	k := &hir.Const{T: ht(f.c.tInt, pos), V: int64(strings.Index(ss[0], ss[1])), Folded: true}
+	return val(k, f.c.tInt, pos), true
 }
 
 // callValue calls a func value.
@@ -275,7 +277,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		argOps[i] = a
 		call.Args = append(call.Args, f.use(a, t.Elems[i], "argument "+itoa(i+1)+" of "+name))
 	}
-	if pi, ok := f.paramIndex(o); ok {
+	if pi, ok := f.sourceIndex(o); ok {
 		// Calling a func value that is exactly a parameter: the unknown
 		// is explained by that parameter, so a caller that supplied a
 		// literal for it does not inherit it (see funcUses).
@@ -293,7 +295,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		p := pendCall{from: f.hf, local: loc, lit: make([]bool, len(args)), litFn: make([]*hir.Func, len(args)), param: make([]int, len(args))}
 		for i, a := range argOps {
 			p.param[i] = -1
-			if pj, ok := f.paramIndex(a); ok {
+			if pj, ok := f.sourceIndex(a); ok {
 				p.param[i] = pj
 				if typeMayCall(a.t) {
 					p.anyParamCall = true
@@ -314,7 +316,7 @@ func (f *fn) callValue(o *opd, args []arg, pos ast.Pos) *opd {
 		// A literal-ish func value we cannot resolve (a capture): a
 		// forwarded caller parameter escapes recording here.
 		for _, a := range argOps {
-			if _, ok := f.paramIndex(a); ok && typeMayCall(a.t) {
+			if _, ok := f.sourceIndex(a); ok && typeMayCall(a.t) {
 				f.c.seedIndirectRest(f.hf)
 				break
 			}
@@ -391,12 +393,12 @@ func (f *fn) callMethodT(o *opd, name string, args []arg, targs []*types.Type, w
 	}
 	if h == nil {
 		// A constant string receiver clones to itself: cloning a constant
-		// is the constant, including a window over a constant base with
+		// is its text, including a window over a constant base with
 		// constant in-range bounds. Checked before an untyped receiver is
 		// materialised below, which would drop its cv and allocate.
 		if name == "clone" && len(args) == 0 {
 			if s, ok := constStringValue(o); ok {
-				return konst(constant.MakeString(s), utNone, c.tString, pos)
+				return val(&hir.Const{T: ht(c.tString, pos), V: s, Folded: o.cv == nil}, c.tString, pos)
 			}
 		}
 		if o.t == nil {
@@ -563,7 +565,7 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 			// edge. A non-terminal callee that calls a func value it
 			// was given is opaque itself, which reaches this
 			// function through the call edge without a seed here.
-			if pi, ok := f.paramIndex(o); ok {
+			if pi, ok := f.sourceIndex(o); ok {
 				c.seedIndirectParam(f.hf, pi)
 			} else if !f.isLiteralFunc(o) {
 				c.seedIndirectRest(f.hf)
@@ -636,11 +638,14 @@ func calleeTerminal(fo *funcObj) bool {
 	return ok
 }
 
-// isParamArg reports whether o is exactly one of f's parameters, borrowed
-// or not.
-func (f *fn) isParamArg(o *opd) bool {
-	_, ok := f.paramIndex(o)
-	return ok
+// sourceIndex is paramIndex, and for a capture its index numbered after the
+// parameters: what a closure does with it is explained by where the closure was
+// made.
+func (f *fn) sourceIndex(o *opd) (int, bool) {
+	if o == nil || f.hf == nil {
+		return 0, false
+	}
+	return sourceOf(f.hf, o.x)
 }
 
 // paramIndex returns the index in f.hf.Params of the parameter o is exactly,
@@ -830,7 +835,7 @@ func (f *fn) recordCallArg(to *hir.Func, i int, o *opd) {
 	if lit {
 		litFn = f.directTarget(o)
 	}
-	pi, isParam := f.paramIndex(o)
+	pi, isParam := f.sourceIndex(o)
 	if !isParam {
 		pi = -1
 	}
@@ -892,6 +897,13 @@ func mayCall(t *types.Type, seen map[*types.Type]bool) bool {
 		for _, fd := range t.Named.Fields {
 			if mayCall(fd.Type, seen) {
 				return true
+			}
+		}
+		for _, v := range t.Named.Variants {
+			for _, e := range v.Types {
+				if mayCall(e, seen) {
+					return true
+				}
 			}
 		}
 	}

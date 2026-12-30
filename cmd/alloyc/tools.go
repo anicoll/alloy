@@ -259,7 +259,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	inputs := f.Int("inputs", 100, "inputs to try for each property check")
 	replay := f.String("replay", "", "replay token from a failing property check")
 	seed := f.Uint64("seed", 0, "scheduler seed for property checks (ALLOY_SCHED_SEED in the environment wins)")
-	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 0, or 3 with -bench)")
+	opt := f.Int("O", -1, "optimisation level, 0 to 3 (default 0, 1 for a package that calls t.MaxAllocs, or 3 with -bench)")
 	paths, code := parseArgs(f, joinedLevels(args))
 	if code >= 0 {
 		return code
@@ -269,12 +269,13 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if *replay != "" {
-		if _, _, err := driver.DecodeToken(*replay); err != nil {
+		if _, _, _, err := driver.DecodeToken(*replay); err != nil {
 			fmt.Fprintln(stderr, "alloyc:", err)
 			return 1
 		}
 	}
-	if *opt < 0 {
+	optGiven := *opt >= 0
+	if !optGiven {
 		*opt = 0
 		if *bench != "" {
 			*opt = 3
@@ -317,7 +318,7 @@ func testCmd(args []string, stdout, stderr io.Writer) int {
 	o := driver.Options{Opt: *opt, CPU: "native", Sanitize: string(sanitize), Debug: sanitize != "", Stdout: stdout, Stderr: stderr}
 	if !driver.Test(dirs, o, driver.TestOptions{Run: *only, Verbose: *verbose, Timeout: *timeout, Group: *group, Orders: *orders,
 		Parallel: *parallel, Bench: *bench, BenchTime: *benchtime,
-		Inputs: *inputs, Replay: *replay, Seed: *seed}) {
+		Inputs: *inputs, Replay: *replay, Seed: *seed, OptGiven: optGiven}) {
 		return 1
 	}
 	return 0

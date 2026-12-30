@@ -1,0 +1,16 @@
+// A type of the program's own called fields or variants converts, as it did
+// before there were compile-time loops.
+package main
+
+import "fmt"
+
+type variants []int
+
+type fields int
+
+func main() {
+	fmt.Println(variants([]int{1, 2}), fields(3))
+	for _, x := range variants([]int{4}) {
+		fmt.Println(x)
+	}
+}

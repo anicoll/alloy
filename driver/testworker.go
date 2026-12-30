@@ -161,11 +161,17 @@ func (p *testPackage) run(r *testResult) {
 	}
 	for ; ; r.order++ {
 		p.runOnce(r)
-		if hasBegin(r.out) {
-			if !r.stopped {
+		if r.seen.began {
+			switch {
+			case !r.stopped:
 				p.search(r)
+			case !r.seen.done:
+				seed := seedForAttempts(p.t)
+				if p.t.Orders > 0 {
+					seed = uint64(r.order)
+				}
+				hung(r, seed, 1)
 			}
-			r.out = stripProtocol(r.out)
 			return
 		}
 		if r.failed || r.skip || !r.choice || r.order == p.t.Orders {
@@ -195,7 +201,9 @@ func (p *testPackage) runOnce(r *testResult) {
 		if kind.how == inGroup { // it ends in the middle of the test
 			kind.how = ownProcess()
 		}
-		kind.seed = strconv.FormatUint(r.attempt.seed, 10)
+		if r.attempt.order == 0 {
+			kind.seed = strconv.FormatUint(r.attempt.seed, 10)
+		}
 	}
 	for {
 		w, isNew, err := p.worker(kind)
@@ -203,7 +211,11 @@ func (p *testPackage) runOnce(r *testResult) {
 			r.failed, r.why = true, err.Error()
 			return
 		}
-		started := w.run(r, kind.how, p.t.Timeout, p.places)
+		limit := p.t.Timeout
+		if r.attempt != nil {
+			limit = r.attempt.limit
+		}
+		started := w.run(r, kind.how, limit, p.places)
 		if !w.broken && kind.how != inProcess {
 			p.mu.Lock()
 			p.idle[kind] = append(p.idle[kind], w)
@@ -240,15 +252,16 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 	letter := map[apart]rune{inCopy: 'c', inProcess: 'p', inGroup: 'g'}[how]
 	tape := "-"
 	if r.attempt != nil {
-		tape = "+" + tapeHex(r.attempt.tape)
+		tape = r.attempt.input
 	}
 	w.turn++
+	r.seen = checkRun{}
 	var status syscall.WaitStatus
 	var stop *stopper
 	returned, ended, left, waited := false, false, false, false
 	order := r.order
 	if r.attempt != nil {
-		order = 0 // the worker has the seed
+		order = r.attempt.order // or 0, and the worker has the seed
 	}
 	_, err := fmt.Fprintf(w.orders, "%c %d %d %d %s\n", letter, r.number, w.turn, order, tape)
 	for err == nil && !ended {
@@ -256,12 +269,37 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 		if line, err = w.reports.ReadString('\n'); err != nil {
 			break
 		}
-		var what rune
-		var turn, x int
-		if n, _ := fmt.Sscanf(line, "%c %d %d", &what, &turn, &x); n != 3 || turn != w.turn {
+		f := strings.Fields(line)
+		if len(f) != 3 || len(f[0]) != 1 || f[1] != strconv.Itoa(w.turn) {
 			continue // not from this test, or not from us at all
 		}
+		what := f[0][0]
+		if what == 'D' {
+			if v, err := strconv.ParseUint(f[2], 10, 64); err == nil {
+				r.seen.draws = append(r.seen.draws, v)
+			}
+			continue
+		}
+		x, bad := strconv.Atoi(f[2])
+		if bad != nil {
+			continue
+		}
 		switch what {
+		case 'B':
+			r.seen.began = true
+		case 'F':
+			b := make([]byte, max(x, 0))
+			if _, err = io.ReadFull(w.reports, b); err != nil {
+				break
+			}
+			r.seen.failedIn = true
+			r.seen.place, r.seen.said, _ = strings.Cut(string(b), "\x00")
+		case 'V':
+			msg := make([]byte, max(x, 0))
+			if _, err = io.ReadFull(w.reports, msg); err != nil {
+				break
+			}
+			r.seen.done, r.seen.fail, r.seen.msg = true, x >= 0, string(msg)
 		case 'S':
 			if stop == nil && x > 1 {
 				stop = stopAfter(x, limit)

@@ -1,0 +1,35 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+// A copy of mapped bytes stays as it was when the file is written.
+func keep(b []byte, path string) Result[string] {
+	s := string(b)
+	c := b.clone()
+	os.WriteFile(path, []byte("NEW CONTENTS"))?
+	return Ok(fmt.Sprint(s, " | ", string(c)))
+}
+
+func parts(s string, path string) Result[void] {
+	words := strings.Split(s, " ")
+	os.WriteFile(path, []byte("old contents"))?
+	fmt.Println(words)
+	return Ok()
+}
+
+func main() Result[void] {
+	path := os.TempDir() + "/alloy_mmap_copy.bin"
+	defer func() { _ = os.Remove(path) }()
+	os.WriteFile(path, []byte("old contents"))?
+	m := os.Mmap(path)?
+	s := string(m.Bytes())
+	c := m.Bytes().clone()
+	fmt.Println(keep(m.Bytes(), path)?)
+	fmt.Println(s, "|", string(c))
+	parts(string(m.Bytes()), path)?
+	return Ok()
+}
