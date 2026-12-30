@@ -1,0 +1,135 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+)
+
+type In struct{ n, m int }
+type Out struct {
+	in  In
+	arr [3]int
+	xs  []In
+}
+
+type C struct{ v int }
+
+func (c mut C) add(n int) { c.v += n }
+func (c C) show()        { fmt.Println("show", c.v) }
+
+func add(n mut int, by int) { n += by }
+
+func locals() {
+	a, b, v := 1, 2, 10
+	defer fmt.Println("locals after", a, b, v)
+	{
+		defer fmt.Println("block", a)
+	}
+	defer func() { fmt.Println("mid", a, b) }()
+	defer swap(a, b)
+	defer replace(v, v+1)
+	v = 100
+}
+
+func nested(o mut Out, fail bool) Result[int] {
+	i := 0
+	defer replace(o.arr[i], 9)
+	defer swap(o.arr, 1, 2)
+	defer add(o.xs[i].n, 5)
+	defer swap(o.xs[i].n, o.xs[i].m)
+	i = 1
+	if fail {
+		defer replace(o.in.m, i)
+		x := strconv.Atoi("no")?
+		return Ok(x)
+	}
+	defer replace(o.in.n, i*7)
+	return Ok(i)
+}
+
+func branch(o mut In, c bool) {
+	v := 3
+	if c {
+		defer replace(o.n, v)
+		defer add(o.m, v)
+		v = 4
+	}
+}
+
+func arrays() {
+	a := [3]int{1, 2, 3}
+	b := [2][2]int{{1, 2}, {3, 4}}
+	show := func() { fmt.Println("arrays", a[0], a[1], a[2], b[1][0], b[1][1]) }
+	_ = show
+	i, j := 0, 2
+	f(a, b, i, j)
+}
+
+func f(a0 [3]int, b0 [2][2]int, i, j int) {
+	a := a0
+	b := b0
+	g(a, b)
+}
+
+func g(a mut [3]int, b mut [2][2]int) {
+	i := 0
+	defer swap(a[i], a[2])
+	defer swap(b[i], b[1])
+	i = 1
+	_ = i
+}
+
+func pick(xs mut []C, i int) &mut C {
+	fmt.Println("pick", i)
+	return xs[i]
+}
+
+func refs(xs mut []C) {
+	i := 0
+	defer pick(xs, i).add(100)
+	fs := []func(){func() { fmt.Println("f0") }, func() { fmt.Println("f1") }}
+	defer fs[i]()
+	c := C{1}
+	defer c.add(5)
+	defer fmt.Println("c", c.v)
+	c.v = 50
+	i = 1
+	fmt.Println("body done")
+}
+
+func lits(o mut In) {
+	k := 1
+	defer func(n mut int, by int) { n += by }(o.n, k)
+	k = 100
+}
+
+func loops(o mut In) {
+	for i := range 3 {
+		defer fmt.Println("loop", i, o.n)
+		o.n += 1
+	}
+}
+
+func main() {
+	locals()
+	for _, fail := range []bool{false, true} {
+		o := Out{in: In{1, 2}, arr: [3]int{1, 2, 3}, xs: []In{In{1, 2}, In{3, 4}}}
+		r := nested(o, fail)
+		fmt.Println(r.is_ok(), o.in.n, o.in.m, o.arr[0], o.arr[1], o.arr[2], o.xs[0].n, o.xs[0].m, o.xs[1].n, o.xs[1].m)
+	}
+	o := In{1, 1}
+	branch(o, false)
+	fmt.Println(o.n, o.m)
+	branch(o, true)
+	fmt.Println(o.n, o.m)
+	a := [3]int{1, 2, 3}
+	b := [2][2]int{{1, 2}, {3, 4}}
+	g(a, b)
+	fmt.Println(a[0], a[1], a[2], b[0][0], b[0][1], b[1][0], b[1][1])
+	cs := []C{C{1}, C{2}}
+	refs(cs)
+	fmt.Println(cs[0].v, cs[1].v)
+	lits(o)
+	fmt.Println(o.n)
+	loops(o)
+}

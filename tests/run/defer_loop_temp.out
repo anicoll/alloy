@@ -1,0 +1,62 @@
+open 0
+open 10
+open 20
+open 30
+open 90
+open 40
+open 50
+open 1
+open 11
+open 21
+open 31
+open 91
+open 41
+open 51
+open 60
+open 70
+open 80
+body
+d80
+close d70
+close d60
+close d51
+lit d41
+take d91
+grown d31+
+show d21 1
+field d11
+close d1
+close d50
+lit d40
+take d90
+grown d30+
+show d20 0
+field d10
+close d0
+open 0
+open 10
+open 20
+open 30
+open 90
+open 40
+open 1
+open 11
+open 21
+open 31
+open 91
+open 41
+open 60
+body
+close d60
+lit d41
+take d91
+grown d31+
+show d21 1
+field d11
+close d1
+lit d40
+take d90
+grown d30+
+show d20 0
+field d10
+close d0

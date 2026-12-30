@@ -37,9 +37,11 @@ type fn struct {
 	inGo    bool // checking the callee and arguments of a go statement
 	inScope int  // depth of scope { } blocks
 	inLoop  int
-	noLend  int  // inside the arguments of go or defer
-	defers  *opd // the hidden list, when there are defers in loops
-	nclo    int  // closures so far, on the outermost function
+	noLend  int          // inside the arguments of go or defer
+	defers  *opd         // the hidden list, when there are defers in loops
+	nclo    int          // closures so far, on the outermost function
+	through []*hir.Local // see deferThrough, of the defer being checked
+	takes   []hir.Stmt   // what a closure's body starts with: see captureGiven
 	iota    *int
 	named   *localFunc // f is the body of a local function
 	defines []string   // the names on the left of the declaration being checked
@@ -95,6 +97,7 @@ type variable struct {
 	recast  bool       // a &mut Iface made from a value of another interface
 	whole   string     // a pattern binding: the owned local it is a part of
 	fields  *fieldsVar // a fields loop variable (check/fields.go)
+	give    bool       // a deferred call's temporary that its closure takes
 }
 
 type cloKind int
@@ -312,13 +315,19 @@ func (f *fn) declare(name string, t *types.Type, pos ast.Pos) *variable {
 
 // hidden is a variable the source doesn't have. It's emitted with its value.
 func (f *fn) hidden(name string, o *opd) *opd {
+	v, _ := f.hiddenLet(name, o)
+	return v
+}
+
+func (f *fn) hiddenLet(name string, o *opd) (*opd, *hir.Let) {
 	x := f.bindValue(o)
 	t := x.Type()
 	l := &hir.Local{Name: name, Type: t, Pos: o.pos}
-	f.emit(&hir.Let{Local: l, Init: x, Pos: o.pos, Extend: t.HoldsBorrow()})
+	let := &hir.Let{Local: l, Init: x, Pos: o.pos, Extend: t.HoldsBorrow()}
+	f.emit(let)
 	v := f.synthVar(l)
 	v.clo, v.borrows, v.window, v.ro = o.clo, o.borrows, o.window, ""
-	return v
+	return v, let
 }
 
 // synthVar is the operand for a local without a source variable.
@@ -436,6 +445,8 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 			v.up = up
 		}
 		f.holds = true
+	case outer.give && !c.isCopy(outer.t):
+		return f.captureGiven(outer, from, pos)
 	case needMut:
 		x = p.borrow(from, true)
 		v.byRef, f.holds = true, true
@@ -457,6 +468,33 @@ func (f *fn) capture(outer *variable, pos ast.Pos) *variable {
 	if f.named != nil {
 		f.named.outer = append(f.named.outer, outer)
 	}
+	return v
+}
+
+// captureGiven captures a temporary made for a deferred call in a loop, which
+// the closure that makes the call owns. That closure runs once at most, so its
+// body takes the value out, and may give it away. The environment holds an
+// Option: what drops it finds None after the call, and the value if the call
+// never ran.
+func (f *fn) captureGiven(outer *variable, from *opd, pos ast.Pos) *variable {
+	c, p := f.c, f.parent
+	ot := c.preludeType(pos, "Option", outer.t)
+	held := &hir.Local{Name: outer.name, Type: ot, Pos: outer.pos}
+	f.hf.Captures = append(f.hf.Captures, held)
+	f.capVals = append(f.capVals, &hir.EnumLit{T: ht(ot, pos), Variant: 1, Args: []hir.Expr{p.moveOf(from).x}})
+	f.mutates = true
+
+	v := &variable{name: outer.name, pos: outer.pos, t: outer.t, fn: f, param: -1, used: true, owned: true, clo: outer.clo, recast: outer.recast,
+		local: &hir.Local{Name: outer.name, Type: outer.t, Pos: outer.pos}}
+	f.caps[outer] = v
+	old := f.out
+	f.out = &f.takes
+	some := f.callMethod(f.synthVar(held), "take", nil, nil, pos)
+	got := f.callMethod(some, "unwrap", nil, nil, pos)
+	if !got.isBad(c) {
+		f.emit(&hir.Let{Local: v.local, Init: got.x, Pos: pos})
+	}
+	f.out = old
 	return v
 }
 
@@ -625,15 +663,18 @@ func orDefault(s, d string) string {
 	return s
 }
 
-func (f *fn) isCapture(v *variable) bool {
+func (f *fn) isCapture(v *variable) bool { return f.captured(v) != nil }
+
+// captured is the variable of an enclosing function that v stands for, or nil.
+func (f *fn) captured(v *variable) *variable {
 	for g := f; g != nil; g = g.parent {
-		for _, w := range g.caps {
+		for o, w := range g.caps {
 			if w == v {
-				return true
+				return o
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 // canMutate checks that a place may be changed, reporting why not.

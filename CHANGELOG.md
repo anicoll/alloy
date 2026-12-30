@@ -30,6 +30,9 @@ promises.
   A program that a test leaves running is stopped, and the test fails.
 - `alloyc test -group` runs many tests in one process, one after another. It helps
   packages with thousands of small tests.
+- `defer` evaluates the indices of a place, and shared references, when it runs. Pointing
+  a `&mut` reference or a `*T` variable elsewhere after a deferred call that uses it is
+  an error.
 
 ### Added
 
@@ -155,6 +158,14 @@ promises.
   that doesn't exist, an `if` without a condition, a function in a constant, or a
   constant of a type that holds itself in a list. The language server shows the
   syntax errors of a file also when checking it fails.
+- A deferred `swap` or `replace` on an `int`, or another type that is copied, changed a
+  copy and not the place it was given.
+- `defer` in a branch with an owned or indexed argument is no longer refused as used
+  before it has a value.
+- A deferred call in a loop on a temporary, such as `defer open(i).close()`, makes the
+  temporary at the `defer`, and may take ownership of it.
+- A recursive local function that reaches a shadowed variable through another local
+  function no longer causes an internal compiler error.
 
 ### Changed
 

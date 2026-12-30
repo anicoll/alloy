@@ -759,6 +759,7 @@ func biReplace(f *fn, b *bcall) *opd {
 		return c.badOpd(b.pos)
 	}
 	return f.blockExpr(b.pos, func() *opd {
+		f.repointPlace(o)
 		nv := f.hidden("new", val(v, o.t, b.pos))
 		pt := c.U.RawPtr(o.t)
 		p := f.hidden("p", val(intr(pt, b.pos, hir.PtrOfPlace, f.borrow(o, true)), pt, b.pos))
@@ -827,6 +828,8 @@ func (f *fn) notWindow(o, p *opd, pos ast.Pos) {
 func (f *fn) swapPlaces(x, y *opd, pos ast.Pos) *opd {
 	c := f.c
 	return f.blockExpr(pos, func() *opd {
+		f.repointPlace(x)
+		f.repointPlace(y)
 		pt := c.U.RawPtr(x.t)
 		load := func(n string, p *opd) *opd {
 			return f.hidden(n, val(intr(x.t, pos, hir.PtrLoad, f.take(p, "")), x.t, pos))

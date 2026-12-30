@@ -1,0 +1,11 @@
+// error: look(xs).s has no field or method len
+package main
+
+type C struct{ s string }
+
+func look(xs []C) &C { return xs[0] }
+
+func main() {
+	xs := []C{C{"a"}}
+	defer look(xs).s.len()
+}

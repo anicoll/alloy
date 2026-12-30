@@ -1,0 +1,16 @@
+// error: can't point p elsewhere: a deferred call above uses what it points to
+package main
+
+type N struct{ v int }
+
+func add(n mut int, by int) { n += by }
+
+func get(a mut N) &mut N { return a }
+
+func main() {
+	a, b := N{1}, N{2}
+	p := get(a)
+	defer add(p.v, 10)
+	p = get(b)
+	_ = p.v
+}
