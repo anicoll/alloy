@@ -1887,3 +1887,87 @@ func main() { _ = SeedPure() }
 		t.Errorf("SeedPure = %+v, want known and no services", fu)
 	}
 }
+
+// TestFuncUsesTerminalAliasSeed: a callable handed to a terminal (os.Walk)
+// seeds unknown unless it is exactly a parameter (explained by it) or
+// literal-origin (its body is walked). An alias local, a func from a
+// field, a match binding and a local reassigned from a parameter are
+// none of those: the terminal may call a foreign value through them.
+func TestFuncUsesTerminalAliasSeed(t *testing.T) {
+	found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func HelperEnv() { _ = os.Getenv("X") }
+
+func WalkDirect(g func(string, os.FileInfo) os.WalkAction) {
+	_ = os.Walk(".", g)
+}
+
+func WalkAlias(g func(string, os.FileInfo) os.WalkAction) {
+	h := g
+	_ = os.Walk(".", h)
+}
+
+func WalkTwoStep(g func(string, os.FileInfo) os.WalkAction) {
+	a := g
+	h := a
+	_ = os.Walk(".", h)
+}
+
+type Holder struct { visit func(string, os.FileInfo) os.WalkAction }
+
+func WalkField(hd Holder) {
+	_ = os.Walk(".", hd.visit)
+}
+
+func WalkMatchBound(hd Holder) {
+	match hd {
+		Holder{visit: r} => { _ = os.Walk(".", r) }
+	}
+}
+
+func WalkReassign(g own func(string, os.FileInfo) os.WalkAction) {
+	h := own func(p string, i os.FileInfo) os.WalkAction { return os.WalkAction.Continue }
+	h = g
+	_ = os.Walk(".", h)
+}
+
+func WalkLocalLit() {
+	h := func(p string, i os.FileInfo) os.WalkAction { HelperEnv(); return os.WalkAction.Continue }
+	_ = os.Walk(".", h)
+}
+
+func WalkLiteral() {
+	_ = os.Walk(".", func(p string, i os.FileInfo) os.WalkAction { HelperEnv(); return os.WalkAction.Continue })
+}
+
+func Mention(p string, i os.FileInfo) os.WalkAction { HelperEnv(); return os.WalkAction.Continue }
+
+func WalkNamed() {
+	_ = os.Walk(".", Mention)
+}
+
+func main() {}
+`)
+	get := func(name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	for _, name := range []string{"WalkDirect", "WalkAlias", "WalkTwoStep", "WalkField", "WalkMatchBound", "WalkReassign"} {
+		fu := get(name)
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("%s = %+v, want files and unknown", name, fu)
+		}
+	}
+	for _, name := range []string{"WalkLocalLit", "WalkLiteral", "WalkNamed"} {
+		fu := get(name)
+		if fu.Unknown || !slices.Contains(fu.Services, "env") || !slices.Contains(fu.Services, "files") {
+			t.Errorf("%s = %+v, want env and files and known", name, fu)
+		}
+	}
+}
