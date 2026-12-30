@@ -77,6 +77,9 @@ func main() Result[void] {
 		fmt.Println(x.Text(16))
 		fmt.Println(x.BitLen())
 		fmt.Println(x.Cmp(y))
+		i64, iok := x.Int64()
+		u64, uok := x.Uint64()
+		fmt.Println(i64, iok, u64, uok)
 	}
 	return Ok()
 }
@@ -102,6 +105,16 @@ func main() Result[void] {
 		e := new(big.Int).Mod(y, big.NewInt(100000))
 		fmt.Fprintf(&want, "%s\n%s\n%d\n%d\n",
 			new(big.Int).Exp(x, e, big.NewInt(1000000007)), x.Text(16), x.BitLen(), x.Cmp(y))
+		// Go leaves the value unspecified when x doesn't fit; Alloy gives 0.
+		i64, iok := int64(0), x.IsInt64()
+		if iok {
+			i64 = x.Int64()
+		}
+		u64, uok := uint64(0), x.IsUint64()
+		if uok {
+			u64 = x.Uint64()
+		}
+		fmt.Fprintln(&want, i64, iok, u64, uok)
 	}
 	at := func(s string) *big.Int { v, _ := new(big.Int).SetString(s, 10); return v }
 	for _, c := range [][2]string{
@@ -111,6 +124,8 @@ func main() Result[void] {
 		{"340282366920938463463374607431768211456", "18446744073709551617"},
 		{"-340282366920938463463374607431768211456", "18446744073709551617"},
 		{"9223372036854775808", "-9223372036854775808"},
+		{"9223372036854775807", "-9223372036854775809"},
+		{"-18446744073709551615", "-18446744073709551616"},
 	} {
 		pair(at(c[0]), at(c[1]))
 	}
@@ -391,8 +406,8 @@ func gotAt(lines []string, i int) string {
 }
 
 func argsAt(args []string, line int) []string {
-	// Each pair prints 13 lines; show the pair this line belongs to.
-	p := line / 13
+	// Each pair prints 14 lines; show the pair this line belongs to.
+	p := line / 14
 	if 2*p+1 < len(args) {
 		return args[2*p : 2*p+2]
 	}

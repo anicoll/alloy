@@ -183,7 +183,7 @@ func (x Int) Int64() (int64, bool) {
 			return 0, false
 		}
 		m := __magAsUint64(x.limbs)
-		if x.BitLen() == 64 && m < 9223372036854775808 {
+		if m > 9223372036854775808 {
 			return 0, false
 		}
 		return int(uint64(0) - m), true
