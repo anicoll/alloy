@@ -191,6 +191,10 @@ type checker struct {
 	deps    map[*hir.Func][]*hir.Func
 	owners  map[*hir.Func]owner // of functions with a source
 	boxed   map[*hir.Func][]boxing
+	// boxDeps are the vtable methods a function depended on only because it
+	// boxed a value, recorded apart from its calls: funcUses must not credit
+	// them unless the function also dispatches through that interface.
+	boxDeps map[*hir.Func]map[*hir.Func]bool
 	// indirect are the functions that call through a function value or an
 	// interface dispatch stub; funcUses can't see through those.
 	indirect map[*hir.Func]bool
@@ -244,7 +248,7 @@ type mutSite struct {
 
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
-		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{},
+		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{}, boxDeps: map[*hir.Func]map[*hir.Func]bool{},
 		indirect: map[*hir.Func]bool{}, ifaceStubs: map[*hir.Func]*types.Type{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}

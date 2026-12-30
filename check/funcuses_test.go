@@ -2,6 +2,7 @@ package check
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/anicoll/alloy/ast"
@@ -229,6 +230,229 @@ func main() { Go("x") }
 		via(t, fu, "files", "os.ReadTextFile")
 	})
 
+	t.Run("chain ends at the terminal past a pure first call", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func PureFirst(dir string, names []string) Result[string] {
+	if !names.contains("x") {
+		return Ok("")
+	}
+	return os.ReadTextFile(dir)
+}
+
+func main() { _ = PureFirst("y", []string{"x"}) }
+`)
+		fu, ok := found[funcPos(t, f, "PureFirst")]
+		if !ok {
+			t.Fatal("PureFirst has no entry")
+		}
+		chain := fu.Via["files"]
+		if len(chain) == 0 || chain[len(chain)-1] != "os.ReadTextFile" {
+			t.Errorf("PureFirst files chain = %v, want it to end at os.ReadTextFile", chain)
+		}
+		for _, name := range chain {
+			if name == "" || strings.HasPrefix(name, ".") {
+				t.Errorf("PureFirst files chain has bad name %q in %v", name, chain)
+			}
+		}
+	})
+
+	t.Run("two services, pure call first", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+func PureOnly(xs []string) bool { return xs.contains("x") }
+
+func TwoServices(k string) string {
+	_ = PureOnly([]string{"a"})
+	s := ""
+	if Some(v) := os.Getenv(k) {
+		s = v
+	}
+	_ = os.ReadTextFile(k)
+	return s
+}
+
+func main() { _ = TwoServices("x") }
+`)
+		fu, ok := found[funcPos(t, f, "TwoServices")]
+		if !ok {
+			t.Fatal("TwoServices has no entry")
+		}
+		for svc, want := range map[string]string{"env": "os.Getenv", "files": "os.ReadTextFile"} {
+			chain := fu.Via[svc]
+			if len(chain) == 0 || chain[len(chain)-1] != want {
+				t.Errorf("TwoServices %s chain = %v, want it to end at %s", svc, chain, want)
+			}
+		}
+	})
+
+	t.Run("root package keeps its declared name", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package zzz
+
+import "os"
+
+func helper(p string) Result[string] { return os.ReadTextFile(p) }
+
+// Load reads.
+func Load(p string) Result[string] { return helper(p) }
+
+func main() { _ = Load("x") }
+`)
+		fu, ok := found[funcPos(t, f, "Load")]
+		if !ok {
+			t.Fatal("Load has no entry")
+		}
+		via(t, fu, "files", "zzz.helper")
+		for _, name := range fu.Via["files"] {
+			if strings.HasPrefix(name, "main.") {
+				t.Errorf("Load files chain = %v, want no main. prefix", fu.Via["files"])
+			}
+		}
+	})
+
+	t.Run("constructor only earns no services", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Svc interface { Work() }
+
+type Impl struct{ path string }
+
+func (i Impl) Work() { _ = os.ReadTextFile(i.path) }
+
+// Make only constructs and returns the Impl as Svc; never calls Work.
+func Make(p string) Svc { return Impl{path: p.clone()} }
+
+func main() { _ = Make("x") }
+`)
+		fu, ok := found[funcPos(t, f, "Make")]
+		if !ok {
+			t.Fatal("Make has no entry")
+		}
+		if len(fu.Services) != 0 || fu.Unknown {
+			t.Errorf("Make = %+v, want no services and known", fu)
+		}
+	})
+
+	t.Run("own boxing does not cover foreign dispatch", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Svc interface { Work() }
+
+type Impl struct{ path string }
+
+func (i Impl) Work() { _ = os.ReadTextFile(i.path) }
+
+type Evil struct{}
+
+func (e Evil) Work() { _ = os.Getenv("X") }
+
+// Trick boxes its own Impl, then dispatches caller-supplied values.
+func Trick(xs []Svc, path string) {
+	ss := []Svc{Impl{path: path.clone()}}
+	if len(ss) == 0 {
+		return
+	}
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() { Trick([]Svc{}, "x") }
+`)
+		fu, ok := found[funcPos(t, f, "Trick")]
+		if !ok {
+			t.Fatal("Trick has no entry")
+		}
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("Trick = %+v, want files and unknown", fu)
+		}
+		via(t, fu, "files", "os.ReadTextFile")
+	})
+
+	t.Run("parameter callback to a terminal is unknown", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+// TraverseForeign passes a caller-supplied callback to os.Walk.
+func TraverseForeign(root string, visit func(string, os.FileInfo) os.WalkAction) Result[void] {
+	return os.Walk(root, visit)
+}
+
+func main() {}
+`)
+		fu, ok := found[funcPos(t, f, "TraverseForeign")]
+		if !ok {
+			t.Fatal("TraverseForeign has no entry")
+		}
+		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
+			t.Errorf("TraverseForeign = %+v, want files and unknown", fu)
+		}
+	})
+
+	t.Run("literal callback to a terminal is known", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+// Traverse walks with a callback that reads the environment.
+func Traverse(root string) Result[void] {
+	return os.Walk(root, func(p string, info os.FileInfo) os.WalkAction {
+		_ = os.Getenv("X")
+		return os.WalkAction.Continue
+	})
+}
+
+func main() { _ = Traverse("x") }
+`)
+		fu, ok := found[funcPos(t, f, "Traverse")]
+		if !ok {
+			t.Fatal("Traverse has no entry")
+		}
+		if fu.Unknown || !slices.Equal(fu.Services, []string{"files", "env"}) {
+			t.Errorf("Traverse = %+v, want [files env] and known", fu)
+		}
+		via(t, fu, "env", "os.Getenv")
+		via(t, fu, "files", "os.Walk")
+	})
+
+	t.Run("drop reaches what the drop method uses", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "os"
+
+type Evil struct{}
+
+// Drop reads the environment. It runs when an Evil is dropped.
+func (e mut Evil) drop() { _ = os.Getenv("X") }
+
+// MakeDrop creates an Evil that is dropped on return.
+func MakeDrop() {
+	v := Evil{}
+	_ = v
+}
+
+func main() { MakeDrop() }
+`)
+		fu, ok := found[funcPos(t, f, "MakeDrop")]
+		if !ok {
+			t.Fatal("MakeDrop has no entry")
+		}
+		if fu.Unknown || !slices.Equal(fu.Services, []string{"env"}) {
+			t.Errorf("MakeDrop = %+v, want [env] and known", fu)
+		}
+		via(t, fu, "env", "os.Getenv")
+		via(t, fu, "env", "main.Evil.drop")
+	})
+
 	t.Run("through a declared extern", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
@@ -246,4 +470,24 @@ func main() { _ = Abs(-1) }
 			t.Errorf("Abs = %+v, want unknown and no services", fu)
 		}
 	})
+}
+
+// TestOwnerNameSliceReceiver: a method on []T is named for its whole
+// receiver type, never with an empty type in front of the dot.
+func TestOwnerNameSliceReceiver(t *testing.T) {
+	in := library(t)
+	var d diag.List
+	c := newChecker(in, &d)
+	c.prelude = c.collect("", "prelude", pkgPrelude, in.Prelude)
+	for _, fo := range c.methods["contains"] {
+		name := owner{pkg: fo.pkg, decl: fo.d}.name()
+		if name == ".contains" || strings.HasPrefix(name, ".") {
+			t.Errorf("contains named %q, want []T.contains", name)
+		}
+		if name != "[]T.contains" {
+			t.Errorf("contains named %q, want []T.contains", name)
+		}
+		return
+	}
+	t.Fatal("no contains method in the prelude")
 }

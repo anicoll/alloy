@@ -281,6 +281,10 @@ func (f *fn) implements(o *opd, t, want *types.Type) (int, bool) {
 	}
 	for _, m := range c.vtables[i].Methods {
 		f.dep(m)
+		if c.boxDeps[f.hf] == nil {
+			c.boxDeps[f.hf] = map[*hir.Func]bool{}
+		}
+		c.boxDeps[f.hf][m] = true
 	}
 	c.boxed[f.hf] = append(c.boxed[f.hf], boxing{t, want})
 	return i, true

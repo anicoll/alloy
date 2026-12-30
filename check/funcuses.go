@@ -1,11 +1,13 @@
 package check
 
 import (
+	"reflect"
 	"slices"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/hir"
 	"github.com/anicoll/alloy/service"
+	"github.com/anicoll/alloy/types"
 )
 
 // FuncUse is what one function was found to reach of the system: the services
@@ -45,19 +47,255 @@ func (c *checker) externSeed(h *hir.Func) bool {
 }
 
 // stubCovered reports whether h, which calls the interface dispatch stub g,
-// boxed a value as that interface itself, so the implementations were found
-// through h's boxed edges and the stub's unknown adds nothing.
+// can only dispatch values it boxed itself: every type that could be boxed
+// as the stub's interface in this program is one h boxed. Boxing one type
+// while dispatching values a caller supplied is not covered, as a type h
+// never boxed may be among them.
 func (c *checker) stubCovered(h, g *hir.Func) bool {
 	t, ok := c.ifaceStubs[g]
 	if !ok {
 		return false
 	}
+	for _, cand := range c.ifaceCandidates(t) {
+		if !c.boxesAs(h, cand, t) {
+			return false
+		}
+	}
+	return true
+}
+
+// boxesAs reports whether h boxed a value of cand's type as the interface t,
+// or as an interface that converts to t. A candidate resolved from a method's
+// receiver may be a generic type uninstantiated, which any instantiation of
+// the same declared type counts for.
+func (c *checker) boxesAs(h *hir.Func, cand, t *types.Type) bool {
 	for _, b := range c.boxed[h] {
-		if b.iface == t {
+		if b.iface != t && !slices.Contains(c.convertible(b.iface), t) {
+			continue
+		}
+		if b.t == cand {
+			return true
+		}
+		if o := origin(cand); o != nil && origin(b.t) == o {
 			return true
 		}
 	}
 	return false
+}
+
+// ifaceCandidates are the types that could be boxed as the interface t in
+// this program: the concrete types of its vtables, the types boxed as it
+// anywhere, and every type that has all its methods.
+func (c *checker) ifaceCandidates(t *types.Type) []*types.Type {
+	seen := map[*types.Type]bool{}
+	var out []*types.Type
+	add := func(x *types.Type) {
+		if x != nil && x != c.bad && !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	for _, v := range c.vtables {
+		if v.Iface == t {
+			add(v.Concrete)
+		}
+	}
+	for _, bs := range c.boxed {
+		for _, b := range bs {
+			if b.iface == t {
+				add(b.t)
+			}
+		}
+	}
+	info := c.ifaces[t]
+	if info == nil {
+		return out
+	}
+	for _, bm := range info.all {
+		for _, fo := range c.methods[bm.d.Name] {
+			if fo.recv == nil || fo.pkg == nil {
+				continue
+			}
+			// A generic receiver resolves half-way without its type
+			// arguments, which must not become errors of the program.
+			n := len(c.d.Diags)
+			cand := c.resolve(&tscope{pkg: fo.pkg, file: fo.file}, fo.recv)
+			ok := cand != c.bad && !seen[cand] && c.implementsAll(cand, t, info)
+			c.d.Diags = c.d.Diags[:n]
+			if !ok {
+				continue
+			}
+			add(cand)
+		}
+	}
+	return out
+}
+
+// implementsAll reports whether cand has every method of the interface, as
+// vtable would need, without building the vtable.
+func (c *checker) implementsAll(cand, t *types.Type, info *ifaceInfo) bool {
+	for _, bm := range info.all {
+		if _, own := c.clones(cand, t, bm.d, bm.scope); own {
+			continue
+		}
+		if c.method(cand, bm.d.Name).obj == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// useEdges are the edges funcUses walks from h: what h calls, without the
+// vtable methods it depended on only for boxing, plus the credited ones —
+// for each type h boxed as an interface it also dispatches through, the
+// methods of that type's vtable for the dispatched interface. Boxing alone
+// (constructing and returning a value) earns no credit: nothing is called.
+func (c *checker) useEdges(h *hir.Func) []*hir.Func {
+	var out []*hir.Func
+	for _, g := range c.deps[h] {
+		if !c.boxDeps[h][g] {
+			out = append(out, g)
+		}
+	}
+	added := map[*hir.Func]bool{}
+	for _, g := range out {
+		added[g] = true
+	}
+	for _, b := range c.boxed[h] {
+		targets := append([]*types.Type{b.iface}, c.convertible(b.iface)...)
+		for _, to := range targets {
+			if !c.depsStub(h, to) {
+				continue
+			}
+			if i, ok := c.vtableIdx[vtableKey{to, b.t}]; ok {
+				for _, m := range c.vtables[i].Methods {
+					if !added[m] {
+						added[m] = true
+						out = append(out, m)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// depsStub reports whether h directly calls a dispatch stub for the
+// interface to.
+func (c *checker) depsStub(h *hir.Func, to *types.Type) bool {
+	for _, g := range c.deps[h] {
+		if c.ifaceStubs[g] == to {
+			return true
+		}
+	}
+	return false
+}
+
+// dropEdges are the drop methods of user types in the types of h's parameters
+// and locals. Drops are emitted by the code generator from the types alone,
+// so no call is on record in deps; a function that merely holds such a value
+// may move it out instead of dropping it, which overstates what it reaches.
+func (c *checker) dropEdges(h *hir.Func, bySym map[string]*hir.Func) []*hir.Func {
+	seen := map[*hir.Func]bool{}
+	var out []*hir.Func
+	var walk func(t *types.Type, seenT map[*types.Type]bool)
+	walk = func(t *types.Type, seenT map[*types.Type]bool) {
+		if t == nil || t == c.bad || seenT[t] {
+			return
+		}
+		seenT[t] = true
+		switch t.Kind {
+		case types.Ref, types.Box, types.List, types.Array:
+			walk(t.Elem, seenT)
+		case types.Tuple:
+			for _, e := range t.Elems {
+				walk(e, seenT)
+			}
+		case types.Struct, types.Enum:
+			if t.Named != nil && t.Named.DropFn != "" {
+				if df, ok := bySym[t.Named.DropFn]; ok && c.userDrop(df) && !seen[df] {
+					seen[df] = true
+					out = append(out, df)
+				}
+			}
+			for _, a := range t.Named.Args {
+				walk(a, seenT)
+			}
+			if o := origin(t); o == nil || o.pkg == c.prelude {
+				return
+			}
+			for _, fd := range t.Named.Fields {
+				walk(fd.Type, seenT)
+			}
+			for _, v := range t.Named.Variants {
+				for _, e := range v.Types {
+					walk(e, seenT)
+				}
+			}
+		}
+	}
+	seenT := map[*types.Type]bool{}
+	for _, p := range h.Params {
+		walk(p.Type, seenT)
+	}
+	for _, p := range h.Captures {
+		walk(p.Type, seenT)
+	}
+	locals := map[*hir.Local]bool{}
+	collectLocals(reflect.ValueOf(h.Body), locals)
+	for l := range locals {
+		walk(l.Type, seenT)
+	}
+	return out
+}
+
+// userDrop reports whether df is the drop method a user wrote for a type.
+func (c *checker) userDrop(df *hir.Func) bool {
+	o := c.owners[df]
+	return o.decl != nil && o.decl.Name == "drop" && o.pkg != nil && o.pkg.kind == pkgUser
+}
+
+// collectLocals gathers every *hir.Local reachable from v, through pointers,
+// interfaces and slices. Struct fields that cannot be read are skipped.
+func collectLocals(v reflect.Value, out map[*hir.Local]bool) {
+	if !v.IsValid() {
+		return
+	}
+	if v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return
+		}
+		if l, ok := v.Interface().(*hir.Local); ok {
+			out[l] = true
+			return
+		}
+		// Types and other functions are not part of this body, and their
+		// graphs cycle.
+		if v.Type() == reflect.TypeOf(&hir.Func{}) || v.Elem().Type().PkgPath() == "github.com/anicoll/alloy/types" {
+			return
+		}
+		if v.Elem().Kind() == reflect.Struct {
+			collectLocals(v.Elem(), out)
+		}
+		return
+	}
+	switch v.Kind() {
+	case reflect.Interface:
+		if !v.IsNil() {
+			collectLocals(v.Elem(), out)
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			collectLocals(v.Index(i), out)
+		}
+	case reflect.Struct:
+		vt := v.Type()
+		for i := 0; i < v.NumField(); i++ {
+			if vt.Field(i).IsExported() {
+				collectLocals(v.Field(i), out)
+			}
+		}
+	}
 }
 
 // funcUses works out, for every declared function that was instantiated, what
@@ -91,10 +329,20 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 			seedUnk[h] = true
 		}
 	}
+	bySym := map[string]*hir.Func{}
+	for _, h := range nodes {
+		bySym[h.Sym] = h
+	}
 	edgeOf := map[*hir.Func][]*hir.Func{}
 	for _, h := range nodes {
 		if !terminal[h] && !c.isConv(h) {
-			edgeOf[h] = c.edges(h)
+			edges := c.useEdges(h)
+			for _, df := range c.dropEdges(h, bySym) {
+				if df != h && !slices.Contains(edges, df) {
+					edges = append(edges, df)
+				}
+			}
+			edgeOf[h] = edges
 		}
 	}
 	for changed := true; changed; {
@@ -205,7 +453,7 @@ func (c *checker) viaChain(start *hir.Func, i int, edgeOf map[*hir.Func][]*hir.F
 		}
 		var next *hir.Func
 		for _, g := range edgeOf[cur] {
-			if dist[g][i] == d-1 {
+			if dd, ok := dist[g][i]; ok && dd == d-1 {
 				next = g
 				break
 			}

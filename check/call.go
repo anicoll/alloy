@@ -497,6 +497,17 @@ func (f *fn) callFunc(fo *funcObj, env0 map[string]*types.Type, recv *opd, args 
 	ps := in.params
 	pass := func(o *opd, i int, what string) {
 		p := ps[i]
+		if c.indirect != nil && f.isParamArg(o) && typeMayCall(p) && calleeTerminal(fo) {
+			// A callable the caller supplied, handed to a terminal: the
+			// terminal may call it where funcUses cannot see (os.Walk
+			// calls its callback, http.Server.ListenAndServe serves the
+			// server's handler), so this function is opaque there too. A
+			// literal passed instead is a value whose body funcUses walks,
+			// and a non-terminal callee that calls a func value it was
+			// given is opaque itself, which reaches this function through
+			// the call edge without a seed here.
+			c.indirect[f.hf] = true
+		}
 		x := f.use(o, p, what)
 		if x.Type() == c.bad {
 			call.T.Ty = c.bad
@@ -543,6 +554,88 @@ func holdsFunc(t *types.Type) bool {
 		return slices.ContainsFunc(t.Elems, holdsFunc)
 	case types.Struct, types.Enum:
 		return slices.ContainsFunc(t.Named.Args, holdsFunc)
+	}
+	return false
+}
+
+// calleeTerminal reports whether fo is a function funcUses cannot see
+// through: a std or prelude function with a "Uses:" line, or a declared
+// extern of the program's own.
+func calleeTerminal(fo *funcObj) bool {
+	if fo == nil || fo.d == nil || fo.pkg == nil {
+		return false
+	}
+	if fo.d.Extern && fo.pkg.kind == pkgUser {
+		return true
+	}
+	if fo.pkg.kind == pkgUser {
+		return false
+	}
+	_, ok := usesNote(fo.d.Doc)
+	return ok
+}
+
+// isParamArg reports whether o is exactly one of f's parameters, borrowed
+// or not.
+func (f *fn) isParamArg(o *opd) bool {
+	if o == nil {
+		return false
+	}
+	x := o.x
+	for {
+		switch e := x.(type) {
+		case *hir.Borrow:
+			x = e.Place
+		case *hir.Deref:
+			x = e.X
+		default:
+			goto done
+		}
+	}
+done:
+	v, ok := x.(*hir.Var)
+	if !ok || v == nil {
+		return false
+	}
+	return slices.Contains(f.hf.Params, v.Local)
+}
+
+// typeMayCall reports whether a value of type t carries something callable
+// from outside: a func, an interface to dispatch through, or a struct or
+// container holding one.
+func typeMayCall(t *types.Type) bool {
+	return mayCall(t, map[*types.Type]bool{})
+}
+
+func mayCall(t *types.Type, seen map[*types.Type]bool) bool {
+	if t == nil || seen[t] {
+		return false
+	}
+	seen[t] = true
+	switch t.Kind {
+	case types.Func:
+		return true
+	case types.Ref, types.Box, types.List, types.Array:
+		return mayCall(t.Elem, seen)
+	case types.Tuple:
+		return slices.ContainsFunc(t.Elems, func(e *types.Type) bool { return mayCall(e, seen) })
+	case types.Struct, types.Enum:
+		if t.Named != nil && t.Named.Iface {
+			return true
+		}
+		if t.Named == nil {
+			return false
+		}
+		for _, a := range t.Named.Args {
+			if mayCall(a, seen) {
+				return true
+			}
+		}
+		for _, fd := range t.Named.Fields {
+			if mayCall(fd.Type, seen) {
+				return true
+			}
+		}
 	}
 	return false
 }
