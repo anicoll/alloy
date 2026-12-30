@@ -47,6 +47,14 @@ func (c *checker) externSeed(h *hir.Func) bool {
 	return o.decl != nil && o.pkg != nil && o.pkg.kind == pkgUser
 }
 
+// ffiSeed reports whether h is a function of the ffi package, which reads
+// or prepares arbitrary C memory: C reached through it can do anything, so
+// its callers may use more than any "Uses:" line could say.
+func (c *checker) ffiSeed(h *hir.Func) bool {
+	o := c.owners[h]
+	return o.decl != nil && o.pkg != nil && o.pkg.kind == pkgStd && o.pkg.path == "ffi"
+}
+
 // stubCovered reports whether h, which calls the interface dispatch stub g,
 // can only dispatch values it boxed itself: every type that could be boxed
 // as the stub's interface in this program is one h boxed. Boxing one type
@@ -414,7 +422,7 @@ func (c *checker) funcUses() map[ast.Pos]FuncUse {
 			}
 			continue
 		}
-		if c.externSeed(h) || c.indirectRest[h] {
+		if c.externSeed(h) || c.ffiSeed(h) || c.indirectRest[h] {
 			seedRest[h] = true
 		}
 	}

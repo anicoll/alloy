@@ -470,6 +470,34 @@ func main() { _ = Abs(-1) }
 			t.Errorf("Abs = %+v, want unknown and no services", fu)
 		}
 	})
+
+	t.Run("through ffi", func(t *testing.T) {
+		found, f := funcUsesFor(t, `package main
+
+import "ffi"
+
+// ReadC copies text from a C pointer.
+func ReadC(p ffi.Ptr) string { return ffi.Text(p) }
+
+func Pure(s string) string { return s.clone() }
+
+func main() { _ = Pure("x") }
+`)
+		fu, ok := found[funcPos(t, f, "ReadC")]
+		if !ok {
+			t.Fatal("ReadC has no entry")
+		}
+		if !fu.Unknown || len(fu.Services) != 0 {
+			t.Errorf("ReadC = %+v, want unknown and no services", fu)
+		}
+		fu, ok = found[funcPos(t, f, "Pure")]
+		if !ok {
+			t.Fatal("Pure has no entry")
+		}
+		if fu.Unknown || len(fu.Services) != 0 {
+			t.Errorf("Pure = %+v, want known and no services", fu)
+		}
+	})
 }
 
 // TestFuncUsesLiteralCallers: a caller that supplied a literal closure for
