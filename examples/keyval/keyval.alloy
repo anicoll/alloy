@@ -1,0 +1,305 @@
+// Package keyval writes and reads a small key=value text format, built on
+// compile-time fields loops (SPEC 4.3).
+//
+// One field per line: name=value. A nested struct field writes its fields
+// under dotted names (Home.Street=...), a list field writes indexed lines
+// (Tags.0=...), and a None Option field writes no line at all. A field's
+// written name is its kv tag when it has one (`kv:"years"`), else its
+// declared name. Unexported fields are not written and read back as their
+// zero value. Values must not contain "=" or a newline; the format has no
+// escaping. It is a demo of fields loops, not a storage format.
+package keyval
+
+import (
+	"strconv"
+	"strings"
+)
+
+type Address struct {
+	Street string
+	Zip    int
+}
+
+// Inner is embedded in Person: it is one field, written under its type
+// name, with no promoted rounds.
+type Inner struct {
+	Note string
+}
+
+type Status enum {
+	Active
+	Suspended(string)
+}
+
+type Person struct {
+	Inner
+	Name   string
+	Age    int `kv:"years"`
+	Nick   Option[string]
+	Home   Address
+	Status Status
+	secret string
+}
+
+type Bag struct {
+	Name string
+	Tags []string
+}
+
+// effKey gives the written name of a field: the name in its kv tag, or its
+// declared name. An unexported field (a lowercase first letter) is skipped,
+// reported as "".
+func effKey(name string, tag string) string {
+	if name == "" || name[0] < 'A' || name[0] > 'Z' {
+		return ""
+	}
+	if i := strings.Index(tag, "kv:\""); i >= 0 {
+		rest := tag[i+4:]
+		if j := strings.Index(rest, "\""); j >= 0 {
+			return rest[:j].clone()
+		}
+	}
+	return name.clone()
+}
+
+func joinKey(prefix string, name string) string {
+	if prefix == "" {
+		return name.clone()
+	}
+	return prefix + "." + name
+}
+
+// appendKey appends prefix and name, with a dot between them when a
+// prefix is present, without building a joined key string.
+func appendKey(out mut string, prefix string, name string) {
+	if prefix != "" {
+		out += prefix
+		out += "."
+	}
+	out += name
+}
+
+// writeStruct writes the fields of a struct value under prefix. The
+// per-round key selection is inlined: f.name and f.tag are the round's
+// constants, so the exported check and the empty-tag branch are on
+// constants, untagged fields use f.name itself, and a tagged field's
+// effKey parse runs inline (no call). Leaf arms append the prefix and
+// name in pieces (appendKey), so no joined key string is built for a
+// leaf line; only a recursive arm joins prefix and name under a
+// non-empty prefix. The type dispatch is in the round too: a match
+// on f.value picks the arm for the field's concrete type, so no
+// per-field helper call remains.
+func writeStruct[T any](out mut string, prefix string, v T) {
+	for f := range fields(v) {
+		if f.name == "" {
+			continue
+		}
+		c := f.name[0]
+		if c < 'A' || c > 'Z' {
+			continue
+		}
+		name := f.name
+		if f.tag != "" {
+			// effKey's tag parse, inlined as one expression: f.tag is a
+			// round constant, so every Index, slice and clone here is
+			// on constants and folds away. The repeated searches cost
+			// nothing once folded, where a value carried through a
+			// local (the i/rest/j lets this replaced) would block the
+			// folds. The && guard repeats the first search, so the
+			// slice bounds are in range exactly when the kv:" prefix
+			// is present and a closing quote follows, as in effKey;
+			// otherwise name keeps f.name.
+			if strings.Index(f.tag, "kv:\"") >= 0 && strings.Index(f.tag[strings.Index(f.tag, "kv:\"")+4:], "\"") >= 0 {
+				name = f.tag[strings.Index(f.tag, "kv:\"")+4 : strings.Index(f.tag, "kv:\"")+4+strings.Index(f.tag[strings.Index(f.tag, "kv:\"")+4:], "\"")].clone()
+			}
+		}
+		match f.value {
+			s string => {
+				appendKey(out, prefix, name)
+				out += "="
+				out += s
+				out += "\n"
+			},
+			n int => {
+				appendKey(out, prefix, name)
+				out += "="
+				out += strconv.Itoa(n)
+				out += "\n"
+			},
+			xs []string => {
+				i := 0
+				for _, x := range xs {
+					appendKey(out, prefix, name)
+					out += "."
+					out += strconv.Itoa(i)
+					out += "="
+					out += x
+					out += "\n"
+					i++
+				}
+			},
+			o Option[string] => {
+				match o {
+					Some(x) => {
+						appendKey(out, prefix, name)
+						out += "="
+						out += x
+						out += "\n"
+					},
+					None => {}
+				}
+			},
+			a Address => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, a)
+			},
+			in Inner => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, in)
+			},
+			st Status => {
+				match st {
+					Active => {
+						appendKey(out, prefix, name)
+						out += "=Active"
+						out += "\n"
+					},
+					Suspended(r) => {
+						appendKey(out, prefix, name)
+						out += "=Suspended:"
+						out += r
+						out += "\n"
+					}
+				}
+			},
+			p Person => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, p)
+			},
+			b Bag => {
+				pk := name
+				if prefix != "" {
+					pk = prefix + "." + pk
+				}
+				writeStruct(out, pk, b)
+			},
+			_ => {}
+		}
+	}
+}
+
+// Encode writes v in the key=value format. A None Option field writes
+// nothing; leaf lines append key, "=", value and "\n" separately, with
+// no joined temp beyond the key itself.
+func Encode[T any](v T) string {
+	out := ""
+	match v {
+		p Person => writeStruct(out, "", p),
+		b Bag => writeStruct(out, "", b),
+		_ => {}
+	}
+	return out
+}
+
+// EncodeHand writes a Person field by field, with no fields loop: the same
+// bytes as Encode, written out by hand.
+func EncodeHand(p Person) string {
+	out := ""
+	out += "Inner.Note=" + p.Inner.Note + "\n"
+	out += "Name=" + p.Name + "\n"
+	out += "years=" + strconv.Itoa(p.Age) + "\n"
+	match p.Nick {
+		Some(x) => { out += "Nick=" + x + "\n" },
+		None => {}
+	}
+	out += "Home.Street=" + p.Home.Street + "\n"
+	out += "Home.Zip=" + strconv.Itoa(p.Home.Zip) + "\n"
+	match p.Status {
+		Active => { out += "Status=Active\n" },
+		Suspended(r) => { out += "Status=Suspended:" + r + "\n" }
+	}
+	return out
+}
+
+func parse(s string) map[string]string {
+	m := map[string]string{}
+	for _, line := range strings.Split(s, "\n") {
+		if i := strings.Index(line, "="); i >= 0 {
+			m[line[:i].clone()] = line[i+1:].clone()
+		}
+	}
+	return m
+}
+
+// decodeInto reads the fields of a struct value from m under prefix. A
+// missing key leaves the field's zero value, by each type's own rule in
+// decodeValue.
+func decodeInto[T any](v mut T, m map[string]string, prefix string) {
+	for f := range fields(v) {
+		name := effKey(f.name, f.tag)
+		if name == "" {
+			continue
+		}
+		decodeValue(m, joinKey(prefix, name), f.value)
+	}
+}
+
+// decodeValue reads one value from m at key, dispatching on its type.
+func decodeValue[T any](m map[string]string, key string, v mut T) {
+	match v {
+		s string => { s = m.get_or(key, "") },
+		n int => { n = strconv.Atoi(m.get_or(key, "0")).or(0) },
+		xs []string => {
+			out := []string{}
+			i := 0
+			for m.has(key + "." + strconv.Itoa(i)) {
+				out.append(m.get_or(key+"."+strconv.Itoa(i), ""))
+				i++
+			}
+			xs = out
+		},
+		o Option[string] => {
+			if m.has(key) {
+				o = Some(m.get_or(key, ""))
+			} else {
+				o = None
+			}
+		},
+		a Address => decodeInto(a, m, key),
+		in Inner => decodeInto(in, m, key),
+		st Status => {
+			raw := m.get_or(key, "Active")
+			if raw == "Active" {
+				st = Status.Active
+			} else if strings.HasPrefix(raw, "Suspended:") {
+				st = Status.Suspended(raw[len("Suspended:"):].clone())
+			}
+		},
+		_ => {}
+	}
+}
+
+// DecodePerson reads a Person. The starting value carries the Status
+// variant a missing key should leave behind; every field is then assigned
+// from the text by the fields loop in decodeInto.
+func DecodePerson(s string) Result[Person] {
+	p := Person{Status: Status.Active}
+	decodeInto(p, parse(s), "")
+	return Ok(p)
+}
+
+// DecodeBag reads a Bag.
+func DecodeBag(s string) Result[Bag] {
+	b := Bag{}
+	decodeInto(b, parse(s), "")
+	return Ok(b)
+}

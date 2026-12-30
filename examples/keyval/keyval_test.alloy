@@ -1,0 +1,112 @@
+package keyval
+
+import (
+	"strings"
+	"testing"
+)
+
+func samplePerson() Person {
+	return Person{
+		Inner:  Inner{Note: "hi"},
+		Name:   "ann",
+		Age:    42,
+		Nick:   Some("annie"),
+		Home:   Address{Street: "1 Main St", Zip: 12345},
+		Status: Status.Suspended("late"),
+	}
+}
+
+func TestRoundTripPerson(t mut testing.T) {
+	p := samplePerson()
+	enc := Encode(p)
+	if enc != EncodeHand(p) {
+		t.Errorf("fields encode differs from hand-written:\n%s\n---\n%s", enc, EncodeHand(p))
+	}
+	for _, want := range []string{"Inner.Note=hi\n", "Name=ann\n", "years=42\n", "Nick=annie\n", "Home.Street=1 Main St\n", "Home.Zip=12345\n", "Status=Suspended:late\n"} {
+		if !strings.Contains(enc, want) {
+			t.Errorf("encoded text has no %q:\n%s", want, enc)
+		}
+	}
+	if strings.Contains(enc, "Age=") {
+		t.Errorf("the kv tag rename is missing from:\n%s", enc)
+	}
+	dec := DecodePerson(enc).unwrap()
+	if dec != p {
+		t.Errorf("round trip differs:\n got %+v\nwant %+v", dec, p)
+	}
+}
+
+func TestNoneOmittedAndNullaryEnum(t mut testing.T) {
+	p := samplePerson()
+	p.Nick = None
+	p.Status = Status.Active
+	enc := Encode(p)
+	if strings.Contains(enc, "Nick=") {
+		t.Errorf("None was written:\n%s", enc)
+	}
+	if !strings.Contains(enc, "Status=Active\n") {
+		t.Errorf("nullary variant missing:\n%s", enc)
+	}
+	dec := DecodePerson(enc).unwrap()
+	if dec.Nick.is_some() {
+		t.Errorf("missing Nick read back as Some")
+	}
+	if dec != p {
+		t.Errorf("round trip differs:\n got %+v\nwant %+v", dec, p)
+	}
+}
+
+func TestUnexportedField(t mut testing.T) {
+	p := samplePerson()
+	p.secret = "hidden"
+	enc := Encode(p)
+	if strings.Contains(enc, "hidden") || strings.Contains(enc, "secret") {
+		t.Errorf("unexported field was written:\n%s", enc)
+	}
+	dec := DecodePerson(enc).unwrap()
+	if dec.secret != "" {
+		t.Errorf("unexported field read back as %q, want its zero value", dec.secret)
+	}
+	if dec != samplePerson() {
+		t.Errorf("round trip differs:\n got %+v\nwant %+v", dec, samplePerson())
+	}
+}
+
+func TestBagListField(t mut testing.T) {
+	b := Bag{Name: "x", Tags: []string{"a", "b", "c"}}
+	enc := Encode(b)
+	for _, want := range []string{"Name=x\n", "Tags.0=a\n", "Tags.1=b\n", "Tags.2=c\n"} {
+		if !strings.Contains(enc, want) {
+			t.Errorf("encoded text has no %q:\n%s", want, enc)
+		}
+	}
+	dec := DecodeBag(enc).unwrap()
+	if dec.Name != "x" || dec.Tags.join(",") != "a,b,c" {
+		t.Errorf("round trip differs: %+v", dec)
+	}
+	if Encode(dec) != enc {
+		t.Errorf("re-encode differs:\n%s\n---\n%s", Encode(dec), enc)
+	}
+	empty := DecodeBag(Encode(Bag{Name: "y"})).unwrap()
+	if empty.Name != "y" || len(empty.Tags) != 0 {
+		t.Errorf("empty list round trip differs: %+v", empty)
+	}
+}
+
+func BenchEncodeFields(b mut testing.B) {
+	p := samplePerson()
+	sum := 0
+	for i := 0; i < b.N; i++ {
+		sum += len(Encode(p))
+	}
+	testing.Keep(sum)
+}
+
+func BenchEncodeHand(b mut testing.B) {
+	p := samplePerson()
+	sum := 0
+	for i := 0; i < b.N; i++ {
+		sum += len(EncodeHand(p))
+	}
+	testing.Keep(sum)
+}

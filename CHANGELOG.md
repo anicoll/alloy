@@ -39,7 +39,32 @@ promises.
   takes about 60 ms. The loops are variable-time, so prime generation and
   private-key work built on it need a timing review before they are trusted
   with secrets.
+- `math/big.Rat`: arbitrary-precision rationals a/b, always reduced with
+  a positive denominator and zero as 0/1, built on `Int` above. It covers
+  `SetInt`, `SetInt64`, `SetUint64`, `SetFrac`/`SetFrac64`, `SetFloat64`
+  (exact), `SetString` in base 10 only (fractions a/b and decimals with
+  exponents; other bases, spaces and underscores are refused), `Add`,
+  `Sub`, `Mul`, `Quo`, `Inv`, `Neg`, `Abs`, `Cmp`, `Sign`, `IsInt`,
+  `Num`/`Denom` (which return copies), `String`/`RatString`, and
+  `Float64`/`Float32`/`FloatPrec`. A zero denominator or divisor panics,
+  as in Go. The loops are variable-time, like `Int`'s.
 
+- `math/big.Float`: fixed-precision floating point, sign × mantissa ×
+  2**exp, with the six Go rounding modes and accuracy reporting. It is a
+  value like `Int`, with `mut` methods that overwrite the receiver into
+  fresh limbs, and covers `Add`, `Sub`, `Mul`, `Quo`, `Neg`, `Abs`, `Cmp`,
+  setters (`SetInt`, `SetInt64`, `SetUint64`, `SetFloat64`, `SetString`,
+  `Parse`, `SetPrec`, `SetMode`, `SetMantExp`), `Text` in formats
+  'b', 'e', 'f', 'g' and 'x', and conversion to and from `int64`, `uint64`,
+  `float32` and `float64`. Zero keeps its sign and there are infinities;
+  division by zero yields an infinity, as in Go. At precision 256 an
+  `Add` takes about 100 ns and a `Mul` about 200 ns.
+
+- `drivers/sqlite`: the SQLite driver gains transactions. `Begin` on a
+  `DB` starts one, a nested `Begin` on a transaction is a savepoint
+  inside it, and dropping a transaction that was neither committed nor
+  rolled back rolls it back. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
+- A SQLite driver, `github.com/anicoll/sqlite`, in `drivers/sqlite`: `Open`, `Exec`, `Query` and `QueryRow` over the C library through `ffi`, with typed parameters (`sqlite.Value`) bound to `?` placeholders and typed row getters. It is a dependency, not part of the standard library, so a program that uses it needs `link sqlite3` (in the driver's `alloy.mod`) and an `allow-c` line, and the SQLite development files installed. See [`drivers/sqlite/README.md`](drivers/sqlite/README.md).
 - `alloyc doc` says what the result of each function of your own package borrows,
   and what the function keeps of its arguments. `alloyc doc -lends` lists that, and
   with `-against FILE` compares it with an earlier listing, for libraries. See

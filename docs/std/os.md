@@ -320,6 +320,20 @@ MkdirTemp makes a new directory and returns its path.
 Uses: files, env
 
 ```
+func Mmap(path string) Result[Mapped]
+```
+
+Mmap maps the file at path read-only, without copying it. The file is
+closed again at once; the mapping stays.
+
+Warning: do not truncate the file while it is mapped. Touching a page
+beyond the new end of file can kill the program with SIGBUS, bytes in
+the last page past the new end may read as zero, and Len keeps
+reporting the length the file had when it was mapped.
+
+Uses: files
+
+```
 func NewFile(fd int) File
 ```
 
@@ -584,6 +598,17 @@ func (f File) IsTerminal() bool
 IsTerminal reports whether the file is a terminal: time for colours.
 
 ```
+func (f File) Map() Result[Mapped]
+```
+
+Map maps f read-only. An empty file maps to an empty Mapped.
+
+Warning: do not truncate f while it is mapped. Touching a page beyond
+the new end of file can kill the program with SIGBUS, bytes in the
+last page past the new end may read as zero, and Len keeps reporting
+the length the file had when it was mapped.
+
+```
 func (f File) Read(buf mut []byte) Result[int]
 ```
 
@@ -717,6 +742,40 @@ func (m FileMode) String() string
 ```
 
 String is the form ls prints: "drwxr-xr-x".
+
+### Mapped
+
+```
+type Mapped struct { /* unexported fields */ }
+```
+
+Mapped is a file mapped read-only into memory. It is unmapped when
+dropped. Bytes is a window on the mapping, not a copy, so it lasts only
+as long as this Mapped does.
+
+Warning: do not truncate the file while it is mapped. Touching a page
+beyond the new end of file can kill the program with SIGBUS, bytes in
+the last page past the new end may read as zero, and Len keeps
+reporting the length the file had when it was mapped.
+
+```
+func (m Mapped) AdviseSequential()
+```
+
+AdviseSequential tells the system the contents will be read once, front
+to back, so it can read ahead. It is a hint and cannot fail the caller.
+
+```
+func (m Mapped) Bytes() &[]byte
+```
+
+Bytes is the mapped contents, borrowed from the mapping.
+
+```
+func (m Mapped) Len() int
+```
+
+Len is the length of the mapped contents.
 
 ### Signal
 

@@ -1,0 +1,93 @@
+package os
+
+extern func rt_mmap_ro(fd int32, n mut int, err mut int) rawptr[byte]
+extern func rt_munmap(p rawptr[byte], length int) int
+extern func rt_madvise_seq(p rawptr[byte], length int) int
+
+// Mapped is a file mapped read-only into memory. It is unmapped when
+// dropped. Bytes is a window on the mapping, not a copy, so it lasts only
+// as long as this Mapped does.
+//
+// Warning: do not truncate the file while it is mapped. Touching a page
+// beyond the new end of file can kill the program with SIGBUS, bytes in
+// the last page past the new end may read as zero, and Len keeps
+// reporting the length the file had when it was mapped.
+type Mapped struct {
+	p     rawptr[byte]
+	n     int
+	mlen  int
+	owned bool
+}
+
+func (m mut Mapped) drop() {
+	if m.owned {
+		_ = rt_munmap(m.p, m.mlen)
+		m.owned = false
+		m.p = ptr_null[byte]()
+		m.n = 0
+		m.mlen = 0
+	}
+}
+
+func __map_fd(fd int32) (Mapped, int) {
+	n := 0
+	err := 0
+	p := rt_mmap_ro(fd, n, err)
+	if ptr_is_null(p) {
+		return Mapped{p: ptr_null[byte](), n: 0, mlen: 0, owned: false}, err
+	}
+	mlen := n
+	if n == 0 {
+		mlen = 4096
+	}
+	return Mapped{p: p, n: n, mlen: mlen, owned: true}, 0
+}
+
+// Map maps f read-only. An empty file maps to an empty Mapped.
+//
+// Warning: do not truncate f while it is mapped. Touching a page beyond
+// the new end of file can kill the program with SIGBUS, bytes in the
+// last page past the new end may read as zero, and Len keeps reporting
+// the length the file had when it was mapped.
+func (f File) Map() Result[Mapped] {
+	m, err := __map_fd(f.fd)
+	if err != 0 {
+		return Err(__file_error("mmap", err))
+	}
+	return Ok(m)
+}
+
+// Mmap maps the file at path read-only, without copying it. The file is
+// closed again at once; the mapping stays.
+//
+// Warning: do not truncate the file while it is mapped. Touching a page
+// beyond the new end of file can kill the program with SIGBUS, bytes in
+// the last page past the new end may read as zero, and Len keeps
+// reporting the length the file had when it was mapped.
+// Uses: files
+func Mmap(path string) Result[Mapped] {
+	f := Open(path)?
+	m, err := __map_fd(f.fd)
+	if err != 0 {
+		return Err(__os_error("mmap", path, err))
+	}
+	return Ok(m)
+}
+
+// Bytes is the mapped contents, borrowed from the mapping.
+func (m Mapped) Bytes() &[]byte {
+	return window_from_raw(m.p, m.n)
+}
+
+// Len is the length of the mapped contents.
+func (m Mapped) Len() int {
+	return m.n
+}
+
+// AdviseSequential tells the system the contents will be read once, front
+// to back, so it can read ahead. It is a hint and cannot fail the caller.
+func (m Mapped) AdviseSequential() {
+	if m.n > 0 {
+		_ = rt_madvise_seq(m.p, m.n)
+	}
+}

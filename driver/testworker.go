@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -59,7 +60,13 @@ type worker struct {
 	broken  bool
 }
 
-func (p *testPackage) startWorker() (*worker, error) {
+// pool tells apart workers that can't stand in for each other.
+type pool struct {
+	how  apart
+	seed string // of the order of tasks in the attempts of a check, or ""
+}
+
+func (p *testPackage) startWorker(kind pool) (*worker, error) {
 	theirOrders, orders, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -75,6 +82,9 @@ func (p *testPackage) startWorker() (*worker, error) {
 	w.cmd.Dir = p.o.Input // tests find their files beside them, as in Go
 	w.cmd.ExtraFiles = []*os.File{theirOrders, theirReports}
 	w.cmd.SysProcAttr = ownGroup
+	if kind.seed != "" {
+		w.cmd.Env = append(os.Environ(), "ALLOY_SCHED_SEED="+kind.seed)
+	}
 	if err := groups.start(w.cmd); err != nil {
 		orders.Close()
 		reports.Close()
@@ -101,7 +111,7 @@ func (w *worker) end() syscall.WaitStatus {
 }
 
 // worker takes a worker of the kind that is idle, or starts one.
-func (p *testPackage) worker(kind apart) (w *worker, isNew bool, err error) {
+func (p *testPackage) worker(kind pool) (w *worker, isNew bool, err error) {
 	p.mu.Lock()
 	if n := len(p.idle[kind]); n > 0 {
 		w := p.idle[kind][n-1]
@@ -110,7 +120,7 @@ func (p *testPackage) worker(kind apart) (w *worker, isNew bool, err error) {
 		return w, false, nil
 	}
 	p.mu.Unlock()
-	w, err = p.startWorker()
+	w, err = p.startWorker(kind)
 	return w, true, err
 }
 
@@ -119,7 +129,7 @@ func (p *testPackage) file(r *testResult, ext string) string {
 	return filepath.Join(p.tmp, fmt.Sprint(r.number, ext))
 }
 
-// run runs one test.
+// run runs one test. One that calls t.Check is run many times (see property.go).
 func (p *testPackage) run(r *testResult) {
 	defer close(r.done)
 	if !groups.enter() {
@@ -127,17 +137,39 @@ func (p *testPackage) run(r *testResult) {
 		return
 	}
 	defer groups.leave()
+	if p.t.Replay != "" {
+		p.replay(r)
+		return
+	}
+	p.runOnce(r)
+	if hasBegin(r.out) && !r.stopped {
+		p.search(r)
+	}
+	r.out = stripProtocol(r.out)
+}
+
+// runOnce runs a test, or the attempt of its check that r holds.
+func (p *testPackage) runOnce(r *testResult) {
 	began := time.Now()
+	r.failed, r.stopped, r.why = false, false, ""
+	kind := pool{how: r.apart}
+	if r.attempt != nil {
+		if kind.how == inGroup { // it ends in the middle of the test
+			kind.how = ownProcess()
+		}
+		kind.seed = strconv.FormatUint(r.attempt.seed, 10)
+	}
+	os.Remove(p.file(r, ".out"))
 	for {
-		w, isNew, err := p.worker(r.apart)
+		w, isNew, err := p.worker(kind)
 		if err != nil {
 			r.failed, r.why = true, err.Error()
 			return
 		}
-		started := w.run(r, p.t.Timeout)
-		if !w.broken && r.apart != inProcess {
+		started := w.run(r, kind.how, p.t.Timeout)
+		if !w.broken && kind.how != inProcess {
 			p.mu.Lock()
-			p.idle[r.apart] = append(p.idle[r.apart], w)
+			p.idle[kind] = append(p.idle[kind], w)
 			p.mu.Unlock()
 		}
 		if started || isNew {
@@ -145,8 +177,9 @@ func (p *testPackage) run(r *testResult) {
 		}
 		// The test before it has broken the worker.
 	}
-	r.took = time.Since(began)
-	r.out, _ = os.ReadFile(p.file(r, ".out"))
+	r.took += time.Since(began)
+	out, _ := os.ReadFile(p.file(r, ".out"))
+	r.out = string(out)
 	removeAll(p.file(r, ""))
 }
 
@@ -166,13 +199,17 @@ func removeAll(dir string) {
 
 // run has the worker run a test and waits for what becomes of it. It says whether
 // the worker has begun to.
-func (w *worker) run(r *testResult, limit time.Duration) (started bool) {
-	how := map[apart]rune{inCopy: 'c', inProcess: 'p', inGroup: 'g'}[r.apart]
+func (w *worker) run(r *testResult, how apart, limit time.Duration) (started bool) {
+	letter := map[apart]rune{inCopy: 'c', inProcess: 'p', inGroup: 'g'}[how]
+	tape := "-"
+	if r.attempt != nil {
+		tape = "+" + tapeHex(r.attempt.tape)
+	}
 	w.turn++
 	var status syscall.WaitStatus
 	var stop *stopper
 	returned, ended, left := false, false, false
-	_, err := fmt.Fprintf(w.orders, "%c %d %d\n", how, r.number, w.turn)
+	_, err := fmt.Fprintf(w.orders, "%c %d %d %s\n", letter, r.number, w.turn, tape)
 	for err == nil && !ended {
 		var line string
 		if line, err = w.reports.ReadString('\n'); err != nil {
@@ -197,7 +234,7 @@ func (w *worker) run(r *testResult, limit time.Duration) (started bool) {
 	if !ended { // the test took the worker with it
 		w.broken = true
 	}
-	if w.broken || r.apart == inProcess {
+	if w.broken || how == inProcess {
 		if s := w.end(); w.broken {
 			status = s
 		}
@@ -205,12 +242,12 @@ func (w *worker) run(r *testResult, limit time.Duration) (started bool) {
 	stopped := stop.done()
 	if pid := w.cmd.Process.Pid; w.broken {
 		_ = kill(-pid, syscall.SIGKILL)
-	} else if r.apart == inProcess && runtime.GOOS != "linux" { // there, it has looked itself
+	} else if how == inProcess && runtime.GOOS != "linux" { // there, it has looked itself
 		left = leftBehind(pid) || left
 	}
 	switch {
 	case stopped:
-		r.failed, r.why = true, fmt.Sprintf("stopped after %s", limit)
+		r.failed, r.stopped, r.why = true, true, fmt.Sprintf("stopped after %s", limit)
 	case !returned:
 		r.failed = true
 		if status.Signaled() {

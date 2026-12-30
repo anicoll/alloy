@@ -107,6 +107,11 @@ func (c *checker) dispatchStub(t *types.Type, k int, in *inst) {
 	// must not count as pointing into a temporary of this stub.
 	method := &hir.Intrinsic{T: ht(c.U.Ref(fnT), pos), Op: hir.IfaceMethod, Args: []hir.Expr{self, f.intConst(int64(k), pos)}}
 	call := &hir.Call{T: ht(in.result, pos), Ptr: method}
+	c.seedIndirectRest(hf)
+	if c.ifaceStubs != nil {
+		c.ifaceStubs[hf] = t
+		c.ifaceStubIdx[hf] = k
+	}
 	for _, l := range hf.Params[1:] {
 		var x hir.Expr
 		switch {
@@ -275,6 +280,10 @@ func (f *fn) implements(o *opd, t, want *types.Type) (int, bool) {
 	}
 	for _, m := range c.vtables[i].Methods {
 		f.dep(m)
+		if c.boxDeps[f.hf] == nil {
+			c.boxDeps[f.hf] = map[*hir.Func]bool{}
+		}
+		c.boxDeps[f.hf][m] = true
 	}
 	c.boxed[f.hf] = append(c.boxed[f.hf], boxing{t, want})
 	return i, true
