@@ -10,6 +10,8 @@
 //	p 12 7 5 T  the same, but it is the only one, and what it leaves running is stopped
 //	B 7 0   it has begun a property check
 //	D 7 V   the check has drawn V
+//	F 7 N   something in the check has failed it, for the first time: the N
+//	        bytes that follow are where, a zero byte, and what was said
 //	V 7 N   the check is over: it passed if N is -1, else it failed, and the N
 //	        bytes that follow are what it said
 //	S 7 P   turn 7 runs in process P, which leads a process group
@@ -58,6 +60,8 @@ static _Atomic bool failed;  // in any part
 static _Atomic bool waited;  // it has called rt_test_wait
 static char *tape;            // for t.Check, or NULL
 static _Atomic bool checked;  // it has called t.Check
+static _Atomic bool checking; // and the check has not returned
+static _Atomic bool told;     // where the check first failed
 
 // fail ends a process that can't go on. The test it was to run has failed.
 static _Noreturn void fail(const char *what) {
@@ -193,7 +197,7 @@ static void begin(const order *o) {
   // What the test leaves in its temporary directory is removed with it.
   snprintf(s, sizeof s, "%s/%d", dir, o->test);
   if (mkdir(s, 0700) != 0 || setenv("TMPDIR", s, 1) != 0) fail(s);
-  failed = waited = checked = false;
+  failed = waited = checked = checking = told = false;
   test = o->test;
   for (int i = 0; i < NOTED; i++) atomic_store_explicit(&noted[i], 0, memory_order_relaxed);
   rt_note = note;
@@ -313,12 +317,31 @@ void rt_test_end(bool has_failed) {
   report(mode == 'p' && see_off(0) ? 'L' : 'E', 0);
 }
 
+// rt_check_fail tells alloyc where the check failed and with what message, so
+// that it shrinks toward the same failure. One write, as other tasks report too.
+void rt_check_fail(const uint8_t *msg, int64_t n) {
+  if (!running || !checking || atomic_exchange(&told, true)) return;
+  char place[1024], s[64 + sizeof place + 2048];
+  size_t at = rt_trace_place(place, sizeof place);
+  size_t len = n > 2048 ? 2048 : (size_t)n;
+  size_t k = (size_t)snprintf(s, 64, "\nF %d %zu\n", current, at + 1 + len);
+  memcpy(s + k, place, at);
+  k += at;
+  s[k++] = 0;
+  if (len) memcpy(s + k, msg, len);
+  send_all(s, k + len);
+}
+
 // rt_test_fail notes that the test has failed, whatever becomes of the part that
 // says so.
-void rt_test_fail(void) { failed = true; }
+void rt_test_fail(void) {
+  rt_check_fail(NULL, 0);
+  failed = true;
+}
 
 // rt_test_leave ends the test here, with an outcome as in R.
 _Noreturn void rt_test_leave(int64_t outcome) {
+  if (outcome == 1) rt_check_fail(NULL, 0);
   flush();
   if (!atomic_exchange(&running, false)) {
     for (;;) pause();  // another task was first, and ends the process
@@ -350,6 +373,7 @@ bool rt_test_wait(const uint8_t *names, int64_t n) {
 const uint8_t *rt_test_tape(int64_t *n) {
   if (atomic_exchange(&checked, true)) rt_panic_msg("testing: alloyc test supports one Check per test");
   report('B', 0);
+  checking = true;
   *n = tape ? (int64_t)strlen(tape) : -1;
   return (const uint8_t *)tape;
 }
@@ -366,6 +390,7 @@ void rt_check_draw(uint64_t v) {
 // it failed with, or -1 if it passed.
 void rt_check_done(const uint8_t *msg, int64_t n) {
   if (!running) return;
+  checking = false;
   report('V', (long)n);
   if (n > 0) send_all(msg, (size_t)n);
 }

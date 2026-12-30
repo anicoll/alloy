@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/anicoll/alloy/driver"
 )
 
 var replayToken = regexp.MustCompile(`-replay (at1_[A-Za-z0-9_-]+)`)
@@ -438,14 +440,216 @@ func TestDraws(t mut testing.T) {
 		}
 	})
 
+	t.Run("shrinking keeps to the failure, past values in messages", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, `package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+func main() {}
+
+func TestFailText(t mut testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		x := g.Int(0, 1000000)
+		if x > 700 {
+			g.Fail(fmt.Sprintf("x is %d", x))
+		}
+	})
+}
+
+func TestErrorf(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		x := g.Int(0, 1000000)
+		fmt.Println("trying", x)
+		if x > 700 {
+			t.Errorf("x is %d in %v", x, []int{x, x})
+		}
+	})
+}
+
+func TestPanicText(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		x := g.Int(0, 1000000)
+		if x > 700 {
+			panic(fmt.Sprintf("x is %d", x))
+		}
+	})
+}
+
+// Small inputs fail another way, with the same words: shrinking stays with the
+// line it began at.
+func TestOtherLine(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		x := g.Int(0, 1000000)
+		if x > 500000 {
+			g.Fail("wrong")
+		}
+		if x > 10 && x <= 500000 {
+			g.Fail("wrong")
+		}
+	})
+}
+`)
+		for _, opt := range []string{"-O0", "-O2"} {
+			out, code := run(dir, opt, ".")
+			if code != 1 {
+				t.Fatalf("%s: exit %d, want 1:\n%s", opt, code, out)
+			}
+			want(t, out, "    x is 701\n", "trying 701\n", "x is 701 in [701 701]", "panic: x is 701\n")
+		}
+		out, _ := run(dir, "-run", "TestOtherLine", "-v", ".")
+		m := replayToken.FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("no token:\n%s", out)
+		}
+		_, _, tape, err := driver.DecodeToken(m[1])
+		if err != nil || len(tape) != 1 || tape[0]%1000001 != 11 && tape[0]%1000001 != 500001 {
+			t.Errorf("shrunk to %v (%v), want the least input of one of the lines", tape, err)
+		}
+	})
+
+	t.Run("an input that hangs has a token, and shrinking a time limit", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, `package main
+
+import (
+	"fmt"
+	"testing"
+)
+
+func main() {}
+
+func TestHangs(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		x := g.Int(0, 1000)
+		if x > 500 {
+			fmt.Println("hanging on", x)
+			for testing.Opaque(1) == 1 {
+			}
+		}
+	})
+}
+
+func TestHangsAtOnce(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		if g.Int(0, 1000) == 0 {
+			for testing.Opaque(1) == 1 {
+			}
+		}
+	})
+}
+
+// It fails on a long list, and hangs on many of the shorter ones.
+func TestSlowShrink(t testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		xs := g.List(60, func(g mut testing.Tape) int { return g.Int(1, 1000) })
+		if len(xs) > 20 {
+			g.Fail("long")
+		} else if len(xs) > 0 && xs[0] > 1 {
+			for testing.Opaque(1) == 1 {
+			}
+		}
+	})
+}
+`)
+		began := time.Now()
+		out, code := run(dir, "-timeout", "1s", "-parallel", "1", ".")
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		if took := time.Since(began); took > 20*time.Second {
+			t.Errorf("took %s", took)
+		}
+		want(t, out, "FAIL: TestHangs (after ", "FAIL: TestHangsAtOnce (after 1 inputs", "FAIL: TestSlowShrink (after ", "stopped after 1s")
+		for _, name := range []string{"TestHangs", "TestHangsAtOnce"} {
+			m := regexp.MustCompile("-run " + name + " -replay (at1_[A-Za-z0-9_-]+)").FindStringSubmatch(out)
+			if m == nil {
+				t.Fatalf("no token for %s:\n%s", name, out)
+			}
+			again, code := run(dir, "-timeout", "1s", "-replay", m[1], ".")
+			if code != 1 || !strings.Contains(again, "FAIL: "+name+" (") || !strings.Contains(again, "stopped after 1s") {
+				t.Errorf("replay of %s: exit %d:\n%s", name, code, again)
+			}
+		}
+	})
+
+	t.Run("task orders", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		// The first fails at once in some orders, the others only for some inputs
+		// or, drawing nothing, only in some orders.
+		dir := write(t, strings.Replace(orderSrc, "want := g.Int(1, 2)", "want := g.Int(2, 3) - g.Int(0, 0)", 1)+`
+func TestNoDraws(t mut testing.T) {
+	t.Check(func(g mut testing.Tape) {
+		ch := make(chan int, 2)
+		scope {
+			go func() { ch <- 1 }()
+			go func() { ch <- 2 }()
+			if Some(v) := <-ch {
+				if v != 1 {
+					g.Fail("the second came first")
+				}
+			}
+			_ = <-ch
+		}
+	})
+}
+`)
+		out, code := run(dir, "-orders", "20", ".")
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		want(t, out, "FAIL: TestOrder (after ", "order was 2 then 1, want first 2", "FAIL: TestNoDraws (after ", "the second came first\n")
+		if strings.Contains(out, "did not reproduce") {
+			t.Errorf("did not reproduce:\n%s", out)
+		}
+		for _, name := range []string{"TestOrder", "TestNoDraws"} {
+			m := regexp.MustCompile("-run " + name + " -replay (at1_[A-Za-z0-9_-]+)").FindStringSubmatch(out)
+			if m == nil {
+				t.Fatalf("no token for %s:\n%s", name, out)
+			}
+			again, code := run(dir, "-replay", m[1], ".")
+			if code != 1 || !strings.Contains(again, "FAIL: "+name+" (") {
+				t.Errorf("replay of %s: exit %d:\n%s", name, code, again)
+			}
+		}
+	})
+
+	t.Run("a token of another test is refused", func(t *testing.T) {
+		t.Setenv("ALLOY_SCHED_SEED", "")
+		dir := write(t, repeatSrc+`
+func TestOther(t mut testing.T) {
+	t.Check(func(g mut testing.Tape) {})
+}
+`)
+		out, _ := run(dir, "-run", "TestRepeat", ".")
+		token := tokenIn(t, out)
+		out, code := run(dir, "-run", "TestOther", "-replay", token, ".")
+		if code == 0 {
+			t.Errorf("exit 0:\n%s", out)
+		}
+		want(t, out, "the replay token is of TestRepeat")
+		out, code = run(dir, "-v", "-replay", token, ".")
+		if code != 1 || strings.Contains(out, "TestOther") {
+			t.Errorf("without -run: exit %d:\n%s", code, out)
+		}
+		out, code = run(write(t, "package main\n\nimport \"testing\"\n\nfunc TestRepeat(t testing.T) {}\n"), "-replay", token, ".")
+		if code == 0 {
+			t.Errorf("a test without a check: exit 0:\n%s", out)
+		}
+		want(t, out, "the test came to none")
+	})
+
 	t.Run("token from another version is refused", func(t *testing.T) {
 		dir := write(t, repeatSrc)
-		v2 := "at1_" + base64.RawURLEncoding.EncodeToString([]byte{2, 0, 0})
+		v2 := "at1_" + base64.RawURLEncoding.EncodeToString([]byte{3, 0, 0})
 		out, code := run(dir, "-run", "TestRepeat", "-replay", v2, ".")
 		if code == 0 {
 			t.Fatalf("exit 0, want nonzero:\n%s", out)
 		}
-		want(t, out, "unsupported version 2")
+		want(t, out, "unsupported version 3")
 		if strings.Contains(out, "=== RUN") || strings.Contains(out, "FAIL\t") {
 			t.Errorf("tests ran under a refused token:\n%s", out)
 		}

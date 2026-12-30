@@ -672,6 +672,8 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
 - `alloyc test -orders n` runs each test with `ALLOY_SCHED_SEED` 1 to n, so with n
   orders of its tasks, until it fails in one. It prints the command that runs the
   test in that order again. A test whose tasks leave no choice runs once.
+  A property check (`t.Check`) spreads its inputs over the n orders, and its
+  replay token holds the order along with the input.
 - `alloyc test -sanitize` and `-sanitize=thread` build the tests as `--sanitize` does
   a program. Each test gets a new process, so that leaks are laid to the right one.
 - Tests are built with `-O0`, which is quickest, unless `-O` is given.

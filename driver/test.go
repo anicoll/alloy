@@ -165,8 +165,10 @@ func isTestName(name, prefix string) bool {
 // others are still being compiled. The reports come in the order of dirs. Test
 // reports whether nothing failed.
 func Test(dirs []string, o Options, t TestOptions) bool {
+	replayOf := "" // the test the token is of
 	if t.Replay != "" {
-		if _, _, err := DecodeToken(t.Replay); err != nil {
+		var err error
+		if replayOf, _, _, err = DecodeToken(t.Replay); err != nil {
 			fmt.Fprintln(o.Stderr, "alloyc:", err)
 			return false
 		}
@@ -180,7 +182,7 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 	places := &places{free: t.Parallel, held: map[string]bool{}}
 	pkgs := make([]*testPackage, len(dirs))
 	for i, dir := range dirs {
-		p := &testPackage{o: o, t: t, places: places, tmp: filepath.Join(tmp, fmt.Sprint(i)), idle: map[pool][]*worker{}, built: make(chan struct{}), done: make(chan struct{})}
+		p := &testPackage{o: o, t: t, places: places, replayOf: replayOf, tmp: filepath.Join(tmp, fmt.Sprint(i)), idle: map[pool][]*worker{}, built: make(chan struct{}), done: make(chan struct{})}
 		p.o.Input, p.o.Stdout, p.o.Stderr = dir, &p.errs, &p.errs
 		pkgs[i] = p
 		places.enter(build, func() { p.build(); places.leave(nil) })
@@ -213,6 +215,10 @@ func Test(dirs []string, o Options, t TestOptions) bool {
 		if !ok {
 			tryAlone(o.Stdout, pkgs)
 		}
+	}
+	if ran == 0 && ok && t.Replay != "" {
+		fmt.Fprintf(o.Stderr, "alloyc: the replay token is of %s, and no test of that name is to be run\n", replayOf)
+		return false
 	}
 	if ran == 0 && ok && len(dirs) > 0 && (t.Run != "" || t.Bench != "" && t.Bench != ".") {
 		fmt.Fprintf(o.Stderr, "alloyc: no test or benchmark has a name that was asked for\n")
@@ -343,21 +349,22 @@ func (p *places) next() {
 
 // testPackage is one package whose tests are built and run.
 type testPackage struct {
-	o       Options
-	t       TestOptions
-	places  *places
-	tmp     string
-	errs    bytes.Buffer  // what the build printed
-	err     error         // why it failed
-	built   chan struct{} // closed when results is filled in
-	results []*testResult // in the order of their names
-	left    atomic.Int32  // how many haven't finished
-	loners  map[string]bool
-	mu      sync.Mutex
-	idle    map[pool][]*worker
-	began   time.Time
-	took    time.Duration
-	done    chan struct{} // closed when nothing of it runs any more
+	replayOf string // the one test to run, if a replay token names it
+	o        Options
+	t        TestOptions
+	places   *places
+	tmp      string
+	errs     bytes.Buffer  // what the build printed
+	err      error         // why it failed
+	built    chan struct{} // closed when results is filled in
+	results  []*testResult // in the order of their names
+	left     atomic.Int32  // how many haven't finished
+	loners   map[string]bool
+	mu       sync.Mutex
+	idle     map[pool][]*worker
+	began    time.Time
+	took     time.Duration
+	done     chan struct{} // closed when nothing of it runs any more
 }
 
 type testResult struct {
@@ -386,7 +393,7 @@ func (p *testPackage) build() {
 	p.err = p.compile()
 	if p.err == nil {
 		for i, name := range p.o.testNames {
-			if !strings.Contains(name, p.t.Run) {
+			if !strings.Contains(name, p.t.Run) || p.t.Replay != "" && name != p.replayOf {
 				continue
 			}
 			r := &testResult{name: name, number: i, apart: ownProcess(), replay: p.t.Replay, done: make(chan struct{})}

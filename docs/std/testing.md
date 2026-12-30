@@ -70,8 +70,15 @@ func TestNoRepeat(t testing.T) {
 alloyc test -run TestNoRepeat -replay at1_...
 ```
 
-The token is one argument: prefix at1_, then the version, the seed and
-the draws. A token from another version is refused by name. In a check
+Shrinking keeps to failures at the same line whose message differs only in
+its values: numbers, quoted text and what is in brackets. A check that hangs
+is reported with a token too, without being shrunk, and shrinking takes no
+longer than one test may.
+
+The token is one argument: prefix at1_, then the version, the test's name,
+the seed, the draws and a checksum. A token that is mistyped, of another test
+or from another version is refused. With -orders n, the search spreads its
+inputs over n orders of the tasks. In a check
 the process ends as soon as the check ends, so code after Check does not
 run in a search attempt or a replay.
 
@@ -377,7 +384,7 @@ order. In a search the draws are random, and now and then an edge: the least
 or most that was asked for, a number next to those, 0, 1 or -1. In a replay a
 draw past the end of the tape reads as 0, so removing draws from a tape is
 always a valid smaller check, and draw 0 gives the simplest value of every
-mapping below. A run has at most 65536 draws; all after them are 0.
+mapping below. A run has at most 8192 draws; all after them are 0.
 
 ```
 func (g mut Tape) Bool() bool

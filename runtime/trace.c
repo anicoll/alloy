@@ -1,6 +1,7 @@
 // The stack trace of a panic, from the table alloyc appends to the executable
 // (see driver/backtrace.go). Nothing here runs unless the program panics.
 #include "rt_internal.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -131,7 +132,34 @@ RT_COLD void rt_print_trace_as(const char *title) {
     }
   }
 }
+// rt_trace_place writes to s the file:line of the innermost call outside package
+// testing, and returns its length, or 0 if it isn't known. One task at a time
+// calls it.
+size_t rt_trace_place(char *s, size_t cap) {
+  static struct table t;
+  static struct walk w;
+  static int loaded;
+  if (!loaded) loaded = load(&t) ? 1 : -1;
+  if (loaded < 0) return 0;
+  w.n = 0;
+  _Unwind_Backtrace(step, &w);
+  for (int i = 0; i < w.n; i++) {
+    const struct entry *e = find(&t, w.pc[i]);
+    if (!e || e->frame < 0) continue;
+    for (uint32_t f = (uint32_t)e->frame; f < t.nframes; f = t.frames[f].parent) {
+      const char *file = t.strs + t.frames[f].file;
+      if (!*file || strncmp(file, "std/testing/", 12) == 0) continue;
+      int n = snprintf(s, cap, "%s:%u", file, t.frames[f].line);
+      return n < 0 ? 0 : (size_t)n < cap ? (size_t)n : cap - 1;
+    }
+  }
+  return 0;
+}
 #else
+size_t rt_trace_place(char *s, size_t cap) {
+  (void)s, (void)cap;
+  return 0;
+}
 void rt_print_trace(void) {}
 void rt_print_trace_as(const char *title) { (void)title; }
 #endif

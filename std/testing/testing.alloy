@@ -51,8 +51,15 @@
 //
 //	alloyc test -run TestNoRepeat -replay at1_...
 //
-// The token is one argument: prefix at1_, then the version, the seed and
-// the draws. A token from another version is refused by name. In a check
+// Shrinking keeps to failures at the same line whose message differs only in
+// its values: numbers, quoted text and what is in brackets. A check that hangs
+// is reported with a token too, without being shrunk, and shrinking takes no
+// longer than one test may.
+//
+// The token is one argument: prefix at1_, then the version, the test's name,
+// the seed, the draws and a checksum. A token that is mistyped, of another test
+// or from another version is refused. With -orders n, the search spreads its
+// inputs over n orders of the tasks. In a check
 // the process ends as soon as the check ends, so code after Check does not
 // run in a search attempt or a replay.
 package testing
@@ -86,6 +93,7 @@ func (t T) Log(msg string) {
 // Uses: stdio
 func (t T) Error(msg string) {
 	t.__say(msg)
+	rt_check_fail(str_ptr(msg), len(msg))
 	t.Fail()
 }
 
@@ -99,6 +107,7 @@ func (t T) Fail() {
 // Uses: stdio, process
 func (t T) Fatal(msg string) {
 	t.__say(msg)
+	rt_check_fail(str_ptr(msg), len(msg))
 	rt_test_leave(1)
 }
 
@@ -218,6 +227,7 @@ extern func rt_test_leave(outcome int)
 extern func rt_test_wait(names rawptr[byte], n int) bool
 extern func rt_test_tape(n mut int) rawptr[byte]
 extern func rt_check_draw(v uint64)
+extern func rt_check_fail(msg rawptr[byte], n int)
 extern func rt_check_done(msg rawptr[byte], n int)
 
 // RunNext is what "alloyc test" calls to get the number of the next test, or -1.
@@ -243,7 +253,7 @@ func RunEnd(t T) {
 // or most that was asked for, a number next to those, 0, 1 or -1. In a replay a
 // draw past the end of the tape reads as 0, so removing draws from a tape is
 // always a valid smaller check, and draw 0 gives the simplest value of every
-// mapping below. A run has at most 65536 draws; all after them are 0.
+// mapping below. A run has at most 8192 draws; all after them are 0.
 type Tape struct {
 	tape   []uint64
 	pos    int
@@ -253,7 +263,7 @@ type Tape struct {
 	msg    string
 }
 
-const __maxDraws = 65536
+const __maxDraws = 8192
 
 func (g mut Tape) rand() uint64 {
 	g.state += 0x9E3779B97F4A7C15
@@ -301,6 +311,7 @@ func (g mut Tape) Fail(msg string) {
 	if !g.failed {
 		g.failed = true
 		g.msg = msg.clone()
+		rt_check_fail(str_ptr(msg), len(msg))
 	}
 }
 
