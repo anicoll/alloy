@@ -29,13 +29,19 @@ usage:
   alloyc version
   alloyc help
 
-flags of test (and -O0 .. -O3):
+flags of test (and -O0 .. -O3, default -O0):
   -v             print every test and what it logs
   -run name      only tests whose name contains this
   -bench name    also time the benchmarks whose name contains this (. for all)
   -benchtime d   how long to time each benchmark (default 1s)
-  -parallel n    how many tests may run at once
+  -parallel n    how many builds and tests may run at once (default: one per CPU)
   -timeout d     time limit of one test (default 1m)
+  -group         run many tests in one process, one after another: faster with
+                 thousands of small ones, but C code's variables are shared
+  -orders n      run each test that has tasks in n orders of them, or until it
+                 fails, and print how to see that order again
+  -sanitize      find memory errors and leaks (slow); -sanitize=thread finds data
+                 races in C code
   -inputs n      inputs to try for each property check (default 100)
   -replay token  replay a failing property check from its token
   -seed n        scheduler seed for property checks (default 0)

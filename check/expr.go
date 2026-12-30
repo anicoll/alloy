@@ -21,21 +21,14 @@ func (f *fn) expr(e ast.Expr, want *types.Type) *opd {
 	switch e.(type) {
 	case *ast.Ident, *ast.Selector, *ast.Index, *ast.Call, *ast.Unary, *ast.Slice, *ast.FuncLit:
 		if o.name == "" || o.v == nil {
-			o.name = shorten(exprString(e))
+			o.name = shortExprString(e)
 		}
 	case *ast.BasicLit, *ast.Binary:
 		if o.cv != nil {
-			o.name = shorten(exprString(e))
+			o.name = shortExprString(e)
 		}
 	}
 	return o
-}
-
-func shorten(s string) string {
-	if len(s) > 50 {
-		return s[:47] + "..."
-	}
-	return s
 }
 
 // value checks e and turns it into a value of type want.
@@ -1097,7 +1090,7 @@ func (f *fn) binaryOp(e *ast.Binary, x, y *opd) *opd {
 		}
 	}
 	mismatch := func() *opd {
-		r := f.bad(pos, "mismatched types in %s: %s and %s", shorten(exprString(e)), f.describe(x), f.describe(y))
+		r := f.bad(pos, "mismatched types in %s: %s and %s", shortExprString(e), f.describe(x), f.describe(y))
 		tx, ty := f.typeOf(x), f.typeOf(y)
 		if tx.Kind == types.Uint8 && ty.Kind == types.String || ty.Kind == types.Uint8 && tx.Kind == types.String {
 			r.help(f, "indexing a string gives a byte: compare it with 'a', or take a one-byte string with s[i:i+1]")
@@ -1207,7 +1200,7 @@ func (f *fn) shift(e *ast.Binary, x, y *opd) *opd {
 		}
 	}
 	if !x.t.IsInt() || y.t != nil && !y.t.IsInt() || y.t == nil && !f.representable(y, c.tInt) {
-		return f.bad(pos, "mismatched types in %s: shifts need whole numbers", shorten(exprString(e)))
+		return f.bad(pos, "mismatched types in %s: shifts need whole numbers", shortExprString(e))
 	}
 	t := x.t
 	xv := f.toValue(x)

@@ -1,9 +1,19 @@
 // Package testing is what "alloyc test" runs. A test is a function
-// func TestX(t mut testing.T) in a file whose name ends in _test.alloy.
+// func TestX(t testing.T) in a file whose name ends in _test.alloy.
+//
+//	func TestSum(t testing.T) {
+//		if got := sum([]int{1, 2}); got != 3 {
+//			t.Errorf("got %d, want 3", got)
+//		}
+//	}
 //
 // Error and Errorf record a failure and go on. Fatal and Fatalf record it and
-// end that test at once: each test runs in a process of its own, and deferred
-// calls are not run.
+// end that test at once: it has the process to itself, and deferred calls are
+// not run.
+//
+// Many tests run at the same time. Memory is no concern, but files, ports and
+// other programs are shared: use TempDir for files, port 0 for a free port, and
+// Lock where there is only one of something.
 //
 // A benchmark is a function func BenchX(b mut testing.B) that does the thing
 // being timed b.N times; "alloyc test -bench ." finds b.N and prints the time of
@@ -26,7 +36,7 @@
 // test" runs the check on many tapes, shrinks a failure to a small one and
 // prints a replay token holding the tape and the scheduler seed:
 //
-//	func TestNoRepeat(t mut testing.T) {
+//	func TestNoRepeat(t testing.T) {
 //		t.Check(func(g mut testing.Tape) {
 //			xs := g.List(12, func(g mut testing.Tape) int { return g.Int(0, 9) })
 //			for i := 0; i < len(xs); i++ {
@@ -51,53 +61,123 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
-// T is the state of one running test.
+// T is the state of one running test. Tasks can share it.
 type T struct {
-	failed bool
-	checks int
+	failed Atomic
+	name   string // of the part, with ": "
 }
 
-func (t mut T) __line(msg string) {
-	_ = os.Stdout().WriteString("    " + msg + "\n")
+// __say prints msg in one piece, with the name of the part before it.
+func (t T) __say(msg string) {
+	_ = os.Stdout().WriteString("    " + t.name + msg + "\n")
 }
 
 // Log prints msg.
 // Uses: stdio
-func (t mut T) Log(msg string) {
-	t.__line(msg)
+func (t T) Log(msg string) {
+	t.__say(msg)
 }
 
 // Error prints msg and marks the test as failed; the test goes on.
 // Uses: stdio
-func (t mut T) Error(msg string) {
-	t.__line(msg)
-	t.failed = true
+func (t T) Error(msg string) {
+	t.__say(msg)
+	t.Fail()
 }
 
 // Fail marks the test as failed; the test goes on.
-func (t mut T) Fail() {
-	t.failed = true
+func (t T) Fail() {
+	t.failed.store(1)
+	rt_test_fail()
 }
 
-// Fatal prints msg and ends the test at once as failed.
+// Fatal prints msg and ends the whole test at once as failed.
 // Uses: stdio, process
-func (t mut T) Fatal(msg string) {
-	t.__line(msg)
-	os.Exit(1)
+func (t T) Fatal(msg string) {
+	t.__say(msg)
+	rt_test_leave(1)
 }
 
-// FailNow ends the test at once as failed.
+// FailNow ends the whole test at once as failed.
 // Uses: process
-func (t mut T) FailNow() {
-	os.Exit(1)
+func (t T) FailNow() {
+	rt_test_leave(1)
 }
 
-// Failed reports whether the test has failed.
+// Skip prints why the test can't be run here and ends all of it at once. It has
+// neither passed nor failed, unless Error or Fail was called before in any part.
+// Uses: stdio, process
+func (t T) Skip(why string) {
+	t.__say(why)
+	rt_test_leave(2)
+}
+
+// Failed reports whether the test has failed, or in a part of it, the part.
 func (t T) Failed() bool {
-	return t.failed
+	return t.failed.load() != 0
+}
+
+// Run runs a part of the test, f, and reports whether it passed. What the part
+// prints with its own t starts with its name. Run is an ordinary call, so parts
+// run one after another, or at the same time if tasks call it:
+//
+//	parallel(cases, func(c) {
+//		t.Run(c.name, func(t) { check(t, c) })
+//	})
+//
+// Fatal and Skip end the whole test, not only the part.
+func (t T) Run(name string, f func(T)) bool {
+	part := T{failed: atomic(0), name: t.name + name + ": "}
+	f(part)
+	if part.Failed() {
+		t.failed.store(1)
+		return false
+	}
+	return true
+}
+
+// TempDir makes a new directory and returns its path. It is removed when the test
+// has ended, however it ends, and so is all else in os.TempDir().
+// Uses: files, env
+func (t T) TempDir() string {
+	return os.MkdirTemp("", "*").unwrap()
+}
+
+// Lock waits until no other test holds any of names, and holds them until the
+// test ends. Tests that use the same port, database or file take the same name.
+// The time limit doesn't count while a test waits. A test names everything in one
+// call, so that no two tests wait for each other.
+// Uses: process
+func (t T) Lock(names ...string) {
+	if len(names) == 0 {
+		return
+	}
+	all := ""
+	for _, n := range names {
+		if strings.Contains(n, "\x00") {
+			panic("t.Lock: a name with a zero byte in it")
+		}
+		all += n + "\x00"
+	}
+	t.__wait(all)
+}
+
+// Alone waits until no other test runs, and lets none run until this one has
+// ended. It is for tests that measure time. The others go first, so that they
+// needn't wait.
+// Uses: process
+func (t T) Alone() {
+	t.__wait("")
+}
+
+func (t T) __wait(names string) {
+	if !rt_test_wait(str_ptr(names), len(names)) {
+		panic("t.Lock or t.Alone in a test that has called one of them: give all names to one t.Lock")
+	}
 }
 
 // MaxAllocs runs f twice, once uncounted as a warm-up, and fails the test
@@ -106,7 +186,7 @@ func (t T) Failed() bool {
 // ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
 // is not supported.
 // Uses: stdio
-func (t mut T) MaxAllocs(limit int, f func()) {
+func (t T) MaxAllocs(limit int, f func()) {
 	if limit < 0 {
 		panic("testing: MaxAllocs needs limit >= 0")
 	}
@@ -131,11 +211,29 @@ func (t mut T) MaxAllocs(limit int, f func()) {
 	}
 }
 
-// __done ends a test's process with its result.
-func __done(t T) {
-	if t.failed {
-		os.Exit(1)
-	}
+extern func rt_test_next() int
+extern func rt_test_end(failed bool)
+extern func rt_test_fail()
+extern func rt_test_leave(outcome int)
+extern func rt_test_wait(names rawptr[byte], n int) bool
+extern func rt_test_tape(n mut int) rawptr[byte]
+
+// RunNext is what "alloyc test" calls to get the number of the next test, or -1.
+// Uses: process
+func RunNext() int {
+	return rt_test_next()
+}
+
+// RunBegin is what "alloyc test" calls before a test.
+func RunBegin() T {
+	return T{failed: atomic(0), name: ""}
+}
+
+// RunEnd is what "alloyc test" calls after a test, which can only pass by
+// getting here.
+// Uses: process
+func RunEnd(t T) {
+	rt_test_end(t.Failed())
 }
 
 // Tape is the input source of one check run: a list of draws handed out in
@@ -277,42 +375,22 @@ func __unhex(s string) []uint64 {
 	return out
 }
 
-// __seedArg checks the scheduler seed argument of an attempt, which the
-// driver sets for real through ALLOY_SCHED_SEED.
-func __seedArg(args []string) {
-	if len(args) > 4 {
-		s := args[4]
-		if len(s) == 0 {
-			panic("testing: Check got a bad scheduler seed")
-		}
-		for i := 0; i < len(s); i++ {
-			if s[i] < '0' || s[i] > '9' {
-				panic("testing: Check got a bad scheduler seed " + strconv.Quote(s))
-			}
-		}
-	}
-}
-
 // Check runs f once on a tape of drawn inputs and reports the draws it
 // used and whether f called g.Fail. "alloyc test" owns the verdict: it
 // searches and shrinks from here and replays a failure from one token.
 //
 // A test makes at most one Check call; a second panics. In an attempt (a
 // search or replay run) the process ends when the check ends, so code
-// after Check does not run there. A panic inside f propagates.
+// after Check does not run there. A panic inside f propagates, t.Error and
+// t.Fatal there fail the check like g.Fail, and t.Skip leaves out that input.
 // Uses: stdio, process
-func (t mut T) Check(f func(mut Tape)) {
-	t.checks++
-	if t.checks > 1 {
-		panic("testing: alloyc test supports one Check per test")
-	}
+func (t T) Check(f func(mut Tape)) {
+	n := 0
+	given := rt_test_tape(n)
 	_ = os.Stdout().WriteString("ALLOYCHECK1 begin\n")
-	args := os.Args()
-	attempt := len(args) > 3 && args[2] == "--check"
 	tape := []uint64{}
-	if attempt {
-		__seedArg(args)
-		tape = __unhex(args[3])
+	if n >= 0 {
+		tape = __unhex(__str_copy(given, n))
 	}
 	g := Tape{tape: tape, pos: 0, draws: make([]uint64, 0), failed: false, msg: ""}
 	f(g)
@@ -323,11 +401,11 @@ func (t mut T) Check(f func(mut Tape)) {
 		msg = g.msg.clone()
 	}
 	_ = os.Stdout().WriteString("ALLOYCHECK1 done " + __hexDraws(g.draws) + " " + verdict + " " + strconv.Quote(msg) + "\n")
-	if attempt {
+	if n >= 0 {
 		if g.failed {
-			os.Exit(1)
+			rt_test_leave(1)
 		}
-		os.Exit(0)
+		rt_test_leave(0)
 	}
 }
 

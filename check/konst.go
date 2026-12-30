@@ -410,3 +410,121 @@ func exprString(e ast.Expr) string {
 	}
 	return "this expression"
 }
+
+// shortExprString is shorten(exprString(e)), built without stringifying
+// past the kept prefix: it stops once more than 51 bytes would be emitted.
+func shortExprString(e ast.Expr) string {
+	w := &cappedExprWriter{}
+	w.writeExpr(e)
+	if w.n > 50 {
+		return string(w.buf[:47]) + "..."
+	}
+	return string(w.buf)
+}
+
+type cappedExprWriter struct {
+	buf []byte
+	n   int
+}
+
+func (w *cappedExprWriter) writeString(s string) {
+	if w.n > 50 {
+		return
+	}
+	w.n += len(s)
+	if w.n > 50 {
+		keep := 51 - len(w.buf)
+		if keep > len(s) {
+			keep = len(s)
+		}
+		w.buf = append(w.buf, s[:keep]...)
+		return
+	}
+	w.buf = append(w.buf, s...)
+}
+
+func (w *cappedExprWriter) writeList(es []ast.Expr) {
+	for i, e := range es {
+		if w.n > 50 {
+			return
+		}
+		if i > 0 {
+			w.writeString(", ")
+		}
+		w.writeExpr(e)
+	}
+}
+
+func (w *cappedExprWriter) writeExpr(e ast.Expr) {
+	if w.n > 50 {
+		return
+	}
+	switch e := e.(type) {
+	case nil:
+	case *ast.Ident:
+		w.writeString(e.Name)
+	case *ast.BasicLit:
+		if e.Kind == ast.StringLit && len(e.Text) == 0 {
+			w.writeString("\"")
+			w.writeString(e.Str)
+			w.writeString("\"")
+		} else {
+			w.writeString(e.Text)
+		}
+	case *ast.Selector:
+		w.writeExpr(e.X)
+		w.writeString(".")
+		w.writeString(e.Name)
+	case *ast.Index:
+		w.writeExpr(e.X)
+		w.writeString("[")
+		w.writeList(e.Args)
+		w.writeString("]")
+	case *ast.Slice:
+		w.writeExpr(e.X)
+		w.writeString("[")
+		w.writeExpr(e.Lo)
+		w.writeString(":")
+		w.writeExpr(e.Hi)
+		w.writeString("]")
+	case *ast.Call:
+		w.writeExpr(e.Fun)
+		w.writeString("(")
+		w.writeList(e.Args)
+		w.writeString(")")
+	case *ast.Unary:
+		w.writeString(e.Op)
+		w.writeExpr(e.X)
+	case *ast.Binary:
+		w.writeExpr(e.X)
+		w.writeString(" ")
+		w.writeString(e.Op)
+		w.writeString(" ")
+		w.writeExpr(e.Y)
+	case *ast.Try:
+		w.writeExpr(e.X)
+		w.writeString("?")
+	case *ast.Tuple:
+		w.writeString("(")
+		w.writeList(e.Elems)
+		w.writeString(")")
+	case *ast.TypeExprE:
+		w.writeString(typeString(e.Type))
+	case *ast.CompositeLit:
+		if e.Type == nil {
+			w.writeString("{..}")
+		} else {
+			w.writeString(typeString(e.Type))
+			w.writeString("{..}")
+		}
+	case *ast.FuncLit:
+		w.writeString("this func")
+	case *ast.Match:
+		w.writeString("this match")
+	case *ast.Go:
+		w.writeString("go ")
+		w.writeExpr(e.Call)
+	default:
+		w.writeString("this expression")
+	}
+}

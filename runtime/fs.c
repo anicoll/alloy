@@ -7,6 +7,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+void (*rt_note)(char how, const char *what);
+
 // path_of copies a path into buf, ending it with NUL. NULL if it can't be one.
 static const char *path_of(const uint8_t *p, int64_t n, char *buf, size_t size) {
   if (n < 0 || (size_t)n >= size || memchr(p, 0, (size_t)n)) return NULL;
@@ -27,6 +29,7 @@ RT_NOINLINE int64_t rt_stat_full(const uint8_t *path, int64_t len, bool follow, 
   int r = follow ? stat(s, &st) : lstat(s, &st);
   int err = errno;
   rt_after_block();
+  NOTE(follow ? 'R' : 'l', s, true);
   if (r < 0) return -(int64_t)err;
   int64_t mode = st.st_mode & 0777;
   if (S_ISDIR(st.st_mode)) mode |= (int64_t)1 << 31;
@@ -46,36 +49,45 @@ RT_NOINLINE int64_t rt_stat_full(const uint8_t *path, int64_t len, bool follow, 
 #define RESULT(expr)                              \
   rt_before_block();                              \
   int64_t r = (expr) < 0 ? -(int64_t)errno : 0;   \
-  rt_after_block();                               \
-  return r
+  rt_after_block()
 
 RT_NOINLINE int64_t rt_chmod(const uint8_t *path, int64_t len, int64_t mode) {
   PATH(s, path, len);
   RESULT(chmod(s, (mode_t)mode));
+  NOTE('W', s, r == 0);
+  return r;
 }
 
 RT_NOINLINE int64_t rt_chdir(const uint8_t *path, int64_t len) {
   PATH(s, path, len);
   RESULT(chdir(s));
+  return r;
 }
 
 RT_NOINLINE int64_t rt_symlink(const uint8_t *target, int64_t tlen, const uint8_t *path, int64_t len) {
   PATH(t, target, tlen);
   PATH(s, path, len);
   RESULT(symlink(t, s));
+  NOTE('X', s, r == 0);
+  return r;
 }
 
 RT_NOINLINE int64_t rt_rename(const uint8_t *from, int64_t flen, const uint8_t *to, int64_t tlen) {
   PATH(a, from, flen);
   PATH(b, to, tlen);
   RESULT(rename(a, b));
+  NOTE('X', a, r == 0);
+  NOTE('X', b, r == 0);
+  return r;
 }
 
 // These fill buf (4096 bytes) and return the length.
 RT_NOINLINE int64_t rt_readlink(const uint8_t *path, int64_t len, uint8_t *buf) {
   PATH(s, path, len);
   ssize_t n = readlink(s, (char *)buf, 4096);
-  return n < 0 ? -errno : n;
+  int err = errno;
+  NOTE('l', s, true);
+  return n < 0 ? -err : n;
 }
 
 RT_NOINLINE int64_t rt_getcwd(uint8_t *buf) {

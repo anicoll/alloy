@@ -7,8 +7,37 @@ promises.
 
 ## [Unreleased]
 
+### Changed
+
+- `alloyc test` uses every CPU: it builds packages side by side and runs as many
+  tests at once as there are CPUs. The tests of `examples` take 2.3 s in place of
+  14.4 s after a change. Tests that need the ones before them, or that use the same
+  file or port, need `-parallel 1`, which was the default.
+- `alloyc test` fails if two tests use the same file or port, unless `-parallel` is 1,
+  and names both. Give each its own, or have both call `t.Lock` with the same name. A
+  test that fails is tried again on its own, to tell whether others got in its way.
+- `alloyc test` builds with `-O0` in place of `-O1`. Give `-O1` to `-O3` if tests
+  that compute a lot got slower.
+- A test that ends the program fails, also with `os.Exit(0)`. It used to pass, even
+  after `t.Error`.
+- `alloyc test -run name` fails if no package has such a test.
+- A test that `-timeout` stops prints what it had written and, on Linux, where it
+  and its tasks were.
+- What a test leaves in `os.TempDir()` is removed, also after `t.Fatal` or a panic.
+  A program that a test leaves running is stopped, and the test fails.
+- `alloyc test -group` runs many tests in one process, one after another. It helps
+  packages with thousands of small tests.
+
 ### Added
 
+- Tests take `t testing.T`, which tasks can share; `t mut testing.T` still works.
+  `t.Run(name, f)` runs a named part of a test, at the same time as others inside
+  `parallel`. `t.Skip` and `t.Skipf` say that a test can't be run here. `t.TempDir()`
+  makes a directory for the test. `t.Lock("name")` keeps tests that use the same
+  thing apart, in all packages, and `t.Alone()` keeps all others away.
+- `alloyc test -orders n` runs each test in n orders of its tasks and prints how to
+  see a failure again. `alloyc test -sanitize` and `-sanitize=thread` build tests with
+  the sanitizers.
 - `math/big`: arbitrary-precision integers, `Int` only, for the places that
   need exact arithmetic past 64 bits. It is a value holding its limbs as a
   `[]uint64`, and the arithmetic methods overwrite the receiver

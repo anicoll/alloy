@@ -134,7 +134,7 @@ to add. It never adds them itself.
   imports its package: an `http.Client` can go to any address and an `exec.Cmd`
   runs a program, and the compiler can't tell who made it. That includes
   `testing.T`: a module with test helpers needs `stdio` for `t.Error`, and
-  `process` for `t.Fatal`.
+  `process` for `t.Fatal`, `t.Skip` and `t.Lock`.
 - **`net` includes a look at the clock,** as timeouts need one, and `stdio` the
   time in a log line.
 - The documentation of each std function says what it needs: `Uses: files`.

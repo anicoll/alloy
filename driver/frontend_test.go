@@ -49,6 +49,29 @@ func TestStdNames(t *testing.T) {
 	}
 }
 
+// The prelude is parsed once per process and shared between loaders, as
+// the checker doesn't change the trees. Each loader keeps its own slice,
+// so an append into one never touches the cache or another loader.
+func TestPreludeShared(t *testing.T) {
+	a, b := &loader{}, &loader{}
+	for _, l := range []*loader{a, b} {
+		if err := l.embeddedPrelude(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(a.in.Prelude) == 0 {
+		t.Fatal("no prelude files")
+	}
+	for i := range a.in.Prelude {
+		if a.in.Prelude[i] != b.in.Prelude[i] {
+			t.Errorf("prelude file %d differs between loaders: not shared", i)
+		}
+	}
+	if &a.in.Prelude[0] == &b.in.Prelude[0] {
+		t.Error("loaders share the prelude slice, not just its files")
+	}
+}
+
 // neededStd follows imports of user files into std, and std's own imports
 // in turn, without parsing the packages it is not given.
 func TestNeededStd(t *testing.T) {

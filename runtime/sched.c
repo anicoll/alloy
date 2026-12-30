@@ -236,6 +236,8 @@ uint32_t rt_rand(void) {
 // ---- context switch: callee-saved registers only (macOS: ctx_darwin.S) ----
 
 RT_HIDDEN void rt_ctx_switch(void **save_sp, void *new_sp);
+// Calls fn on a stack that rt_ctx_switch has left, from where it left it. Linux only.
+RT_HIDDEN void rt_ctx_call(void *sp, void (*fn)(void));
 RT_HIDDEN void rt_task_trampoline(void);
 
 #if defined(__x86_64__)
@@ -251,6 +253,13 @@ __asm__(
     "  popq %r15\n  popq %r14\n  popq %r13\n  popq %r12\n  popq %rbx\n  popq %rbp\n"
     "  popq %rcx\n  jmpq *%rcx\n"
     ".size rt_ctx_switch,.-rt_ctx_switch\n"
+    ".p2align 4\n"
+    ".globl rt_ctx_call\n.hidden rt_ctx_call\n.type rt_ctx_call,@function\n"
+    "rt_ctx_call:\n"
+    "  movq %rdi, %rsp\n"
+    "  popq %r15\n  popq %r14\n  popq %r13\n  popq %r12\n  popq %rbx\n  popq %rbp\n"
+    "  jmpq *%rsi\n"
+    ".size rt_ctx_call,.-rt_ctx_call\n"
     ".p2align 4\n"
     ".globl rt_task_trampoline\n.hidden rt_task_trampoline\n.type rt_task_trampoline,@function\n"
     "rt_task_trampoline:\n"
@@ -292,6 +301,14 @@ __asm__(
     "  ldp d12, d13, [sp, #128]\n  ldp d14, d15, [sp, #144]\n"
     "  add sp, sp, #160\n  ret\n"
     ".size rt_ctx_switch,.-rt_ctx_switch\n"
+    ".p2align 4\n"
+    ".globl rt_ctx_call\n.hidden rt_ctx_call\n.type rt_ctx_call,%function\n"
+    "rt_ctx_call:\n"
+    "  mov x9, x1\n  mov sp, x0\n"
+    "  ldp x19, x20, [sp, #0]\n  ldp x21, x22, [sp, #16]\n  ldp x23, x24, [sp, #32]\n"
+    "  ldp x25, x26, [sp, #48]\n  ldp x27, x28, [sp, #64]\n  ldp x29, x30, [sp, #80]\n"
+    "  add sp, sp, #160\n  br x9\n"
+    ".size rt_ctx_call,.-rt_ctx_call\n"
     ".p2align 4\n"
     ".globl rt_task_trampoline\n.hidden rt_task_trampoline\n.type rt_task_trampoline,%function\n"
     "rt_task_trampoline:\n"
@@ -580,7 +597,18 @@ static struct {
   rt_task **v;
   size_t len, cap;
   uint64_t points, busy;  // tasks picked; those since there last was none
+  bool chose;             // there was more than one way to go on
 } sq;
+
+// rt_sched_seed starts a seeded run anew.
+void rt_sched_seed(uint64_t seed) {
+  workers[0].rng = (uint32_t)(seed * 0x9e3779b97f4a7c15u >> 32) | 1;
+  sq.points = sq.busy = 0;
+  sq.chose = false;
+}
+
+// rt_sched_chose says whether another seed could have made a difference since.
+bool rt_sched_chose(void) { return sq.chose; }
 
 static RT_NOINLINE void sq_push(rt_task *t) {
   if (sq.len == sq.cap) {
@@ -1055,6 +1083,7 @@ static RT_NOINLINE rt_task *seeded_find(rt_worker *w) {
     if (atomic_load(&gq.nstarved)) rt_fatal("out of memory: cannot allocate a task stack");
     rt_fatal("all tasks are asleep - deadlock!");
   }
+  if (sq.len > 1) sq.chose = true;
   size_t i = (size_t)(((uint64_t)rt_rand() * sq.len) >> 32);
   rt_task *t = sq.v[i];
   sq.v[i] = sq.v[--sq.len];
@@ -1607,6 +1636,7 @@ void rt_after_block(void) {
 }
 
 void rt_sched_point_slow(void) {
+  if (sq.len) sq.chose = true;
   if (rt_rand() & 1) rt_yield();
 }
 
@@ -1813,6 +1843,59 @@ static void init_limits(void) {
   if (env && atoll(env) > 0) max_stacks = atoll(env);
 }
 
+// ---- where a program that is being stopped waits ----
+
+static rt_task *root;
+
+// There are stack traces only on Linux, and the sanitizers know nothing of such a
+// jump from stack to stack.
+#if defined(__linux__) && !defined(RT_ASAN) && !defined(RT_TSAN)
+#define MAX_TELL 16
+static struct {
+  rt_task *tasks[MAX_TELL];
+  int n, next;
+} waiting;
+
+static void find_waiting(rt_task *t, int depth);
+
+static void find_in_scope(rt_scope *s, int depth) {
+  if (depth > 32) return;
+  for (rt_task *t = s->tasks; t; t = t->snext) find_waiting(t, depth + 1);
+  for (rt_scope *c = s->children; c; c = c->sib_next) {
+    if (c->owner) find_waiting(c->owner, depth + 1);
+    find_in_scope(c, depth + 1);
+  }
+}
+
+static void find_waiting(rt_task *t, int depth) {
+  for (int i = 0; i < waiting.n; i++)
+    if (waiting.tasks[i] == t) return;
+  if (waiting.n == MAX_TELL) return;
+  if (t->state == T_PARKED && !atomic_load(&t->on_cpu)) waiting.tasks[waiting.n++] = t;
+  for (rt_scope *s = t->cur_scope; s && s != t->scope; s = s->parent) find_in_scope(s, depth);
+}
+
+// tell_next runs on the stack of a waiting task, as if the call that switched away
+// from it had called this instead. So it can print that stack, and goes on to the
+// next.
+static RT_COLD void tell_next(void) {
+  if (waiting.next > 0) rt_print_trace_as("waiting:\n");
+  if (waiting.next == waiting.n) _exit(2);
+  rt_ctx_call(waiting.tasks[waiting.next++]->sp, tell_next);
+}
+#endif
+
+// rt_print_waiting prints where the main task and those it started are waiting,
+// as far as it can tell while others may go on, and ends the program. It is for a
+// signal handler of a program that is stuck.
+RT_COLD _Noreturn void rt_print_waiting(void) {
+#ifdef MAX_TELL
+  find_waiting(root, 0);
+  tell_next();
+#endif
+  _exit(2);
+}
+
 int main(int argc, char **argv) {
   rt_set_args(argc, argv);
   rt_worker **p;
@@ -1835,13 +1918,12 @@ int main(int argc, char **argv) {
   init_limits();
   const char *seed = getenv("ALLOY_SCHED_SEED");
   if (seed && *seed) {
-    uint64_t x = strtoull(seed, NULL, 10) * 0x9e3779b97f4a7c15u;
-    workers[0].rng = (uint32_t)(x >> 32) | 1;
+    rt_sched_seed(strtoull(seed, NULL, 10));
     rt_seeded = true;
     rt_mt = true;  // the locking paths, with no other thread
   }
 
-  rt_task *root = task_alloc(root_entry, 0, 0, NULL);
+  root = task_alloc(root_entry, 0, 0, NULL);
   root->stack = stack_map(ROOT_STACK_SIZE);
   if (!root->stack) rt_fatal("out of memory: cannot allocate the main stack");
   ctx_init(root);

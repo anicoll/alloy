@@ -161,12 +161,12 @@ func (f *fn) exprStmt(s *ast.ExprStmt) bool {
 	if g, ok := s.X.(*ast.Go); ok {
 		if r := o.t.Named.Args[0]; c.isPrelude(r, "Result") || c.isPrelude(r, "Option") {
 			f.errf(g.Pos, "go %s: the %s of the task is never looked at", exprString(g.Call.Fun), c.ts(r)).Help =
-				"keep the task and wait for it, t := go " + shorten(exprString(g.Call)) + " and t.wait(), or write _ = go .."
+				"keep the task and wait for it, t := go " + shortExprString(g.Call) + " and t.wait(), or write _ = go .."
 			return false
 		}
 	} else if c.isPrelude(o.t, "Result") && !f.isFmtWrite(s.X) {
-		f.errf(pos, "the Result of %s is not used, so an error would go unnoticed", shorten(exprString(s.X))).Help =
-			"add ? to pass the error on, use match, or write _ = " + shorten(exprString(s.X))
+		f.errf(pos, "the Result of %s is not used, so an error would go unnoticed", shortExprString(s.X)).Help =
+			"add ? to pass the error on, use match, or write _ = " + shortExprString(s.X)
 		return false
 	}
 	x := o.x
@@ -628,7 +628,7 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 		v.borrows = v.borrows || o.borrows
 		oo.borrows = false
 	}
-	x := f.use(&oo, p.t, "the assignment to "+shorten(exprString(lhs)))
+	x := f.use(&oo, p.t, "the assignment to "+shortExprString(lhs))
 	if x.Type() != c.bad {
 		f.emit(&hir.Assign{Place: p.x, Value: x, Pos: pos})
 	}

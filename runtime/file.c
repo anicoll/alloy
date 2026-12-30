@@ -18,6 +18,7 @@ RT_NOINLINE int64_t rt_open_file(const uint8_t *path, int64_t n, int64_t flags, 
   while (fd < 0 && errno == EINTR);
   int64_t r = fd < 0 ? -(int64_t)errno : fd;
   rt_after_block();
+  NOTE((flags & 3) || (flags & 0100) ? 'W' : 'R', s, r >= 0);  // for writing, or made if missing
   return r;
 }
 

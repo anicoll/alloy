@@ -83,6 +83,18 @@ static inline void rt_spin_unlock(rt_spin *l) { atomic_store_explicit(l, 0, memo
 
 #include "os.h"
 
+// Set while a test runs, and called after each use of a file: 'R' reads it or looks
+// whether it's there, 'l' the same but doesn't follow a link, 'W' writes it, 'X'
+// makes, moves or removes the name, 'D' lists the directory. 'P' comes with a port
+// to listen on. A change that failed only tells what is there. See testrun.c.
+extern void (*rt_note)(char how, const char *what);
+#define NOTE(how, what, ok)                                                    \
+  do {                                                                         \
+    char how_ = (how);                                                         \
+    if (RT_UNLIKELY(rt_note != NULL))                                          \
+      rt_note((ok) ? how_ : how_ == 'W' ? 'R' : how_ == 'X' ? 'l' : how_, what); \
+  } while (0)
+
 // True once worker threads exist. Set before the first one is created.
 extern RT_HIDDEN bool rt_mt;
 
@@ -114,6 +126,8 @@ void rt_out_flush_panic(bool goes_on);
 void rt_mutex_release(void *m);  // unlock that is no scheduling point
 void rt_out_flush_waiting(void);
 void rt_print_trace(void);
+void rt_print_trace_as(const char *title);
+_Noreturn void rt_print_waiting(void);
 // Around a system call that may block the thread: the monitor gets another
 // thread to run what waits meanwhile. before_block also hands off at once.
 void rt_before_block(void);
@@ -129,6 +143,8 @@ void rt_block_exit(void);
 // A seeded run may switch tasks here. Never call it holding a spinlock.
 extern RT_HIDDEN bool rt_seeded_on;
 void rt_sched_point_slow(void);
+void rt_sched_seed(uint64_t seed);
+bool rt_sched_chose(void);
 static inline void rt_sched_point(void) {
   if (RT_UNLIKELY(rt_seeded_on)) rt_sched_point_slow();
 }

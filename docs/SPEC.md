@@ -628,12 +628,49 @@ Prelude methods (written in Alloy, `std/prelude/*.alloy`):
   `b = fmt.Appendf(b, ..)` also works where `b` is only borrowed for writing.
 - `bufio.NewScanner`, `NewReader` and `NewWriter` borrow the file and keep a
   handle of their own (`File.Share`), so `defer f.Close()` still works.
-- Tests: `func TestX(t mut testing.T)` in `_test.alloy` files, run by
+- Tests: `func TestX(t testing.T)` in `_test.alloy` files, run by
   `alloyc test`, each in its own process with the package directory as the
   working directory. `t.Errorf`, `t.Fatalf` and `t.Logf` are expanded like the
-  `fmt` functions.
-- `alloyc test -run name` picks tests; `-parallel n` runs up to n at once
-  (they are separate processes, reported in order).
+  `fmt` functions. Tasks can share `t`. `t mut testing.T` is fine too.
+- `t.Run(name, f)` runs a part of a test, `f`, with a `t` of its own, and returns
+  whether it passed. What the part prints starts with its name. It is an ordinary
+  call: parts run at the same time if tasks call it, as in `parallel`. `t.Fatal` and
+  `t.Skip` in a part end the whole test.
+- `t.Skip(why)` and `t.Skipf` end a test that can't be run here; `alloyc test` says
+  how many there were, and why with `-v`. `t.TempDir()` makes a directory that is
+  removed with the test.
+- `t.Lock(names...)` waits until no other test of the run holds any of `names`, in
+  any package, and holds them to the end of the test. `t.Alone()` waits until no
+  other test runs, nor starts. A test makes one such call at most, or it panics, so
+  that tests can't wait for each other in a circle. Waiting doesn't count for
+  `-timeout`.
+- `alloyc test` builds packages and runs tests side by side, as many as there are
+  CPUs or `-parallel n` says, and reports them in order. A test passes only by
+  returning: one that ends the program, with any status, has failed.
+  `-timeout` stops a test after that long, by default a minute, and prints what
+  it wrote. `-run name` picks tests; it is an error if no package has one.
+  On Linux it also prints where the test and its tasks wait.
+- What a test leaves in `os.TempDir()` is removed with it, however it ends. A test
+  that leaves a program running fails, and the program is stopped. On macOS that
+  doesn't hold for one that starts a session of its own.
+- Tests that use the same file, where one changes it, or listen on the same port
+  are a mistake, also in two packages and when all went well. `alloyc test` names
+  them and what they share, and fails. It sees what Alloy code opens, makes, moves, removes,
+  looks for or lists, but not what C code or other programs do. Tests that hold a
+  `t.Lock` name in common, or one that has called `t.Alone`, may share from that call
+  on. So may all with `-parallel 1`.
+- A test that fails is run once more on its own at the end, if no more than 10 failed.
+  If it passes then, `alloyc test` says so; it has failed all the same.
+- `alloyc test -group` runs many tests in one process, one after another, which
+  saves about 0.1 ms for each. Results are the same: a test that ends its process
+  costs only itself. Tests that may call the program's own `extern` functions,
+  change the directory, catch signals or start programs keep a process of their own.
+- `alloyc test -orders n` runs each test with `ALLOY_SCHED_SEED` 1 to n, so with n
+  orders of its tasks, until it fails in one. It prints the command that runs the
+  test in that order again. A test whose tasks leave no choice runs once.
+- `alloyc test -sanitize` and `-sanitize=thread` build the tests as `--sanitize` does
+  a program. Each test gets a new process, so that leaks are laid to the right one.
+- Tests are built with `-O0`, which is quickest, unless `-O` is given.
 - Benchmarks: `func BenchX(b mut testing.B)` does its work `b.N` times and is
   timed by `alloyc test -bench name` (`.` for all; `-benchtime`, default 1s;
   `-O3` unless `-O` is given), one at a time, after the tests pass.

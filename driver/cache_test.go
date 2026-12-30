@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -78,5 +79,38 @@ func TestPrune(t *testing.T) {
 	es, _ := os.ReadDir(dir)
 	if len(es) != 2 || es[0].Name() != "new" || es[1].Name() != "newest" {
 		t.Fatal(es)
+	}
+}
+
+// A program can be run at once, whatever else is being started meanwhile.
+func TestCopyIsNotBusy(t *testing.T) {
+	program, err := exec.LookPath("true")
+	if err != nil {
+		t.Skip("there is no program to copy")
+	}
+	stop := make(chan struct{})
+	var others sync.WaitGroup
+	for range 4 {
+		others.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = exec.Command(program).Run()
+				}
+			}
+		})
+	}
+	defer others.Wait()
+	defer close(stop)
+	for range 300 {
+		to := filepath.Join(t.TempDir(), "program")
+		if err := copyInto(program, to); err != nil {
+			t.Fatal(err)
+		}
+		if err := exec.Command(to).Run(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
