@@ -227,6 +227,11 @@ modules you require: check those in their own directory. Then
 `alloyc doc -lends -against FILE PATH` shows whether the functions of a package
 borrow something else than before ([STABILITY.md](STABILITY.md#what-a-function-borrows)).
 
+`alloyc doc -uses PATH` lists what each public function was found to use of the
+system, and `-against FILE` shows how that differs from an earlier listing. "More
+may be used" marks what it can't tell. For a generic function, what a caller's
+own `String`, `drop`, `clone`, `==` or hash does is not counted.
+
 ## The shared cache
 
 Modules are kept in `$ALLOY_MODCACHE`, or else in `alloy/mod` in the user's cache

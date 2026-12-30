@@ -77,3 +77,18 @@ func main() {}
 		t.Errorf("hover claims a found Uses for an unchecked generic: %s", s)
 	}
 }
+
+// TestHoverUsesOwnLine: a "Uses:" line in a comment of the program's own is not
+// checked, so it doesn't hide what was found.
+func TestHoverUsesOwnLine(t *testing.T) {
+	src := strings.Replace(usesProgram, "// Load reads a whole file.", "// Uses: nothing", 1)
+	c := start(t)
+	uri := open(t, c, "main.alloy", src)
+	r, e := c.call("textDocument/hover", params(uri, where(src, "Load(\"x\")", 1, 0)))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if s := js(r); !strings.Contains(s, "Uses (found): files, through os.ReadTextFile") {
+		t.Errorf("hover has no found Uses line: %s", s)
+	}
+}

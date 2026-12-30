@@ -637,7 +637,7 @@ func main() { _ = UseMap([]int{1}) }
 		known(t, get(t, found, f, "UseMap"), "env")
 	})
 
-	t.Run("literal does not cover an uncovered dispatch", func(t *testing.T) {
+	t.Run("the caller that made the values answers for them", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
 import "os"
@@ -663,10 +663,10 @@ func UseBoth() { WithWork(func() { _ = os.Getenv("Y") }, []Svc{Impl{path: "x"}})
 
 func main() { UseBoth() }
 `)
+		unknown(t, get(t, found, f, "WithWork"))
 		fu := get(t, found, f, "UseBoth")
-		unknown(t, fu)
-		if !slices.Contains(fu.Services, "env") {
-			t.Errorf("%+v, want env from the literal", fu)
+		if fu.Unknown || !slices.Equal(fu.Services, []string{"files", "env"}) {
+			t.Errorf("%+v, want known, with what the literal and Impl reach", fu)
 		}
 	})
 
@@ -835,18 +835,9 @@ func Describe(path string) string {
 
 func main() { _ = Describe("x") }
 `)
-		// Candidates time.TimedOut and errors.__Marked are never
-		// instantiated in this program, so their Error declarations are
-		// unchecked and block clean coverage: files, and unknown. (This
-		// was known before candidate coverage became closed-world.)
-		fu := get(t, found, f, "LoadText")
-		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
-			t.Errorf("%+v, want files and unknown", fu)
-		}
-		fu = get(t, found, f, "Describe")
-		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
-			t.Errorf("%+v, want files and unknown", fu)
-		}
+		// The errors come from what is called here, not from a caller.
+		known(t, get(t, found, f, "LoadText"), "files")
+		known(t, get(t, found, f, "Describe"), "files")
 	})
 
 	t.Run("cloning results to clean implementations", func(t *testing.T) {
@@ -865,15 +856,10 @@ func ReadAll(paths []string) Result[int] {
 
 func main() { _ = ReadAll([]string{"x"}) }
 `)
-		// As above: uninstantiated error candidates block clean
-		// coverage of the clone dispatch this reaches.
-		fu := get(t, found, f, "ReadAll")
-		if !fu.Unknown || !slices.Contains(fu.Services, "files") {
-			t.Errorf("%+v, want files and unknown", fu)
-		}
+		known(t, get(t, found, f, "ReadAll"), "files")
 	})
 
-	t.Run("dispatch to a pure implementation", func(t *testing.T) {
+	t.Run("a caller may supply an implementation that isn't pure", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
 type Svc interface { Work() int }
@@ -892,10 +878,12 @@ func RunAll(xs []Svc) int {
 
 func main() { _ = RunAll([]Svc{Impl{n: 1}}) }
 `)
-		known(t, get(t, found, f, "RunAll"), "")
+		if fu := get(t, found, f, "RunAll"); !fu.Unknown {
+			t.Errorf("RunAll = %+v, want unknown", fu)
+		}
 	})
 
-	t.Run("an error type that uses the environment keeps the suffix", func(t *testing.T) {
+	t.Run("an error type that uses the environment is found", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
 import "os"
@@ -922,11 +910,8 @@ func ReadThenMsg() string {
 func main() { _ = ReadThenMsg() }
 `)
 		fu := get(t, found, f, "ReadThenMsg")
-		if !fu.Unknown {
-			t.Errorf("%+v, want unknown", fu)
-		}
-		if !slices.Contains(fu.Services, "files") {
-			t.Errorf("%+v, want files", fu)
+		if fu.Unknown || !slices.Equal(fu.Services, []string{"files", "env"}) {
+			t.Errorf("%+v, want files and env, and known", fu)
 		}
 	})
 
@@ -1179,8 +1164,8 @@ func main() { _ = MakeEvil() }
 		t.Errorf("Dispatch = %+v, want unknown and no services", fu)
 	}
 	fu = get("DispatchBoth")
-	if fu.Unknown || !slices.Equal(fu.Services, []string{"env"}) {
-		t.Errorf("DispatchBoth = %+v, want [env] and known", fu)
+	if !fu.Unknown || !slices.Equal(fu.Services, []string{"env"}) {
+		t.Errorf("DispatchBoth = %+v, want [env] and unknown", fu)
 	}
 }
 
@@ -2149,7 +2134,7 @@ func main() { _ = SeedPure() }
 		}
 	})
 
-	t.Run("no generic implementer stays covered", func(t *testing.T) {
+	t.Run("an interface from a caller is unknown", func(t *testing.T) {
 		found, f := funcUsesFor(t, `package main
 
 type Svc interface {
@@ -2173,8 +2158,8 @@ func RunAll(xs []Svc) {
 
 func main() { _ = SeedPure() }
 `)
-		if fu := get(found, f, "RunAll"); fu.Unknown || len(fu.Services) != 0 {
-			t.Errorf("RunAll = %+v, want known and no services", fu)
+		if fu := get(found, f, "RunAll"); !fu.Unknown || len(fu.Services) != 0 {
+			t.Errorf("RunAll = %+v, want unknown and no services", fu)
 		}
 	})
 
