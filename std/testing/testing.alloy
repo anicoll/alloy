@@ -17,6 +17,10 @@
 //		}
 //	}
 //
+// t.MaxAllocs(limit, f) runs f twice (once uncounted) and fails the test if
+// the counted run allocates more than limit times; benchmarks print
+// allocs/op and B/op. Only allocations Alloy code makes count.
+//
 // A property test calls t.Check once with a function that draws its inputs
 // from a testing.Tape, and calls g.Fail(msg) when a rule breaks. "alloyc
 // test" runs the check on many tapes, shrinks a failure to a small one and
@@ -94,6 +98,36 @@ func (t mut T) FailNow() {
 // Failed reports whether the test has failed.
 func (t T) Failed() bool {
 	return t.failed
+}
+
+// MaxAllocs runs f twice, once uncounted as a warm-up, and fails the test
+// when the counted run allocates more than limit times. Allocations by
+// tasks f spawns count too (they run in this process); runtime-internal
+// ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
+// is not supported.
+func (t mut T) MaxAllocs(limit int, f func()) {
+	if limit < 0 {
+		panic("testing: MaxAllocs needs limit >= 0")
+	}
+	f()
+	rt_count_reset(limit)
+	f()
+	rt_count_off()
+	n := 0
+	nBytes := 0
+	rt_count_get(n, nBytes)
+	if n > limit {
+		msg := fmt.Sprintf("allocated %d bytes in %d allocations, but at most %d allocations are allowed", nBytes, n, limit)
+		file := ptr_null[byte]()
+		fileLen := 0
+		line := 0
+		col := 0
+		rt_count_over(file, fileLen, line, col)
+		if fileLen > 0 {
+			msg = msg + "\n    " + __str_copy(file, fileLen) + ":" + strconv.Itoa(line) + ":" + strconv.Itoa(col)
+		}
+		t.Error(msg)
+	}
 }
 
 // __done ends a test's process with its result.
@@ -313,6 +347,7 @@ func (b mut B) StartTimer() {
 	if !b.running {
 		b.running = true
 		b.since = time.Now()
+		rt_count_on()
 	}
 }
 
@@ -321,6 +356,7 @@ func (b mut B) StartTimer() {
 func (b mut B) StopTimer() {
 	if b.running {
 		b.spent += time.Since(b.since)
+		rt_count_off()
 		b.running = false
 	}
 }
@@ -330,6 +366,10 @@ func (b mut B) StopTimer() {
 func (b mut B) ResetTimer() {
 	b.spent = 0
 	b.since = time.Now()
+	rt_count_zero()
+	if b.running {
+		rt_count_on()
+	}
 }
 
 // SetBytes says how many bytes one round handles, to have MB/s printed too.
@@ -359,6 +399,14 @@ func (b mut B) Fatal(msg string) {
 
 extern func rt_keep(p rawptr[byte])
 
+// Allocation counting (runtime/alloc_count.c); only test builds count.
+extern func rt_count_reset(limit int)
+extern func rt_count_zero()
+extern func rt_count_on()
+extern func rt_count_off()
+extern func rt_count_get(n mut int, bytes mut int)
+extern func rt_count_over(file mut rawptr[byte], fileLen mut int, line mut int, col mut int)
+
 // Keep makes the optimiser treat v as used, at no other cost.
 func Keep[T any](v T) {
 	rt_keep(ptr_cast[byte](ptr_of(v)))
@@ -380,6 +428,7 @@ func RunBenchmark(name string, nanos string, f func(mut B)) {
 	n := 1
 	for {
 		b := B{N: n, failed: false, running: false, since: time.Now(), spent: 0, bytes: 0}
+		rt_count_reset(-1)
 		b.StartTimer()
 		f(b)
 		b.StopTimer()
@@ -392,6 +441,12 @@ func RunBenchmark(name string, nanos string, f func(mut B)) {
 			fmt.Printf("%s\t%d\t%.2f ns/op", name, n, per)
 			if b.bytes > 0 && spent > 0 {
 				fmt.Printf("\t%.2f MB/s", float64(b.bytes) * float64(n) * 1000.0 / float64(spent))
+			}
+			nalloc := 0
+			nbytes := 0
+			rt_count_get(nalloc, nbytes)
+			if nalloc >= 0 {
+				fmt.Printf("\t%v allocs/op\t%v B/op", float64(nalloc)/float64(n), float64(nbytes)/float64(n))
 			}
 			fmt.Println()
 			return

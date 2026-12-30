@@ -27,6 +27,10 @@ func BenchSum(b mut testing.B) {
 }
 ```
 
+t.MaxAllocs(limit, f) runs f twice (once uncounted) and fails the test if
+the counted run allocates more than limit times; benchmarks print
+allocs/op and B/op. Only allocations Alloy code makes count.
+
 A property test calls t.Check once with a function that draws its inputs
 from a testing.Tape, and calls g.Fail(msg) when a rule breaks. "alloyc
 test" runs the check on many tapes, shrinks a failure to a small one and
@@ -250,6 +254,16 @@ func (t mut T) Logf(format string, args ...any)
 ```
 
 Logf is Log of the formatted text.
+
+```
+func (t mut T) MaxAllocs(limit int, f func())
+```
+
+MaxAllocs runs f twice, once uncounted as a warm-up, and fails the test
+when the counted run allocates more than limit times. Allocations by
+tasks f spawns count too (they run in this process); runtime-internal
+ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
+is not supported.
 
 ### Tape
 

@@ -23,6 +23,21 @@ void *rt_alloc_zeroed(int64_t size);
 void rt_free(void *p, int64_t size);
 void *rt_realloc(void *p, int64_t old_size, int64_t new_size);
 
+// Allocation counting for test builds (RT_COUNT_ALLOC): codegen calls these
+// instead of the plain ones, with the source site. See alloc_count.c.
+void *rt_alloc_loc(int64_t size, const char *file, int64_t file_len, int32_t line, int32_t col);
+void *rt_alloc_zeroed_loc(int64_t size, const char *file, int64_t file_len, int32_t line, int32_t col);
+void *rt_realloc_loc(void *p, int64_t old_size, int64_t new_size, const char *file, int64_t file_len, int32_t line, int32_t col);
+// Reset the counters and start counting (limit -1: no budget). on/off pause
+// counting. get sums all threads (-1s when counting is compiled out). over
+// copies the first site that went past the limit, zeros when there is none.
+void rt_count_reset(int64_t limit);
+void rt_count_zero(void);  // zeroes counts, leaves counting on or off as it is
+void rt_count_on(void);
+void rt_count_off(void);
+void rt_count_get(int64_t *n, int64_t *bytes);
+void rt_count_over(const char **file, int64_t *file_len, int64_t *line, int64_t *col);
+
 // The busy word of an own func that changes its captures. enter panics if the
 // func is already running, in this task or another.
 void rt_closure_enter(void *busy);
