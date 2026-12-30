@@ -39,7 +39,7 @@ func mirrorBase() (string, error) {
 		return fail("must not have a user name or password")
 	case u.RawQuery != "" || u.ForceQuery:
 		return fail("must not have a query")
-	case u.Fragment != "":
+	case strings.Contains(raw, "#"):
 		return fail("must not have a fragment")
 	case u.Hostname() == "":
 		return fail("must be a URL with a host, such as https://mirrors.example.com/alloy")
@@ -74,8 +74,9 @@ var mirrorClient = &http.Client{CheckRedirect: func(to *http.Request, via []*htt
 	return nil
 }}
 
-// A mirror that sends less than mirrorBytes in mirrorTime is given up. They
-// are variables for tests.
+// A mirror that sends less than mirrorBytes in mirrorTime is given up, and so is
+// one that has used half of the time of the whole command: the repository needs
+// the rest. They are variables for tests.
 var (
 	mirrorTime        = 30 * time.Second
 	mirrorBytes int64 = 30000
@@ -91,7 +92,8 @@ var errUnreachable = errors.New("the mirror can't be used")
 
 // mirrorFile reads the file at where. The time limit starts again with every
 // mirrorBytes, so that a large module on a slow line still arrives, and covers
-// the connection and all redirects.
+// the connection and all redirects. The errors don't show the URL: its path can
+// hold a token.
 func (g *fetcher) mirrorFile(where string) ([]byte, error) {
 	ctx, cancel := context.WithCancelCause(g.ctx)
 	defer cancel(nil)
@@ -99,29 +101,36 @@ func (g *fetcher) mirrorFile(where string) ([]byte, error) {
 		cancel(fmt.Errorf("it sent less than %d bytes in %s", mirrorBytes, mirrorTime))
 	})
 	defer slow.Stop()
+	late := time.AfterFunc(time.Until(g.mirrorEnd), func() {
+		cancel(fmt.Errorf("it took more than %s", fetchTime/2))
+	})
+	defer late.Stop()
 	unreachable := func(err error) error {
 		if cause := context.Cause(ctx); cause != nil {
 			err = cause
 		}
-		return fmt.Errorf("%w: %s: %w", errUnreachable, where, err)
+		return fmt.Errorf("%w: %s", errUnreachable, printable(err.Error()))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, where, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", where, err)
+		return nil, errors.New("the module has no URL there")
 	}
 	resp, err := mirrorClient.Do(req)
 	if err != nil {
 		if e := (*url.Error)(nil); errors.As(err, &e) {
-			err = e.Err // without the URL, which where names
+			err = e.Err // without the URL
+		}
+		if strings.HasPrefix(err.Error(), "failed to parse Location header") {
+			err = errors.New("it redirects to something that isn't a URL")
 		}
 		return nil, unreachable(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("%s: %w", where, errNotFound)
+		return nil, errNotFound
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", where, resp.Status)
+		return nil, errors.New("it answered " + printable(resp.Status))
 	}
 	var data bytes.Buffer
 	for limit := int64(2*maxBytes + 1); limit > 0; {
@@ -135,7 +144,7 @@ func (g *fetcher) mirrorFile(where string) ([]byte, error) {
 		}
 		slow.Reset(mirrorTime)
 	}
-	return nil, fmt.Errorf("%s: larger than %d MiB", where, (2*maxBytes)>>20)
+	return nil, fmt.Errorf("the zip is larger than %d MiB", (2*maxBytes)>>20)
 }
 
 // loopback reports whether host is this machine: localhost, 127.0.0.0/8 or
@@ -153,14 +162,13 @@ func loopback(host string) bool {
 // otherwise, so its zip gets the same limits as a repository's files: see
 // files in git.go.
 func (g *fetcher) fromMirror(base, path, version string) (*found, error) {
-	where := base + "/" + escapedName(path, version) + ".zip"
-	data, err := g.mirrorFile(where)
+	data, err := g.mirrorFile(base + "/" + escapedName(path, version) + ".zip")
 	if err != nil {
 		return nil, err
 	}
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
-		return nil, fmt.Errorf("%s: not a zip file: %w", where, err)
+		return nil, fmt.Errorf("not a zip file: %w", err)
 	}
 	nested := map[string]bool{}
 	for _, f := range z.File {
@@ -179,46 +187,46 @@ func (g *fetcher) fromMirror(base, path, version string) (*found, error) {
 			continue
 		}
 		if seen[f.Name] {
-			return nil, fmt.Errorf("%s: %q is in it twice", where, f.Name)
+			return nil, fmt.Errorf("%q is in it twice", f.Name)
 		}
 		seen[f.Name] = true
 		if mode := f.FileHeader.Mode(); !mode.IsRegular() {
 			if mode&os.ModeSymlink != 0 {
-				return nil, fmt.Errorf("%s: %q is a symbolic link, which a module can't hold", where, f.Name)
+				return nil, fmt.Errorf("%q is a symbolic link, which a module can't hold", f.Name)
 			}
-			return nil, fmt.Errorf("%s: %q is not a plain file", where, f.Name)
+			return nil, fmt.Errorf("%q is not a plain file", f.Name)
 		}
 		kept = append(kept, f)
 		names = append(names, f.Name)
 		if len(kept) > maxFiles {
-			return nil, fmt.Errorf("%s: the module is larger than %d files or %d MiB", where, maxFiles, maxBytes>>20)
+			return nil, fmt.Errorf("the module is larger than %d files or %d MiB", maxFiles, maxBytes>>20)
 		}
 	}
 	if err := checkNames(names); err != nil {
-		return nil, fmt.Errorf("%s: %w", where, err)
+		return nil, err
 	}
 	var files []blob
 	var total int64
 	for _, f := range kept {
 		rc, err := f.Open()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %q: %w", where, f.Name, err)
+			return nil, fmt.Errorf("%q: %w", f.Name, err)
 		}
 		data, err := io.ReadAll(io.LimitReader(rc, int64(maxBytes)-total+1))
 		rc.Close()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %q: %w", where, f.Name, err)
+			return nil, fmt.Errorf("%q: %w", f.Name, err)
 		}
 		if int64(len(data)) > int64(maxBytes)-total {
-			return nil, fmt.Errorf("%s: the module is larger than %d files or %d MiB", where, maxFiles, maxBytes>>20)
+			return nil, fmt.Errorf("the module is larger than %d files or %d MiB", maxFiles, maxBytes>>20)
 		}
 		total += int64(len(data))
 		files = append(files, blob{f.Name, data})
 	}
 	m, err := finish(path, version, files)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", where, err)
+		return nil, err
 	}
-	m.mirror = where
+	m.mirrored = true
 	return m, nil
 }

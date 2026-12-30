@@ -12,7 +12,7 @@ import (
 type found struct {
 	path, version string
 	files         []blob
-	mirror        string // the URL it came from, if a mirror sent it
+	mirrored      bool // a mirror sent it, not its repository
 }
 
 // The hosts whose repositories are always the first two parts of the path.
@@ -165,12 +165,13 @@ func (g *fetcher) get(path, query string) (*found, error) {
 		if stopped := g.stopped(); stopped != nil {
 			return nil, stopped
 		}
-		mirrorErr = err
 		if errors.Is(err, errUnreachable) {
 			g.mirror = ""
 		}
-		if !errors.Is(err, errNotFound) {
-			fmt.Fprintf(g.log, "alloyc: %v; asking the repository\n", err)
+		if errors.Is(err, errNotFound) {
+			mirrorErr = err
+		} else {
+			fmt.Fprintf(g.log, "alloyc: the mirror has no usable copy of %s %s: %v; asking the repository\n", path, query, printable(err.Error()))
 		}
 	}
 	m, err := g.fromOrigin(path, query)

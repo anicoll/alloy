@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -81,7 +82,7 @@ func TestMirrorRedirects(t *testing.T) {
 func TestMirrorSetting(t *testing.T) {
 	for _, v := range []string{
 		"https://bob:hunter2@example.com", "https://hunter2@example.com", "https://bob:hunter2@example.com:x",
-		"bob:hunter2@example.com", "https://example.com?token=hunter2", "https://example.com#hunter2",
+		"bob:hunter2@example.com", "https://example.com?token=hunter2", "https://example.com#hunter2", "https://example.com#",
 		"http://example.com/hunter2", "hunter2", "https://:443/hunter2", "https://bob:%zzhunter2@example.com",
 	} {
 		t.Setenv("ALLOY_MIRROR", v)
@@ -113,14 +114,23 @@ func TestMirrorTrouble(t *testing.T) {
 			w.(http.Flusher).Flush()
 			<-done
 		}, "sent less than", 1},
-		"broken":  {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }, "500", 2},
+		"broken": {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }, "500", 2},
+		"moved": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", "https://bob:TOKEN@h:x/")
+			w.WriteHeader(302)
+		}, "isn't a URL", 1},
+		"rude": {func(w http.ResponseWriter, r *http.Request) {
+			c, _, _ := w.(http.Hijacker).Hijack()
+			io.WriteString(c, "HTTP/1.1 500 \x1b[2J\r\nContent-Length: 0\r\n\r\n")
+			c.Close()
+		}, "500", 2},
 		"missing": {http.NotFound, "", 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			asked := 0
-			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked++; c.answer(w, r) }))
+			var asked atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { asked.Add(1); c.answer(w, r) }))
 			defer s.CloseClientConnections()
-			t.Setenv("ALLOY_MIRROR", s.URL)
+			t.Setenv("ALLOY_MIRROR", s.URL+"/TOKEN")
 			var log bytes.Buffer
 			g, err := newFetcher(&log)
 			if err != nil {
@@ -132,13 +142,51 @@ func TestMirrorTrouble(t *testing.T) {
 					t.Error(err)
 				}
 			}
-			if asked != c.asked {
-				t.Errorf("asked %d times, want %d", asked, c.asked)
+			if n := int(asked.Load()); n != c.asked {
+				t.Errorf("asked %d times, want %d", n, c.asked)
 			}
-			if c.log == "" && log.Len() > 0 || !strings.Contains(log.String(), c.log) || c.log != "" && !strings.Contains(log.String(), s.URL) {
+			if c.log == "" && log.Len() > 0 || !strings.Contains(log.String(), c.log) || strings.Contains(log.String(), "TOKEN") || strings.Contains(log.String(), "\x1b") {
 				t.Errorf("log %q, want %q", log.String(), c.log)
 			}
 		})
 	}
 	close(done)
+}
+
+// A large module on a slow line arrives, as long as it leaves the repository
+// time to be asked.
+func TestMirrorSlow(t *testing.T) {
+	testRepo(t)
+	data := moduleZip(t, "github.com/bob/tables")
+	oldTime, oldBytes, oldFetch := mirrorTime, mirrorBytes, fetchTime
+	defer func() { mirrorTime, mirrorBytes, fetchTime = oldTime, oldBytes, oldFetch }()
+	mirrorTime, mirrorBytes = 400*time.Millisecond, 10
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for len(data) > 0 && r.Context().Err() == nil {
+			n := min(len(data), 5)
+			w.Write(data[:n])
+			w.(http.Flusher).Flush()
+			data = data[n:]
+			time.Sleep(50 * time.Millisecond)
+		}
+	}))
+	defer s.Close()
+	t.Setenv("ALLOY_MIRROR", s.URL)
+	whole := data
+	for _, c := range []struct {
+		all      time.Duration
+		mirrored bool
+	}{{time.Minute, true}, {time.Second, false}} {
+		data, fetchTime = whole, c.all
+		var log bytes.Buffer
+		g, err := newFetcher(&log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := g.get("github.com/bob/tables", "v1.0.0")
+		g.close()
+		if err != nil || m.mirrored != c.mirrored {
+			t.Errorf("in %s: %v, %v; log %q", c.all, m, err, log.String())
+		}
+	}
 }

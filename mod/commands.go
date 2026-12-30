@@ -63,8 +63,8 @@ func (p *Project) store(m *found, sums Sums) error {
 	}
 	for v, sum := range got {
 		if old := sums[sumKey(m.path, v)]; old != "" && old != sum {
-			if m.mirror != "" {
-				return fmt.Errorf("%s %s: checksum mismatch: %s is not what %s records; the mirror's copy was changed, or %s is wrong", m.path, m.version, m.mirror, SumName, SumName)
+			if m.mirrored {
+				return fmt.Errorf("%s %s: checksum mismatch: the mirror's copy is not what %s records; it was changed there, or %s is wrong", m.path, m.version, SumName, SumName)
 			}
 			return fmt.Errorf("%s %s: checksum mismatch: the download is not what %s records; the version was moved upstream", m.path, m.version, SumName)
 		}
