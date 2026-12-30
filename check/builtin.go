@@ -27,7 +27,7 @@ func init() {
 	builtins = map[string]builtinFn{"len": biLen, "cap": biCap, "make": biMake, "append": biAppend, "min": biMinMax, "max": biMinMax,
 		"panic": biPanic, "move": biMove, "box": biBox, "replace": biReplace, "swap": biSwap, "close": biMethod1("close"),
 		"delete": biDelete, "clear": biClear, "copy": biCopy, "new": biNew, "recover": biNew, "complex": biNew, "real": biNew, "imag": biNew, "print": biNew, "println": biNew,
-		"fields": biFieldsHead, "variants": biFieldsHead,
+		"fields": biFieldsHead, "variants": biVariantsRemoved,
 		"errorf": func(f *fn, b *bcall) *opd { return f.fmtCall("Errorf", b.args, b.pos) }}
 	// SPEC 9, only in std.
 	p, v, n := "p", "v", "n" // argument kinds: rawptr, a value of the pointer's type, int
@@ -83,7 +83,7 @@ func init() {
 }
 
 func (f *fn) builtinFor(name string) builtinFn {
-	// A type called fields or variants converts, as before there were loops.
+	// A type called fields or variants converts, as if there were no builtin.
 	if (name == "fields" || name == "variants") && f.c.isTypeName(&f.tscope, name) {
 		return nil
 	}

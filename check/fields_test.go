@@ -79,28 +79,6 @@ func main() {
 }`)
 }
 
-func TestVariantsReadUnroll(t *testing.T) {
-	fieldsAccepts(t, `type Shape enum { Circle(float64); Rect(float64, float64); Dot }
-type Pl enum { One(float64); Two(float64, float64) }
-type P enum { One(string, int); Two(string, int) }
-func main() {
-	s := Shape.Rect(1, 2)
-	for f := range variants(s) { fmt.Println(f.name, f.tag) }
-	p := &s
-	for f := range variants(p) { fmt.Println(f.name) }
-	t2 := Pl.Two(1.5, 2.5)
-	for f := range variants(t2) { fmt.Println(f.name, f.value) }
-	p2 := P.One("a", 1)
-	for f := range variants(p2) { fmt.Println(f.name, f.value.1) }
-	o := Some("s")
-	for f := range variants(o) {
-		x := f.value
-		fmt.Println(f.value, x)
-		match f.value { s string => { fmt.Println(s) }, _ => {} }
-	}
-}`)
-}
-
 func TestFieldsBreakContinueReturn(t *testing.T) {
 	fieldsAccepts(t, `type U struct { A int; B int; C int }
 func first(v U) int {
@@ -209,14 +187,8 @@ func TestFieldsRejects(t *testing.T) {
 	fieldsRejects(t, `func main() { x := 3; for f := range fields(x) { fmt.Println(f.name) } }`,
 		"fields needs a struct value, not int")
 	fieldsRejects(t, `type U struct { A int }
-func main() { u := U{A: 1}; for f := range variants(u) { fmt.Println(f.name) } }`,
-		"variants needs an enum value, not U")
-	fieldsRejects(t, `type U struct { A int }
 func main() { u := U{A: 1}; x := fields(u); fmt.Println(x) }`,
 		"fields may only be used in a range head")
-	fieldsRejects(t, `type E enum { A(int) }
-func main() { e := E.A(1); for f := range variants(e) { f.value = f.value } }`,
-		"can't assign to f.value: a variants loop is read only")
 	fieldsRejects(t, `type U struct { A int }
 func main() { u := U{A: 1}; for i, f := range fields(u) { fmt.Println(i, f.name) } }`,
 		"a fields loop gives one variable")
@@ -652,25 +624,5 @@ func main() {
 		if _, errs = checkSrc(t, "t.alloy", imports+"var a ["+expr+"]int\nfunc main() { fmt.Println(a, strings.Index) }"); errs == "" {
 			t.Errorf("[%s]int was accepted", expr)
 		}
-	}
-}
-
-func TestVariantsReadOnly(t *testing.T) {
-	const decls = `type W struct { N int }
-func (w mut W) inc() { w.N++ }
-func bump(v mut int) { v++ }
-`
-	for _, c := range [][3]string{
-		{"int", "bump(f.value)", "a variants loop is read only"},
-		{"int", "f.value = 2", "a variants loop is read only"},
-		{"W", "f.value.inc()", "a variants loop is read only"},
-		{"*W", "f.value.N = 2", "read"},
-		{"[]int", "f.value.append(1)", "a variants loop is read only"},
-		{"[]int", "f.value[0] = 1", "a variants loop is read only"},
-		{"string", "f.value += \"x\"", "a variants loop is read only"},
-		{"int, string", "f.value.0 = 2", "a variants loop is read only"},
-		{"int, string", "bump(f.value.0)", "a variants loop is read only"},
-	} {
-		fieldsRejects(t, decls+"type E enum { A("+c[0]+") }\nfunc set(e mut E) { for f := range variants(e) { "+c[1]+" } }\nfunc main() {}", c[2])
 	}
 }

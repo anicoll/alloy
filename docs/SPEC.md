@@ -257,9 +257,8 @@ if b BadLine := e { fmt.Println("fix line", b.Line) }
 ### 4.3 Compile-time fields
 
 `for f := range fields(v)` iterates the fields of a struct value `v`.
-`for f := range variants(v)` iterates the variants of an enum value `v`.
-A `fields` or `variants` call appears only in a range head.
-The checker unrolls one round per field or variant at instantiation time.
+A `fields` call appears only in a range head.
+The checker unrolls one round per field at instantiation time.
 It checks the body once per round, as it checks a generic body once per
 instantiation (§4).
 In each round `f.name` and `f.tag` are string constants.
@@ -272,7 +271,7 @@ call such as `strings.Index` gives for it, though the compiler may work both
 out: a guarded lookup compiles for every field.
 `f.value` has the field type.
 A receiver of any other type is an error at the call naming the type.
-The receiver may be a value, a borrow, or a box of a struct or enum type.
+The receiver may be a value, a borrow, or a box of a struct type.
 It is evaluated once, before the first round, as a `range` operand is.
 A variable, a field of one, and what a box or a borrow among them holds are
 named again in each round: nothing is evaluated, and a round that assigns one
@@ -301,25 +300,14 @@ Construction is a zero value plus assignment in the loop over a mutable value.
 A receiver type with no zero value can't be constructed, because declaring one
 without its fields is an error (§4). A loop may still assign its fields.
 
-`variants(v)` is read only in v1.
-Each round binds `f.name` to the variant name and `f.tag` to the empty string.
-`f.value` has the payload type for one payload.
-It has a tuple type for several payloads and the empty tuple type for none.
-A tuple's elements are what a `match` binds: a payload that isn't copy is a
-borrow, so that of `One(string, int)` is `(&string, int)`.
-The empty tuple has no storage. It can be bound to a name, printed, as `()`,
-matched by type, where it is none, and passed to a generic function.
-Nothing changes `v` through `f.value`: it can't be assigned to, moved out of or
-passed to a `mut` parameter.
-Rounds borrow from `v`, as a `match` on a place borrows (§6).
-The value is matched once: only the round of the variant it held then runs,
-also if that round assigns `v`.
+The variants of an enum have no such loop. A `match` with an arm for each
+variant reads them, and names what each one holds.
 
 A `match` arm may name a concrete type (§4.1).
 It matches when that type is the subject type at instantiation.
 This holds when the subject type is an enclosing type argument.
-It also holds when the subject is `f.value` in a `fields` or `variants` round,
-whose type is concrete in that round.
+It also holds when the subject is `f.value` in a fields round, whose type
+is concrete in that round.
 The same holds when that subject type is an interface: an arm for a type the
 interface can never hold is dropped, and the other arms test the value's type
 when it runs, as usual.
