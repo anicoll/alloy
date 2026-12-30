@@ -220,6 +220,8 @@ type checker struct {
 	insts        int
 	// bound are the methods that constrain the type parameters of an instance.
 	bound map[*hir.Func]map[string]bool
+	// boundArgs are the type arguments for the constrained parameters.
+	boundArgs map[*hir.Func][]*types.Type
 
 	under      map[*types.Type]*types.Type // distinct type -> what it's made of
 	incomplete map[*types.Type]bool
@@ -284,7 +286,7 @@ type mutSite struct {
 func newChecker(in *Input, d *diag.List) *checker {
 	c := &checker{jsonInsts: map[jsonKey]*inst{}, U: types.NewUniverse(), d: d, in: in, pkgs: map[string]*pkg{}, methods: map[string][]*funcObj{},
 		hits: map[methodKey]*methodHit{}, externs: map[string]*inst{}, clashes: map[ast.Pos]*inst{}, deps: map[*hir.Func][]*hir.Func{}, owners: map[*hir.Func]owner{}, boxed: map[*hir.Func][]boxing{}, boxDeps: map[*hir.Func]map[*hir.Func]bool{},
-		indirectParam: map[*hir.Func]map[int]bool{}, indirectRest: map[*hir.Func]bool{}, callArgs: map[callEdge]*callArgsRec{}, ifaceStubs: map[*hir.Func]*types.Type{}, ifaceStubIdx: map[*hir.Func]int{}, bound: map[*hir.Func]map[string]bool{},
+		indirectParam: map[*hir.Func]map[int]bool{}, indirectRest: map[*hir.Func]bool{}, callArgs: map[callEdge]*callArgsRec{}, ifaceStubs: map[*hir.Func]*types.Type{}, ifaceStubIdx: map[*hir.Func]int{}, bound: map[*hir.Func]map[string]bool{}, boundArgs: map[*hir.Func][]*types.Type{},
 		under: map[*types.Type]*types.Type{}, incomplete: map[*types.Type]bool{}, copyMemo: map[*types.Type]bool{},
 		anon: map[*ast.StructType]string{}, ifaces: map[*types.Type]*ifaceInfo{}, vtableIdx: map[vtableKey]int{}, gen: map[string]*hir.Func{}, shareEdges: map[paramRef][]paramRef{}, shared: map[paramRef]bool{}, ownMut: map[*types.Type]bool{}, localTypes: map[localKey]*typeObj{}, promos: map[promoKey]*promotion{}}
 	if c.ix = in.Info; c.ix != nil {

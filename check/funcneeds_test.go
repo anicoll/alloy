@@ -279,3 +279,44 @@ func Keep(g own Gen[int]) Gen[int] { return g }
 func main() {}
 `, map[string]string{"Range": "?", "Next": "?", "Field": "?", "Drop": "?", "Through": "?", "Keep": ""})
 }
+
+// A function with an interface parameter that boxes the value hands it to code
+// that may call it, whatever the package gives it.
+func TestFuncUsesBoxedArgument(t *testing.T) {
+	funcUsesWant(t, `package main
+
+type Shape interface{ Area() int }
+
+type Sq struct{ N int }
+
+func (s Sq) Area() int { return s.N }
+
+type Reg struct{ xs []Shape }
+
+func total(xs []Shape) int {
+	t := 0
+	for _, x := range xs { t += x.Area() }
+	return t
+}
+
+type Wrap[T Shape] struct{ v T }
+
+func (w Wrap[T]) Area() int { return w.v.Area() }
+
+func (r Reg) run() int { return total(r.xs) }
+func Plain(s own Shape) int { return total([]Shape{s}) }
+func Boxed[T Shape](x own T) int { return total([]Shape{x}) }
+func ViaReg(s own Shape) int { r := Reg{xs: []Shape{s}}; return r.run() }
+func Wrapped(s own Shape) int { return total([]Shape{Wrap{v: s}}) }
+func InClosure(s own Shape) int { f := own func() int { return total([]Shape{s}) }; return f() }
+func Forward(s own Shape) int { return Plain(s) }
+func Use() int { return Plain(Sq{}) + Boxed(Sq{}) + ViaReg(Sq{}) + Wrapped(Sq{}) + InClosure(Sq{}) + Forward(Sq{}) }
+func Own(s own Shape) int { return total([]Shape{Sq{}}) }
+func UseOwn() int { return Own(Sq{}) }
+
+func main() {}
+`, map[string]string{
+		"Plain": "?", "Boxed": "?", "ViaReg": "?", "Wrapped": "?", "InClosure": "?", "Forward": "?",
+		"Use": "", "UseOwn": "",
+	})
+}
