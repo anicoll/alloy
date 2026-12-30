@@ -13,11 +13,6 @@ type U struct {
 	secret string
 }
 
-type Pl enum {
-	One(float64)
-	Two(float64, float64)
-}
-
 func setAny[T any](v mut T) {
 	match v {
 		s string => { s = "bob" },
@@ -78,8 +73,4 @@ outer2:
 		}
 	}
 	fmt.Println(firstName(u))
-	p := Pl.Two(1.5, 2.5)
-	for f := range variants(p) {
-		fmt.Println(f.name, f.value)
-	}
 }

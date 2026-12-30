@@ -29,11 +29,6 @@ func (f *fn) subject(e ast.Expr, pats []ast.Pattern) (hir.Expr, *types.Type, mat
 	if o.cv != nil {
 		return f.toValue(o), f.typeOf(o), matchSrc{move: true, static: static}
 	}
-	// A type that the instance chose can be the empty tuple, which the type
-	// patterns then branch on like any other.
-	if o.t.Kind == types.Void && (static || f.typeArg(o.t)) {
-		return o.x, o.t, matchSrc{move: true, static: true}
-	}
 	if o.t.Kind == types.Void || o.t.Kind == types.Never {
 		f.errf(o.pos, "%s has no value to match", o.text())
 		return nil, c.bad, matchSrc{}

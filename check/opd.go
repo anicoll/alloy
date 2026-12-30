@@ -94,7 +94,7 @@ type variable struct {
 	window  bool       // holds xs[a:b]
 	recast  bool       // a &mut Iface made from a value of another interface
 	whole   string     // a pattern binding: the owned local it is a part of
-	fields  *fieldsVar // a fields/variants loop variable (check/fields.go)
+	fields  *fieldsVar // a fields loop variable (check/fields.go)
 }
 
 type cloKind int
@@ -342,7 +342,6 @@ func (f *fn) varOpd(v *variable, pos ast.Pos) *opd {
 	}
 	if v.t.Kind == types.Void {
 		o = f.void(pos)
-		o.name = v.name
 	}
 	return o
 }

@@ -9,27 +9,15 @@ type U struct {
 	B int
 }
 
-type E enum {
-	S(int)
-	N
-}
-
-func show(u U, e E) {
+func show(u U) {
 	for f := range fields(u) {
 		defer fmt.Println("defer", f.name, f.tag, f.value)
 		g := func() { fmt.Println("func", f.name, f.tag) }
 		g()
 		defer func() { fmt.Println("deferred func", f.name) }()
 	}
-	for f := range variants(e) {
-		defer fmt.Println("variant", f.name)
-		match f.value {
-			n int => { defer fmt.Println("payload", n) },
-			_ => {}
-		}
-	}
 }
 
 func main() {
-	show(U{1, 2}, E.S(3))
+	show(U{1, 2})
 }

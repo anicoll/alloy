@@ -607,9 +607,6 @@ func (f *fn) fmtValue(sink *opd, o *opd, sp *spec, pos ast.Pos) {
 		return val(&hir.Conv{T: ht(to, pos), X: f.toValue(o)}, to, pos)
 	}
 	switch {
-	case t.Kind == types.Void && isUnit(o.x):
-		// f.value of a variant that holds nothing.
-		str(f.strOpd("()", pos))
 	case t.Kind == types.Void || t.Kind == types.Never:
 		f.errf(pos, "%s has no value to print", o.text())
 	case t.Kind == types.String:
@@ -939,10 +936,3 @@ func (f *fn) fmtFn(t *types.Type, pos ast.Pos) *hir.Func {
 type hook struct{ run func(f *fn) }
 
 func (h *hook) Position() ast.Pos { return ast.Pos{} }
-
-// isUnit reports whether x is the empty tuple itself, not a call that
-// returns nothing.
-func isUnit(x hir.Expr) bool {
-	b, ok := x.(*hir.BlockExpr)
-	return ok && b.Value == nil && len(b.Block.Stmts) == 0
-}
