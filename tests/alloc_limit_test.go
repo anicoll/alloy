@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -275,15 +276,16 @@ func TestProperty(t testing.T) {
 		}
 		return out + errOut
 	}
-	// TestOver's call of Repeat is on line 27.
 	out := run()
-	for _, want := range []string{"PASS: TestWords", "FAIL: TestOver", "a_test.alloy:27\n", "alloyc test -run TestProperty -replay"} {
+	for _, want := range []string{"PASS: TestWords", "FAIL: TestOver", "alloyc test -run TestProperty -replay"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "std/") {
-		t.Errorf("names a line in std:\n%s", out)
+	// TestOver's call of Repeat is on line 27. Only Linux has the stack trace
+	// that finds it.
+	if runtime.GOOS == "linux" && (!strings.Contains(out, "a_test.alloy:27\n") || strings.Contains(out, "std/")) {
+		t.Errorf("doesn't name line 27 of a_test.alloy:\n%s", out)
 	}
 	// A level that is given wins, also 0, and the command to see a failure
 	// again keeps it.
