@@ -71,10 +71,43 @@ func IndexRune(s string, r rune) int {
 // IndexAny is the byte position of the first rune of s that is in chars, or
 // -1.
 func IndexAny(s string, chars string) int {
-	for i, c := range s {
-		if IndexRune(chars, c) >= 0 {
-			return i
+	ascii := true
+	for i := 0; i < len(chars); i++ {
+		if chars[i] >= 128 {
+			ascii = false
+			break
 		}
+	}
+	if !ascii {
+		for i, c := range s {
+			if IndexRune(chars, c) >= 0 {
+				return i
+			}
+		}
+		return -1
+	}
+	// ASCII bytes never occur inside a multi-byte UTF-8 sequence, so the
+	// first byte hit is the first rune hit. Each byte is looked for in a window
+	// of s, which grows: one that isn't in s must not cost a scan of all of s
+	// when another is near, or a loop over the pieces of s would be quadratic.
+	p := str_ptr(s)
+	at := 0
+	window := 64
+	for at < len(s) {
+		n := min(window, len(s) - at)
+		found := false
+		for j := 0; j < len(chars) && n > 0; j++ {
+			q := memchr(ptr_add(p, at), int32(chars[j]), uint(n))
+			if !ptr_is_null(q) {
+				found = true
+				n = ptr_sub(q, p) - at // the rest only matter before this one
+			}
+		}
+		if found {
+			return at + n
+		}
+		at += n
+		window *= 2
 	}
 	return -1
 }
@@ -93,12 +126,14 @@ func LastIndex(s string, sub string) int {
 
 // LastIndexByte is the position of the last byte c in s, or -1.
 func LastIndexByte(s string, c byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == c {
-			return i
-		}
+	if len(s) == 0 {
+		return -1
 	}
-	return -1
+	q := memrchr(str_ptr(s), int32(c), uint(len(s)))
+	if ptr_is_null(q) {
+		return -1
+	}
+	return ptr_sub(q, str_ptr(s))
 }
 
 // Cut splits s around the first sep: the text before it and the text after.
@@ -153,10 +188,12 @@ func Count(s string, sub string) int {
 	if len(sub) == 1 {
 		// Small counters let one instruction count more bytes.
 		b := sub[0]
+		p := str_ptr(s)
 		for start := 0; start < len(s); start += 65535 {
 			part := uint16(0)
-			for _, x := range []byte(s[start:min(start + 65535, len(s))]) {
-				if x == b {
+			end := min(start + 65535, len(s))
+			for i := start; i < end; i++ {
+				if ptr_ref(ptr_add(p, i)) == b {
 					part++
 				}
 			}
