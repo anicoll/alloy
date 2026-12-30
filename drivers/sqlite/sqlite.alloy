@@ -57,6 +57,7 @@ extern func sqlite3_bind_text64(s stmt, i int32, v string, d ffi.Ptr, encoding u
 extern func sqlite3_bind_blob64(s stmt, i int32, v []byte, d ffi.Ptr) int32
 extern func sqlite3_bind_parameter_count(s stmt) int32
 extern func sqlite3_step(s stmt) int32
+extern func sqlite3_stmt_readonly(s stmt) int32
 extern func sqlite3_finalize(s stmt) int32
 extern func sqlite3_reset(s stmt) int32
 extern func sqlite3_clear_bindings(s stmt) int32
@@ -454,17 +455,40 @@ func __query_step(h db, s stmt) Result[Rows] {
 }
 
 // QueryRow runs one statement and gives its first row, binding params to
-// its ? placeholders. NoRows is the error when it returns no row; if it
-// returns more, the rest are dropped.
+// its ? placeholders. NoRows is the error when it returns no row. A
+// statement that only reads stops there; one that writes, as an insert
+// with "returning" does, runs to its end.
 func (d mut DB) QueryRow(sql string, params ...Value) Result[Row] {
 	return d.__query_row(sql, params)
 }
 
 // __query_row is QueryRow, also for a Tx.
 func (d DB) __query_row(sql string, params []Value) Result[Row] {
-	rows := d.__query(sql, params)?
-	if rows.Next() {
-		return rows.Row()
+	s := d.__statement(sql, params)?
+	r := __row_step(d.d, s, sql)
+	d.__release(sql, s)
+	return r
+}
+
+// __row_step steps s, prepared from sql, for its first row. The statement
+// is the caller's to release.
+func __row_step(h db, s stmt, sql string) Result[Row] {
+	rc := sqlite3_step(s)
+	if rc == __done {
+		return Err(NoRows{})
 	}
-	return Err(NoRows{})
+	if rc != __row {
+		return Err(__err(h, "step"))
+	}
+	row := __current(s, __columns(s))
+	// A write is not committed, and can still fail, until it is done.
+	if sqlite3_stmt_readonly(s) == 0 || !__rows_statement(sql) {
+		for rc == __row {
+			rc = sqlite3_step(s)
+		}
+		if rc != __done {
+			return Err(__err(h, "step"))
+		}
+	}
+	return Ok(row)
 }

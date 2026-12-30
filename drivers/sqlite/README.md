@@ -73,7 +73,9 @@ func main() Result[void] {
   foreign key actions changed. `Query(sql, params...)` reads all of the rows, buffered, so
   the database is free for the next query as soon as it returns.
   `QueryRow` takes the first row, or `NoRows` (kind `NotFound`) if there
-  is none.
+  is none. It stops at that row, so an error that a later row would give
+  is not seen. A statement that writes, such as `insert .. returning`,
+  still runs to its end.
 - Parameters are `sqlite.Value` — `Null`, `Int`, `Float`, `Text`,
   `Bytes`, `Bool` — bound in order to `?` placeholders. A `Bool` is
   stored as the integer 0 or 1, as SQLite has no bool storage class.

@@ -569,3 +569,47 @@ func TestReuse(t mut testing.T) {
 		t.Errorf("sqlite3_close gave %d: a statement was left", rc)
 	}
 }
+
+// TestQueryRowWrites: QueryRow stops at the first row only of a statement
+// that writes nothing.
+func TestQueryRowWrites(t mut testing.T) {
+	db := __open(t)
+	__exec(t, db, "create table t (n integer)")
+	insert := "insert into t values (1), (2), (3) returning n"
+	for i := range 2 {
+		if got := db.QueryRow(insert).unwrap().Int(0).unwrap(); got != 1 {
+			t.Errorf("first row returned is %d", got)
+		}
+		if __count(db) != 3*(i+1) {
+			t.Errorf("%d rows", __count(db))
+		}
+	}
+	_ = db.QueryRow("with x(n) as (select 4) insert into t select n from x returning n").unwrap()
+	_ = db.QueryRow("update t set n = n + 10 returning n").unwrap()
+	if got := db.QueryRow("select count(*) from t where n > 10").unwrap().Int(0).unwrap(); got != 7 {
+		t.Errorf("%d rows were updated", got)
+	}
+	{
+		tx := db.Begin().unwrap()
+		_ = tx.QueryRow("delete from t returning n").unwrap()
+		tx.Commit().unwrap()
+	}
+	if __count(db) != 0 {
+		t.Error("delete left rows")
+	}
+	// The commit fails, when the insert is done.
+	__exec(t, db, "pragma foreign_keys=on")
+	__exec(t, db, "create table p (id integer primary key)")
+	__exec(t, db, "create table c (p integer references p deferrable initially deferred)")
+	if Ok(_) := db.QueryRow("insert into c values (1), (2) returning p") {
+		t.Error("a dangling reference gave no error")
+	}
+	if got := db.QueryRow("select count(*) from c").unwrap().Int(0).unwrap(); got != 0 {
+		t.Errorf("%d rows of c were kept", got)
+	}
+	// The second row of this one is an error, which is never reached.
+	row := db.QueryRow("select abs(column1) from (values (1), (-9223372036854775807 - 1))").unwrap()
+	if row.Int(0).unwrap() != 1 {
+		t.Error("wrong first row")
+	}
+}
