@@ -54,14 +54,52 @@ var stdCache struct {
 	sources map[string][]byte
 }
 
+// preludeCache holds the parsed prelude, parsed once per process. It is
+// separate from stdCache so the build path, which needs only the prelude
+// for a program importing no std packages, does not pay for parsing
+// every std package on its first call.
+var preludeCache struct {
+	once    sync.Once
+	files   []*ast.File
+	sources map[string][]byte
+}
+
+// parsedPrelude parses the prelude files once. Callers share the trees:
+// the checker doesn't change them (see parsedStd). The returned slice
+// is the cache's; callers must not append to it.
+func parsedPrelude() []*ast.File {
+	preludeCache.once.Do(func() {
+		preludeCache.sources = map[string][]byte{}
+		var d diag.List
+		_ = fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() || !source(p) || path.Dir(p) != "prelude" {
+				return err
+			}
+			src, err := fs.ReadFile(std.FS, p)
+			if err != nil {
+				return err
+			}
+			name := "std/" + p
+			preludeCache.files = append(preludeCache.files, parser.ParseFile(name, src, &d))
+			preludeCache.sources[name] = src
+			return nil
+		})
+	})
+	return preludeCache.files
+}
+
 // parsedStd parses the embedded packages once. The checker doesn't change the
 // trees, so analyses share them.
 func parsedStd() {
 	stdCache.once.Do(func() {
 		stdCache.std, stdCache.sources = map[string][]*ast.File{}, map[string][]byte{}
+		stdCache.prelude = parsedPrelude()
+		for k, v := range preludeCache.sources {
+			stdCache.sources[k] = v
+		}
 		var d diag.List
 		fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-			if err != nil || e.IsDir() || !source(p) {
+			if err != nil || e.IsDir() || !source(p) || path.Dir(p) == "prelude" {
 				return err
 			}
 			src, err := fs.ReadFile(std.FS, p)
@@ -71,14 +109,49 @@ func parsedStd() {
 			name := "std/" + p
 			f := parser.ParseFile(name, src, &d)
 			stdCache.sources[name] = src
-			if dir := path.Dir(p); dir == "prelude" {
-				stdCache.prelude = append(stdCache.prelude, f)
-			} else {
-				stdCache.std[dir] = append(stdCache.std[dir], f)
-			}
+			dir := path.Dir(p)
+			stdCache.std[dir] = append(stdCache.std[dir], f)
 			return nil
 		})
 	})
+}
+
+// stdImportsCache caches neededStd's scan of the std sources: which std
+// packages each one imports. The embedded sources never change, so the
+// scan runs once per process instead of on every build.
+var stdImportsCache struct {
+	once    sync.Once
+	imports map[string][]string
+	ok      bool // false when a file's imports could not be scanned
+}
+
+// parsedStdImports scans the std sources for their imports, once. The
+// returned map is the cache's; callers must not change it.
+func parsedStdImports() (map[string][]string, bool) {
+	stdImportsCache.once.Do(func() {
+		stdImportsCache.imports = map[string][]string{}
+		stdImportsCache.ok = true
+		err := fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
+			if err != nil || e.IsDir() || !source(p) || path.Dir(p) == "prelude" {
+				return err
+			}
+			src, err := fs.ReadFile(std.FS, p)
+			if err != nil {
+				return err
+			}
+			paths, ok := scanImports(src)
+			if !ok {
+				return errScanImports
+			}
+			dir := path.Dir(p)
+			stdImportsCache.imports[dir] = append(stdImportsCache.imports[dir], paths...)
+			return nil
+		})
+		if err != nil {
+			stdImportsCache.ok = false
+		}
+	})
+	return stdImportsCache.imports, stdImportsCache.ok
 }
 
 type analyzer struct {

@@ -52,21 +52,15 @@ func source(name string) bool {
 
 func testSource(name string) bool { return strings.HasSuffix(name, "_test.alloy") }
 
-// embeddedPrelude parses the prelude, which is always needed. It runs
-// before the user's packages are loaded: loadModules counts prelude
-// type names when it gives packages prefixes.
+// embeddedPrelude gives the loader the prelude, which is always needed.
+// The trees are parsed once per process and shared between builds: the
+// checker doesn't change them (see parsedStd). The pointers are copied
+// into the loader's own slice, so nothing here appends into the cache's.
+// It runs before the user's packages are loaded: loadModules counts
+// prelude type names when it gives packages prefixes.
 func (l *loader) embeddedPrelude() error {
-	return fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() || !source(p) || path.Dir(p) != "prelude" {
-			return err
-		}
-		src, err := fs.ReadFile(std.FS, p)
-		if err != nil {
-			return err
-		}
-		l.in.Prelude = append(l.in.Prelude, l.parse("std/"+p, src))
-		return nil
-	})
+	l.in.Prelude = append(l.in.Prelude, parsedPrelude()...)
+	return nil
 }
 
 // embedded parses the non-prelude std packages in needed; a nil needed
@@ -276,29 +270,12 @@ func scanImports(src []byte) (paths []string, ok bool) {
 
 // neededStd returns the std packages a program needs: the imports of
 // every parsed user file, plus what those packages import, in turn.
-// It scans std sources for imports instead of parsing them. Any file
-// whose imports cannot be scanned makes it return nil (parse all).
+// It scans std sources for imports instead of parsing them, once per
+// process (see parsedStdImports). Any file whose imports cannot be
+// scanned makes it return nil (parse all).
 func (l *loader) neededStd() map[string]bool {
-	imports := map[string][]string{}
-	err := fs.WalkDir(std.FS, ".", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() || !source(p) {
-			return err
-		}
-		if path.Dir(p) == "prelude" {
-			return nil
-		}
-		src, err := fs.ReadFile(std.FS, p)
-		if err != nil {
-			return err
-		}
-		paths, ok := scanImports(src)
-		if !ok {
-			return errScanImports
-		}
-		imports[path.Dir(p)] = append(imports[path.Dir(p)], paths...)
-		return nil
-	})
-	if err != nil {
+	imports, scanned := parsedStdImports()
+	if !scanned {
 		return nil
 	}
 	needed := map[string]bool{}
