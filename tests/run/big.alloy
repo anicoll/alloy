@@ -32,15 +32,9 @@ func ratFloats(x big.Rat) {
 
 // signs prints Quo, Rem, Div and Mod of x/y for one sign combination.
 func signs(x string, y string) {
-	q := big.Int{}
-	q.Quo(parse(x), parse(y))
-	r := big.Int{}
-	r.Rem(parse(x), parse(y))
-	d := big.Int{}
-	d.Div(parse(x), parse(y))
-	m := big.Int{}
-	m.Mod(parse(x), parse(y))
-	fmt.Println(q.String(), r.String(), d.String(), m.String())
+	a := parse(x)
+	b := parse(y)
+	fmt.Println(a.Quo(b).String(), a.Rem(b).String(), a.Div(b).String(), a.Mod(b).String())
 }
 
 func main() {
@@ -82,65 +76,50 @@ func main() {
 	fmt.Println(hex.EncodeToString(parse("-255").Bytes()))
 	fmt.Println(hex.EncodeToString(parse("0").Bytes()))
 
-	// Add and Sub, including a receiver that is also an operand.
-	z2 := big.Int{}
-	z2.Add(parse("340282366920938463463374607431768211456"), parse("123456789"))
+	// Add and Sub, a value as both operands, and a running total.
+	z2 := parse("340282366920938463463374607431768211456").Add(parse("123456789"))
 	fmt.Println(z2.String())
-	z2.Add(parse("-5"), parse("3"))
-	fmt.Println(z2.String())
-	z2.Sub(parse("5"), parse("7"))
-	fmt.Println(z2.String())
+	fmt.Println(parse("-5").Add(parse("3")).String())
+	fmt.Println(parse("5").Sub(parse("7")).String())
 	z := big.New(21)
-	z.Add(z.clone(), z.clone())
+	z = z.Add(z)
 	fmt.Println(z.String())
-	z.Sub(z.clone(), z.clone())
+	z = z.Sub(z)
+	fmt.Println(z.String())
+	for i := 1; i <= 100; i++ {
+		z = z.Add(big.New(i))
+	}
 	fmt.Println(z.String())
 
 	// Mul, and division in the four sign combinations, then with a
 	// divisor past one limb.
-	z2.Mul(parse("123456789"), parse("123456789"))
-	fmt.Println(z2.String())
-	z2.Mul(parse("-3"), parse("4"))
-	fmt.Println(z2.String())
+	fmt.Println(parse("123456789").Mul(parse("123456789")).String())
+	fmt.Println(parse("-3").Mul(parse("4")).String())
 	signs("7", "2")
 	signs("-7", "2")
 	signs("7", "-2")
 	signs("-7", "-2")
 	a := parse("340282366920938463463374607431768212001")
 	b := parse("18446744073709551719")
-	q := big.Int{}
-	q.Quo(a, b)
-	fmt.Println(q.String())
-	r := big.Int{}
-	r.Rem(a, b)
-	fmt.Println(r.String())
-	d := big.Int{}
-	d.Div(a, b)
-	fmt.Println(d.String())
-	m := big.Int{}
-	m.Mod(a, b)
-	fmt.Println(m.String())
+	fmt.Println(a.Quo(b).String())
+	fmt.Println(a.Rem(b).String())
+	fmt.Println(a.Div(b).String())
+	fmt.Println(a.Mod(b).String())
+	q, r := a.Neg().QuoRem(b)
+	fmt.Println(q.String(), r.String())
+	d, m := a.Neg().DivMod(b)
+	fmt.Println(d.String(), m.String())
 
 	// Powers, plain and modular.
-	e := big.Int{}
-	e.Exp(parse("2"), parse("128"))
-	fmt.Println(e.String())
-	e.Exp(parse("3"), parse("5"))
-	fmt.Println(e.String())
-	e.Exp(parse("0"), parse("0"))
-	fmt.Println(e.String())
-	e.Exp(parse("-2"), parse("3"))
-	fmt.Println(e.String())
-	e.Exp(parse("-2"), parse("4"))
-	fmt.Println(e.String())
-	e.ExpMod(parse("65"), parse("17"), parse("3233"))
-	fmt.Println(e.String())
-	e.ExpMod(parse("2"), parse("10"), parse("1000"))
-	fmt.Println(e.String())
-	e.ExpMod(parse("123"), parse("0"), parse("1000"))
-	fmt.Println(e.String())
-	e.ExpMod(parse("123"), parse("5"), parse("1"))
-	fmt.Println(e.String())
+	fmt.Println(parse("2").Exp(parse("128")).String())
+	fmt.Println(parse("3").Exp(parse("5")).String())
+	fmt.Println(parse("0").Exp(parse("0")).String())
+	fmt.Println(parse("-2").Exp(parse("3")).String())
+	fmt.Println(parse("-2").Exp(parse("4")).String())
+	fmt.Println(parse("65").ExpMod(parse("17"), parse("3233")).String())
+	fmt.Println(parse("2").ExpMod(parse("10"), parse("1000")).String())
+	fmt.Println(parse("123").ExpMod(parse("0"), parse("1000")).String())
+	fmt.Println(parse("123").ExpMod(parse("5"), parse("1")).String())
 	// A multi-limb divisor whose top limb has no top bit set: Knuth
 	// normalisation must shift it, or the quotient estimate is far too
 	// large and the correction loop runs for an unbounded time.
@@ -148,25 +127,17 @@ func main() {
 	// top bit, so the shift never happened.)
 	bigM := parse("1673475226497579889589978751567911421016279295578792885071546029171853354892474386478614735546460694189")
 	smallD := parse("131728057362805368572895")
-	e.ExpMod(bigM, parse("81970372896609099193418688362126730578043602730423169"), smallD)
-	fmt.Println(e.String())
-	var r big.Int
-	r.Mod(bigM, smallD)
-	fmt.Println(r.String())
-	r.Quo(bigM, smallD)
-	fmt.Println(r.String())
+	fmt.Println(bigM.ExpMod(parse("81970372896609099193418688362126730578043602730423169"), smallD).String())
+	fmt.Println(bigM.Mod(smallD).String())
+	fmt.Println(bigM.Quo(smallD).String())
 
 	// GCD and inverses.
-	g := big.Int{}
-	g.GCD(parse("48"), parse("180"))
-	fmt.Println(g.String())
-	g.GCD(parse("-48"), parse("0"))
-	fmt.Println(g.String())
-	g.GCD(parse("0"), parse("0"))
-	fmt.Println(g.String())
-	fmt.Println(big.ModInverse(parse("3"), parse("11")).unwrap().String())
-	fmt.Println(big.ModInverse(parse("2"), parse("4")).is_none())
-	fmt.Println(big.ModInverse(parse("-3"), parse("11")).unwrap().String())
+	fmt.Println(parse("48").GCD(parse("180")).String())
+	fmt.Println(parse("-48").GCD(parse("0")).String())
+	fmt.Println(parse("0").GCD(parse("0")).String())
+	fmt.Println(parse("3").ModInverse(parse("11")).unwrap().String())
+	fmt.Println(parse("2").ModInverse(parse("4")).is_none())
+	fmt.Println(parse("-3").ModInverse(parse("11")).unwrap().String())
 
 	// Primes: small, a Carmichael number, and a 255-bit curve prime.
 	rng := rand.New(42)
@@ -175,12 +146,9 @@ func main() {
 	}
 
 	// Neg flips the sign; zero stays zero.
-	z2.Neg(parse("5"))
-	fmt.Println(z2.String())
-	z2.Neg(parse("-5"))
-	fmt.Println(z2.String())
-	z2.Neg(parse("0"))
-	fmt.Println(z2.String())
+	fmt.Println(parse("5").Neg().String())
+	fmt.Println(parse("-5").Neg().String())
+	fmt.Println(parse("0").Neg().String())
 
 	// Rats: always reduced, with a positive denominator.
 	half := rat("2", "4")
@@ -189,24 +157,18 @@ func main() {
 	fmt.Println(half.Sign(), half.IsInt(), rat("-1", "2").Sign(), rat("3", "-4").String())
 	third := rat("1", "3")
 	half = rat("1", "2")
-	u := big.Rat{}
-	u.Add(half.clone(), third.clone())
+	fmt.Println(half.Add(third).String())
+	fmt.Println(half.Sub(third).String())
+	fmt.Println(half.Mul(third).String())
+	fmt.Println(half.Quo(third).String())
+	fmt.Println(third.Inv().String())
+	u := half.Neg()
 	fmt.Println(u.String())
-	u.Sub(half.clone(), third.clone())
-	fmt.Println(u.String())
-	u.Mul(half.clone(), third.clone())
-	fmt.Println(u.String())
-	u.Quo(half.clone(), third.clone())
-	fmt.Println(u.String())
-	u.Inv(third.clone())
-	fmt.Println(u.String())
-	u.Neg(half.clone())
-	fmt.Println(u.String())
-	u.Abs(u.clone())
+	u = u.Abs()
 	fmt.Println(u.String())
 	fmt.Println(half.Cmp(third), third.Cmp(half), half.Cmp(half))
 	az := rat("3", "4")
-	az.Add(az.clone(), az.clone())
+	az = az.Add(az)
 	fmt.Println(az.String())
 	az.SetFrac(az.Num(), az.Denom())
 	fmt.Println(az.String())
@@ -218,7 +180,7 @@ func main() {
 	fmt.Println(az.String(), dd.String())
 	zero := big.Rat{}
 	fmt.Println(zero.String(), zero.RatString(), zero.Sign(), zero.IsInt(), zero.Denom().String())
-	zero.Add(zero.clone(), zero.clone())
+	zero = zero.Add(zero)
 	fmt.Println(zero.String())
 
 	// The other setters, at their edges.
@@ -278,17 +240,11 @@ func main() {
 	ratFloats(rat("1", "10"))
 	ratFloats(rat("340282366920938463463374607431768211456", "1"))
 	ratFloats(rat("9007199254740993", "9007199254740992"))
-	p := big.Int{}
-	p.Exp(parse("2"), parse("1075"))
 	tiny := big.Rat{}
-	tiny.SetFrac(parse("1"), p.clone())
+	tiny.SetFrac(parse("1"), parse("2").Exp(parse("1075")))
 	ratFloats(tiny.clone())
-	negtiny := big.Rat{}
-	negtiny.Neg(tiny.clone())
-	ratFloats(negtiny.clone())
-	p140 := big.Int{}
-	p140.Exp(parse("2"), parse("140"))
+	ratFloats(tiny.Neg())
 	small := big.Rat{}
-	small.SetFrac(parse("1"), p140.clone())
+	small.SetFrac(parse("1"), parse("2").Exp(parse("140")))
 	ratFloats(small.clone())
 }

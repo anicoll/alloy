@@ -47,14 +47,12 @@ func main() {
 		mode := modeOf(os.Args[3])
 		x := parseF(os.Args[4], prec, mode)
 		y := parseF(os.Args[5], prec, mode)
-		var z big.Float
-		z.SetPrec(prec)
-		z.SetMode(mode)
 		op := os.Args[6]
-		if op == "Add" { z.Add(x.clone(), y.clone()) }
-		if op == "Sub" { z.Sub(x.clone(), y.clone()) }
-		if op == "Mul" { z.Mul(x.clone(), y.clone()) }
-		if op == "Quo" { z.Quo(x.clone(), y.clone()) }
+		var z big.Float
+		if op == "Add" { z = x.Add(y) }
+		if op == "Sub" { z = x.Sub(y) }
+		if op == "Mul" { z = x.Mul(y) }
+		if op == "Quo" { z = x.Quo(y) }
 		fmt.Println(z.Text('g', -1))
 		fmt.Println(z.Text('f', 10))
 		fmt.Println(z.Text('e', 6))
@@ -157,9 +155,9 @@ func main() {
 		x := mk(os.Args[4])
 		y := mk(os.Args[5])
 		var z big.Float
-		z.SetPrec(zprec)
-		if os.Args[6] == "Add" { z.Add(x.clone(), y.clone()) }
-		if os.Args[6] == "Mul" { z.Mul(x.clone(), y.clone()) }
+		mode := big.RoundingMode.ToNearestEven
+		if os.Args[6] == "Add" { z = x.AddRound(y, zprec, mode) }
+		if os.Args[6] == "Mul" { z = x.MulRound(y, zprec, mode) }
 		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.IsInf())
 		return
 	}
@@ -180,13 +178,12 @@ func main() {
 		}
 		x := mk(os.Args[2])
 		y := mk(os.Args[3])
-		var z big.Float
-		z.SetPrec(53)
 		op := os.Args[4]
-		if op == "Add" { z.Add(x.clone(), y.clone()) }
-		if op == "Sub" { z.Sub(x.clone(), y.clone()) }
-		if op == "Mul" { z.Mul(x.clone(), y.clone()) }
-		if op == "Quo" { z.Quo(x.clone(), y.clone()) }
+		var z big.Float
+		if op == "Add" { z = x.Add(y) }
+		if op == "Sub" { z = x.Sub(y) }
+		if op == "Mul" { z = x.Mul(y) }
+		if op == "Quo" { z = x.Quo(y) }
 		fmt.Println(z.Text('g', -1), int(z.Acc()), z.Sign(), z.Signbit())
 		return
 	}
@@ -643,10 +640,12 @@ func main() {
 	// os.Args makes a new list at each use.
 	args := os.Args
 	for i := 1; i < len(args); {
+		prec := num(args[i+1])
+		mode := modeOf(args[i+2])
 		var z big.Float
-		z.SetPrec(num(args[i+1]))
-		z.SetMode(modeOf(args[i+2]))
 		if args[i] == "parse" {
+			z.SetPrec(prec)
+			z.SetMode(mode)
 			ok := z.Parse(args[i+4], num(args[i+3])).is_ok()
 			i += 5
 			if !ok {
@@ -657,9 +656,27 @@ func main() {
 			x := flt(args[i+3], num(args[i+4]), num(args[i+5]))
 			y := flt(args[i+6], num(args[i+7]), num(args[i+8]))
 			op := args[i]
-			if op == "add" { z.Add(x.clone(), y.clone()) }
-			if op == "mul" { z.Mul(x.clone(), y.clone()) }
-			if op == "quo" { z.Quo(x.clone(), y.clone()) }
+			// The default: the larger precision, and x's mode.
+			x.SetMode(mode)
+			var d big.Float
+			if op == "add" {
+				z = x.AddRound(y, prec, mode)
+				d = x.Add(y)
+			}
+			if op == "sub" {
+				z = x.SubRound(y, prec, mode)
+				d = x.Sub(y)
+			}
+			if op == "mul" {
+				z = x.MulRound(y, prec, mode)
+				d = x.Mul(y)
+			}
+			if op == "quo" {
+				z = x.QuoRound(y, prec, mode)
+				d = x.Quo(y)
+			}
+			fmt.Println(d.Text('b', 0), d.Prec(), int(d.Acc()), d.Signbit())
+			fmt.Println(x.Neg().Text('b', 0), x.Abs().Text('b', 0))
 			i += 9
 		}
 		fmt.Println(z.Text('b', 0), z.Prec(), int(z.Acc()), z.Signbit())
@@ -674,7 +691,9 @@ func main() {
 	var want []string
 	add := func(z *big.Float, ok bool, c ...string) {
 		args = append(args, c...)
-		cases = append(cases, strings.Join(c, " "))
+		for len(cases) <= len(want) {
+			cases = append(cases, strings.Join(c, " "))
+		}
 		if !ok {
 			want = append(want, "err")
 			return
@@ -683,13 +702,13 @@ func main() {
 	}
 	for i := 0; i < 1500; i++ {
 		zp, mode := precs[rng.Intn(len(precs))], rng.Intn(len(modes))
-		op := []string{"add", "mul", "quo"}[i%3]
+		op := []string{"add", "sub", "mul", "quo"}[i%4]
 		xp, yp := precs[rng.Intn(len(precs))], precs[rng.Intn(len(precs))]
 		x, y := edgeInt(rng, 5), edgeInt(rng, 3)
 		if y.Sign() == 0 {
 			y.SetInt64(3)
 		}
-		if i%2 == 0 && op == "quo" {
+		if i%8 < 4 && op == "quo" {
 			// An exact quotient.
 			xp, yp = zp, zp
 			half := int(zp)/2 + 1
@@ -708,15 +727,23 @@ func main() {
 		if op == "quo" && yv.Sign() == 0 {
 			op = "mul"
 		}
-		z := new(big.Float).SetPrec(zp).SetMode(modes[mode])
-		switch op {
-		case "add":
-			z.Add(xv, yv)
-		case "mul":
-			z.Mul(xv, yv)
-		case "quo":
-			z.Quo(xv, yv)
+		xv.SetMode(modes[mode])
+		apply := func(z *big.Float) *big.Float {
+			switch op {
+			case "add":
+				return z.Add(xv, yv)
+			case "sub":
+				return z.Sub(xv, yv)
+			case "mul":
+				return z.Mul(xv, yv)
+			}
+			return z.Quo(xv, yv)
 		}
+		// Go's receiver with no precision takes the larger one.
+		d := apply(new(big.Float).SetMode(modes[mode]))
+		want = append(want, fmt.Sprintf("%s %d %d %v", d.Text('b', 0), d.Prec(), d.Acc(), d.Signbit()))
+		want = append(want, fmt.Sprintf("%s %s", new(big.Float).Neg(xv).Text('b', 0), new(big.Float).Abs(xv).Text('b', 0)))
+		z := apply(new(big.Float).SetPrec(zp).SetMode(modes[mode]))
 		add(z, true, op, fmt.Sprint(zp), fmt.Sprint(mode), x.Text(16), fmt.Sprint(xp), fmt.Sprint(xe), y.Text(16), fmt.Sprint(yp), fmt.Sprint(ye))
 	}
 	pick := func(s ...string) string { return s[rng.Intn(len(s))] }

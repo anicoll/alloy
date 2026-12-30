@@ -5,11 +5,11 @@
 // little-endian uint64 limbs, with no trailing zero limbs, and zero is
 // always unsigned with no limbs. The zero value is ready to use.
 //
-// The arithmetic methods overwrite the receiver and take no result back:
-// z.Add(x, y) leaves the sum in z, and x and y are read, never changed.
-// Unlike in Go, the receiver can't also be an operand: the compiler
-// refuses z.Add(z, z) and sum.Add(sum, x). Pass a copy, as in
-// sum.Add(sum.clone(), x).
+// The arithmetic methods return their result and change no operand, as
+// in sum = sum.Add(x), and z := x.Mul(x) squares x. Go writes into the
+// receiver to reuse its memory; here each result has memory of its own.
+// Only the Set methods, and Float's Copy and Parse, change the receiver.
+//
 // Division by zero, a negative exponent, a non-positive modulus and the
 // other damaged inputs panic, as in Go; Int's SetString returns an Err
 // for text it can't read, and Rat's reports failure with false.
@@ -17,7 +17,10 @@
 // Int, Rat and Float are here. Rat's Num and Denom return
 // copies, so a caller can change them without touching the Rat.
 // Float is fixed-precision floating point with Go's six rounding
-// modes and accuracy reporting. Arithmetic is schoolbook,
+// modes and accuracy reporting. The result of x.Add(y), Sub, Mul or
+// Quo has the larger precision of x and y and the rounding mode of x.
+// AddRound, SubRound, MulRound and QuoRound take both instead.
+// Arithmetic is schoolbook,
 // which is fast enough for a 2048-bit modular exponentiation, and the
 // loops are variable-time: that is fine for public-key work with a
 // given key, but prime generation and any future private-key work must
@@ -261,208 +264,174 @@ func (x Int) String() string {
 	return x.Text(10)
 }
 
-// Add sets z to x+y.
-func (z mut Int) Add(x Int, y Int) {
+// Add returns x+y.
+func (x Int) Add(y Int) Int {
 	if x.neg == y.neg {
-		z.neg = x.neg
-		z.limbs = __norm(__addMag(x.limbs, y.limbs))
-	} else if __cmpMag(x.limbs, y.limbs) >= 0 {
-		z.neg = x.neg
-		z.limbs = __subMag(x.limbs, y.limbs)
-	} else {
-		z.neg = y.neg
-		z.limbs = __subMag(y.limbs, x.limbs)
+		return __withSign(x.neg, __addMag(x.limbs, y.limbs))
 	}
-	z.__fixZero()
+	if __cmpMag(x.limbs, y.limbs) >= 0 {
+		return __withSign(x.neg, __subMag(x.limbs, y.limbs))
+	}
+	return __withSign(y.neg, __subMag(y.limbs, x.limbs))
 }
 
-// Sub sets z to x-y.
-func (z mut Int) Sub(x Int, y Int) {
+// Sub returns x-y.
+func (x Int) Sub(y Int) Int {
 	if x.neg != y.neg {
-		z.neg = x.neg
-		z.limbs = __norm(__addMag(x.limbs, y.limbs))
-	} else if __cmpMag(x.limbs, y.limbs) >= 0 {
-		z.neg = x.neg
-		z.limbs = __subMag(x.limbs, y.limbs)
-	} else {
-		// Same sign, and |y| > |x|: the result takes the opposite sign.
-		z.neg = !x.neg
-		z.limbs = __subMag(y.limbs, x.limbs)
+		return __withSign(x.neg, __addMag(x.limbs, y.limbs))
 	}
-	z.__fixZero()
+	if __cmpMag(x.limbs, y.limbs) >= 0 {
+		return __withSign(x.neg, __subMag(x.limbs, y.limbs))
+	}
+	// Same sign, and |y| > |x|: the result takes the opposite sign.
+	return __withSign(!x.neg, __subMag(y.limbs, x.limbs))
 }
 
-// Neg sets z to -x.
-func (z mut Int) Neg(x Int) {
-	z.neg = !x.neg && len(x.limbs) > 0
-	z.limbs = __copyMag(x.limbs)
+// Neg returns -x.
+func (x Int) Neg() Int {
+	return __withSign(!x.neg, __copyMag(x.limbs))
 }
 
-// Abs sets z to |x|.
-func (z mut Int) Abs(x Int) {
-	z.neg = false
-	z.limbs = __copyMag(x.limbs)
+// Abs returns |x|.
+func (x Int) Abs() Int {
+	return Int{neg: false, limbs: __copyMag(x.limbs)}
 }
 
-// Mul sets z to x*y.
-func (z mut Int) Mul(x Int, y Int) {
+// Mul returns x*y.
+func (x Int) Mul(y Int) Int {
 	if len(x.limbs) == 0 || len(y.limbs) == 0 {
-		z.neg = false
-		z.limbs = []uint64{}
-		return
+		return __zero()
 	}
-	z.neg = x.neg != y.neg
-	z.limbs = __mulMag(x.limbs, y.limbs)
+	return Int{neg: x.neg != y.neg, limbs: __mulMag(x.limbs, y.limbs)}
 }
 
-// Quo sets z to x/y, truncated toward zero, as in Go. It panics if y is zero.
-func (z mut Int) Quo(x Int, y Int) {
+// Quo returns x/y, truncated toward zero, as in Go. It panics if y is zero.
+func (x Int) Quo(y Int) Int {
 	q, _ := __divMod(x, y)
-	z.neg = q.neg
-	z.limbs = q.limbs.clone()
+	return q
 }
 
-// Rem sets z to x - (x/y)*y for Quo, with the sign of x. It panics if y is zero.
-func (z mut Int) Rem(x Int, y Int) {
+// Rem returns x - x.Quo(y)*y, with the sign of x. It panics if y is zero.
+func (x Int) Rem(y Int) Int {
 	_, r := __divMod(x, y)
-	z.neg = r.neg
-	z.limbs = r.limbs.clone()
+	return r
 }
 
-// Div sets z to the quotient of x/y in Euclidean division: the
-// remainder Mod(x, y) is never negative. It panics if y is zero.
-func (z mut Int) Div(x Int, y Int) {
+// QuoRem returns x.Quo(y) and x.Rem(y) from one division. It panics if
+// y is zero.
+func (x Int) QuoRem(y Int) (Int, Int) {
+	return __divMod(x, y)
+}
+
+// Div returns the quotient of x/y in Euclidean division: the remainder
+// x.Mod(y) is never negative. It panics if y is zero.
+func (x Int) Div(y Int) Int {
+	q, _ := x.DivMod(y)
+	return q
+}
+
+// Mod returns x - x.Div(y)*y, always in [0, |y|). It panics if y is zero.
+func (x Int) Mod(y Int) Int {
+	_, m := x.DivMod(y)
+	return m
+}
+
+// DivMod returns x.Div(y) and x.Mod(y) from one division. It panics if
+// y is zero.
+func (x Int) DivMod(y Int) (Int, Int) {
 	q, r := __divMod(x, y)
-	if len(r.limbs) > 0 && r.neg {
-		// The truncated remainder is negative: shift the quotient
-		// by one, in the direction of the divisor's sign.
-		if y.neg {
-			z.Add(q, __one())
-		} else {
-			z.Sub(q, __one())
-		}
-	} else {
-		z.neg = q.neg
-		z.limbs = q.limbs.clone()
+	if !r.neg {
+		return q, r
 	}
-	z.__fixZero()
-}
-
-// Mod sets z to x - Div(x, y)*y, always in [0, |y|). It panics if y is zero.
-func (z mut Int) Mod(x Int, y Int) {
-	_, r := __divMod(x, y)
-	if len(r.limbs) > 0 && r.neg {
-		ya := __zero()
-		ya.Abs(y)
-		z.Add(r, ya)
-	} else {
-		z.neg = r.neg
-		z.limbs = r.limbs.clone()
-	}
-	z.__fixZero()
-}
-
-// Exp sets z to x^y, with 0^0 = 1. It panics if y is negative.
-func (z mut Int) Exp(x Int, y Int) {
+	// The truncated remainder is negative: shift the quotient by one,
+	// in the direction of the divisor's sign.
 	if y.neg {
+		return q.Add(__one()), r.Sub(y)
+	}
+	return q.Sub(__one()), r.Add(y)
+}
+
+// Exp returns x^n, with 0^0 = 1. It panics if n is negative.
+func (x Int) Exp(n Int) Int {
+	if n.neg {
 		panic("math/big: Exp: negative exponent")
 	}
 	result := __one()
 	base := x.clone()
-	exp := y.clone()
-	for exp.Sign() > 0 {
-		if exp.limbs[0]&1 == 1 {
-			result.Mul(result.clone(), base.clone())
+	bits := n.BitLen()
+	for i := 0; i < bits; i++ {
+		if __fBit(n.limbs, i) == 1 {
+			result = result.Mul(base)
 		}
-		exp.Quo(exp.clone(), __two())
-		if exp.Sign() > 0 {
-			base.Mul(base.clone(), base.clone())
+		if i+1 < bits {
+			base = base.Mul(base)
 		}
 	}
-	z.neg = result.neg
-	z.limbs = result.limbs.clone()
+	return result
 }
 
-// ExpMod sets z to x^y mod m, with m positive. It panics if y or m is
-// negative, or if m is zero.
-func (z mut Int) ExpMod(x Int, y Int, m Int) {
-	if y.neg {
+// ExpMod returns x^n mod m, in [0, m). It panics if n is negative, or if
+// m is not positive.
+func (x Int) ExpMod(n Int, m Int) Int {
+	if n.neg {
 		panic("math/big: ExpMod: negative exponent")
 	}
 	if m.neg || len(m.limbs) == 0 {
 		panic("math/big: ExpMod: modulus must be positive")
 	}
 	if m.Cmp(__one()) == 0 {
-		z.neg = false
-		z.limbs = []uint64{}
-		return
+		return __zero()
 	}
 	result := __one()
-	result.Mod(result.clone(), m.clone())
-	base := __zero()
-	base.Mod(x.clone(), m.clone())
-	n := y.BitLen()
-	for i := 0; i < n; i++ {
-		if __fBit(y.limbs, i) == 1 {
-			result.Mul(result.clone(), base.clone())
-			result.Mod(result.clone(), m.clone())
+	base := x.Mod(m)
+	bits := n.BitLen()
+	for i := 0; i < bits; i++ {
+		if __fBit(n.limbs, i) == 1 {
+			result = result.Mul(base).Mod(m)
 		}
-		if i+1 < n {
-			base.Mul(base.clone(), base.clone())
-			base.Mod(base.clone(), m.clone())
+		if i+1 < bits {
+			base = base.Mul(base).Mod(m)
 		}
 	}
-	z.neg = result.neg
-	z.limbs = result.limbs.clone()
+	return result
 }
 
-// GCD sets z to the greatest common divisor of x and y, never negative.
-func (z mut Int) GCD(x Int, y Int) {
-	a := x.clone()
-	a.Abs(a.clone())
-	b := y.clone()
-	b.Abs(b.clone())
+// GCD returns the greatest common divisor of x and y, never negative.
+func (x Int) GCD(y Int) Int {
+	a := x.Abs()
+	b := y.Abs()
 	for b.Sign() != 0 {
-		r := __zero()
-		r.Mod(a.clone(), b.clone())
+		r := a.Mod(b)
 		a = b
 		b = r
 	}
-	z.neg = false
-	z.limbs = a.limbs.clone()
+	return a
 }
 
 // ModInverse returns x^-1 mod m, in [0, m), or None if no inverse
 // exists. It panics if m <= 0.
-func ModInverse(x Int, m Int) Option[Int] {
+func (x Int) ModInverse(m Int) Option[Int] {
 	if m.neg || len(m.limbs) == 0 {
 		panic("math/big: ModInverse: modulus must be positive")
 	}
 	// old_r, r run through the remainders; old_s, s keep the
 	// coefficient of x that gives each remainder modulo m.
 	old_r := m.clone()
-	r := __zero()
-	r.Mod(x.clone(), m.clone())
+	r := x.Mod(m)
 	old_s := __zero()
 	s := __one()
 	for r.Sign() != 0 {
-		q := __zero()
-		q.Quo(old_r.clone(), r.clone())
-		next := __zero()
-		next.Sub(old_r.clone(), __mul(q, r))
+		q, next := old_r.QuoRem(r)
 		old_r = r
 		r = next
-		next = __zero()
-		next.Sub(old_s.clone(), __mul(q, s))
+		next_s := old_s.Sub(q.Mul(s))
 		old_s = s
-		s = next
+		s = next_s
 	}
 	if old_r.Cmp(__one()) != 0 {
 		return None
 	}
-	out := __zero()
-	out.Mod(old_s.clone(), m.clone())
-	return Some(out)
+	return Some(old_s.Mod(m))
 }
 
 // ProbablePrime reports whether n is prime, to the given certainty:
@@ -484,26 +453,23 @@ func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool {
 		}
 	}
 	// n-1 = d * 2^s, with d odd.
-	d := __zero()
-	d.Sub(n.clone(), __one())
+	nm1 := n.Sub(__one())
+	d := nm1.clone()
 	s := 0
 	for d.limbs[0]&1 == 0 {
-		d.Quo(d.clone(), __two())
+		d = d.Quo(__two())
 		s++
 	}
 	for round := 0; round < certainty; round++ {
-		a := __zero()
-		a.Add(__randBelow(r, __sub(n.clone(), __two())), __two())
-		x := __zero()
-		x.ExpMod(a.clone(), d.clone(), n.clone())
-		if x.Cmp(__one()) == 0 || x.Cmp(__sub(n.clone(), __one())) == 0 {
+		a := __randBelow(r, n.Sub(__two())).Add(__two())
+		x := a.ExpMod(d, n)
+		if x.Cmp(__one()) == 0 || x.Cmp(nm1) == 0 {
 			continue
 		}
 		composite := true
 		for i := 1; i < s; i++ {
-			x.Mul(x.clone(), x.clone())
-			x.Mod(x.clone(), n.clone())
-			if x.Cmp(__sub(n.clone(), __one())) == 0 {
+			x = x.Mul(x).Mod(n)
+			if x.Cmp(nm1) == 0 {
 				composite = false
 				break
 			}
@@ -735,8 +701,7 @@ func (z mut Rat) SetString(s string) bool {
 	var num Int
 	var den Int
 	if k >= 0 {
-		p := __pow10(k)
-		num.Mul(mant.clone(), p.clone())
+		num = mant.Mul(__pow10(k))
 		den = __one()
 	} else {
 		num = mant
@@ -748,106 +713,54 @@ func (z mut Rat) SetString(s string) bool {
 	return true
 }
 
-// Add sets z to x+y.
-func (z mut Rat) Add(x Rat, y Rat) {
+// Add returns x+y.
+func (x Rat) Add(y Rat) Rat {
 	xd := __denOf(x)
 	yd := __denOf(y)
-	t1 := __zero()
-	t1.Mul(x.num.clone(), yd.clone())
-	t2 := __zero()
-	t2.Mul(y.num.clone(), xd.clone())
-	num := __zero()
-	num.Add(t1.clone(), t2.clone())
-	den := __zero()
-	den.Mul(xd.clone(), yd.clone())
-	r := __normRat(num, den)
-	z.num = r.num.clone()
-	z.den = r.den.clone()
+	return __normRat(x.num.Mul(yd).Add(y.num.Mul(xd)), xd.Mul(yd))
 }
 
-// Sub sets z to x-y.
-func (z mut Rat) Sub(x Rat, y Rat) {
+// Sub returns x-y.
+func (x Rat) Sub(y Rat) Rat {
 	xd := __denOf(x)
 	yd := __denOf(y)
-	t1 := __zero()
-	t1.Mul(x.num.clone(), yd.clone())
-	t2 := __zero()
-	t2.Mul(y.num.clone(), xd.clone())
-	num := __zero()
-	num.Sub(t1.clone(), t2.clone())
-	den := __zero()
-	den.Mul(xd.clone(), yd.clone())
-	r := __normRat(num, den)
-	z.num = r.num.clone()
-	z.den = r.den.clone()
+	return __normRat(x.num.Mul(yd).Sub(y.num.Mul(xd)), xd.Mul(yd))
 }
 
-// Mul sets z to x*y.
-func (z mut Rat) Mul(x Rat, y Rat) {
-	xd := __denOf(x)
-	yd := __denOf(y)
-	num := __zero()
-	num.Mul(x.num.clone(), y.num.clone())
-	den := __zero()
-	den.Mul(xd.clone(), yd.clone())
-	r := __normRat(num, den)
-	z.num = r.num.clone()
-	z.den = r.den.clone()
+// Mul returns x*y.
+func (x Rat) Mul(y Rat) Rat {
+	return __normRat(x.num.Mul(y.num), __denOf(x).Mul(__denOf(y)))
 }
 
-// Quo sets z to x/y. It panics if y is zero.
-func (z mut Rat) Quo(x Rat, y Rat) {
+// Quo returns x/y. It panics if y is zero.
+func (x Rat) Quo(y Rat) Rat {
 	if y.num.Sign() == 0 {
 		panic("math/big: Quo: division by zero")
 	}
-	xd := __denOf(x)
-	yd := __denOf(y)
-	num := __zero()
-	num.Mul(x.num.clone(), yd.clone())
-	den := __zero()
-	den.Mul(xd.clone(), y.num.clone())
-	r := __normRat(num, den)
-	z.num = r.num.clone()
-	z.den = r.den.clone()
+	return __normRat(x.num.Mul(__denOf(y)), __denOf(x).Mul(y.num))
 }
 
-// Inv sets z to 1/x. It panics if x is zero.
-func (z mut Rat) Inv(x Rat) {
+// Inv returns 1/x. It panics if x is zero.
+func (x Rat) Inv() Rat {
 	if x.num.Sign() == 0 {
 		panic("math/big: Inv: division by zero")
 	}
-	r := __normRat(__denOf(x), x.num.clone())
-	z.num = r.num.clone()
-	z.den = r.den.clone()
+	return __normRat(__denOf(x), x.num.clone())
 }
 
-// Neg sets z to -x.
-func (z mut Rat) Neg(x Rat) {
-	n := x.num.clone()
-	if len(n.limbs) > 0 {
-		n.neg = !n.neg
-	}
-	r := __normRat(n, __denOf(x))
-	z.num = r.num.clone()
-	z.den = r.den.clone()
+// Neg returns -x.
+func (x Rat) Neg() Rat {
+	return Rat{num: x.num.Neg(), den: __denOf(x)}
 }
 
-// Abs sets z to |x|.
-func (z mut Rat) Abs(x Rat) {
-	n := __zero()
-	n.Abs(x.num.clone())
-	r := __normRat(n, __denOf(x))
-	z.num = r.num.clone()
-	z.den = r.den.clone()
+// Abs returns |x|.
+func (x Rat) Abs() Rat {
+	return Rat{num: x.num.Abs(), den: __denOf(x)}
 }
 
 // Cmp reports -1, 0 or 1 as x is less than, equal to or greater than y.
 func (x Rat) Cmp(y Rat) int {
-	left := __zero()
-	left.Mul(x.num.clone(), __denOf(y).clone())
-	right := __zero()
-	right.Mul(y.num.clone(), __denOf(x).clone())
-	return left.Cmp(right)
+	return x.num.Mul(__denOf(y)).Cmp(y.num.Mul(__denOf(x)))
 }
 
 // Sign returns -1, 0 or 1 as x is negative, zero or positive.
@@ -963,12 +876,10 @@ func __denOf(x Rat) Int {
 
 // __normRat returns num/den reduced to lowest terms with a positive
 // denominator, and zero as 0/1. It panics if den is zero.
-func __normRat(num Int, den Int) Rat {
-	if den.Sign() == 0 {
+func __normRat(n own Int, d own Int) Rat {
+	if d.Sign() == 0 {
 		panic("math/big: Rat: zero denominator")
 	}
-	n := num.clone()
-	d := den.clone()
 	if n.Sign() == 0 {
 		return Rat{num: __zero(), den: __one()}
 	}
@@ -976,15 +887,10 @@ func __normRat(num Int, den Int) Rat {
 		n.neg = !n.neg
 		d.neg = !d.neg
 	}
-	g := __zero()
-	g.GCD(n.clone(), d.clone())
+	g := n.GCD(d)
 	if g.Cmp(__one()) != 0 {
-		var qn Int
-		qn.Quo(n.clone(), g.clone())
-		var qd Int
-		qd.Quo(d.clone(), g.clone())
-		n = qn
-		d = qd
+		n = n.Quo(g)
+		d = d.Quo(g)
 	}
 	return Rat{num: n, den: d}
 }
@@ -996,11 +902,11 @@ func __pow10(k int) Int {
 	kk := k
 	for kk > 0 {
 		if (kk & 1) == 1 {
-			result.Mul(result.clone(), base.clone())
+			result = result.Mul(base)
 		}
 		kk >>= 1
 		if kk > 0 {
-			base.Mul(base.clone(), base.clone())
+			base = base.Mul(base)
 		}
 	}
 	return result
@@ -1066,8 +972,7 @@ func __ratFloat(x Rat, prec int, emin int, emax int) (float64, bool) {
 	if x.num.Sign() == 0 {
 		return 0.0, true
 	}
-	nm := __zero()
-	nm.Abs(x.num.clone())
+	nm := x.num.Abs()
 	d := __denOf(x)
 	e := nm.BitLen() - d.BitLen()
 	if e >= 0 {
@@ -1404,127 +1309,84 @@ func (z mut Float) Parse(s string, base int) Result[Float] {
 	return z.__parse(s, base)
 }
 
-// Add sets z to x+y, rounded to z's precision (adopting the larger
-// operand precision if z.prec is 0). It panics on addition of
-// infinities with opposite signs, as in Go.
-func (z mut Float) Add(x Float, y Float) {
-	__fAdoptPrec(z, x, y)
-	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
-		__fAddFinite(z, x, y, false)
-		return
-	}
-	if x.inf && y.inf && x.neg != y.neg {
-		panic("math/big: Float.Add: addition of infinities with opposite signs")
-	}
-	if len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf {
-		z.inf = false
-		z.neg = x.neg && y.neg
-		z.mag = []uint64{}
-		z.exp = 0
-		z.acc = Exact
-		return
-	}
-	if x.inf || (len(y.mag) == 0 && !y.inf) {
-		z.Set(x)
-		return
-	}
-	z.Set(y)
+// Add returns x+y, with the larger precision of x and y and the
+// rounding mode of x; AddRound takes others. The result's Acc reports
+// the rounding. It panics on addition of infinities with opposite signs,
+// as in Go.
+func (x Float) Add(y Float) Float {
+	z := __fResult(x, y, 0, x.mode)
+	__fAdd(z, x, y)
+	return z
 }
 
-// Sub sets z to x-y, rounded to z's precision (adopting the larger
-// operand precision if z.prec is 0). It panics on subtraction of
-// infinities with equal signs, as in Go.
-func (z mut Float) Sub(x Float, y Float) {
-	__fAdoptPrec(z, x, y)
-	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
-		__fAddFinite(z, x, y, true)
-		return
-	}
-	if x.inf && y.inf && x.neg == y.neg {
-		panic("math/big: Float.Sub: subtraction of infinities with equal signs")
-	}
-	if len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf {
-		z.inf = false
-		z.neg = x.neg && !y.neg
-		z.mag = []uint64{}
-		z.exp = 0
-		z.acc = Exact
-		return
-	}
-	if x.inf || (len(y.mag) == 0 && !y.inf) {
-		z.Set(x)
-		return
-	}
-	z.Neg(y)
+// AddRound is Add rounded once to prec bits under mode. A prec of 0 is
+// the larger precision of x and y. It panics if prec < 0.
+func (x Float) AddRound(y Float, prec int, mode RoundingMode) Float {
+	z := __fResult(x, y, prec, __fModeInt(mode))
+	__fAdd(z, x, y)
+	return z
 }
 
-// Mul sets z to x*y, rounded to z's precision (adopting the larger
-// operand precision if z.prec is 0). It panics on multiplication of
-// zero with infinity, as in Go.
-func (z mut Float) Mul(x Float, y Float) {
-	__fAdoptPrec(z, x, y)
-	neg := x.neg != y.neg
-	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
-		mag := __mulMag(x.mag, y.mag)
-		s := (x.exp - x.prec) + (y.exp - y.prec)
-		__fNormalise(z, mag, __fBitLen(mag)+s, neg)
-		return
-	}
-	z.acc = Exact
-	if (len(x.mag) == 0 && !x.inf && y.inf) || (x.inf && len(y.mag) == 0 && !y.inf) {
-		panic("math/big: Float.Mul: multiplication of zero with infinity")
-	}
-	if x.inf || y.inf {
-		z.inf = true
-		z.neg = neg
-		z.mag = []uint64{}
-		z.exp = 0
-		return
-	}
-	z.inf = false
-	z.neg = neg
-	z.mag = []uint64{}
-	z.exp = 0
+// Sub returns x-y, with precision, mode and Acc as for Add. It panics
+// on subtraction of infinities with equal signs, as in Go.
+func (x Float) Sub(y Float) Float {
+	z := __fResult(x, y, 0, x.mode)
+	__fSub(z, x, y)
+	return z
 }
 
-// Quo sets z to x/y, rounded to z's precision (adopting the larger
-// operand precision if z.prec is 0). Division by zero yields an
-// infinity, as in Go; it panics on zero by zero or infinity by
-// infinity.
-func (z mut Float) Quo(x Float, y Float) {
-	__fAdoptPrec(z, x, y)
-	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
-		__fQuoFinite(z, x, y)
-		return
-	}
-	z.acc = Exact
-	neg := x.neg != y.neg
-	if (len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf) || (x.inf && y.inf) {
-		panic("math/big: Float.Quo: division of zero by zero or infinity by infinity")
-	}
-	if (len(x.mag) == 0 && !x.inf) || y.inf {
-		z.inf = false
-		z.neg = neg
-		z.mag = []uint64{}
-		z.exp = 0
-		return
-	}
-	z.inf = true
-	z.neg = neg
-	z.mag = []uint64{}
-	z.exp = 0
+// SubRound is Sub rounded as AddRound is.
+func (x Float) SubRound(y Float, prec int, mode RoundingMode) Float {
+	z := __fResult(x, y, prec, __fModeInt(mode))
+	__fSub(z, x, y)
+	return z
 }
 
-// Neg sets z to -x.
-func (z mut Float) Neg(x Float) {
-	z.Set(x)
+// Mul returns x*y, with precision, mode and Acc as for Add. It panics
+// on multiplication of zero with infinity, as in Go.
+func (x Float) Mul(y Float) Float {
+	z := __fResult(x, y, 0, x.mode)
+	__fMul(z, x, y)
+	return z
+}
+
+// MulRound is Mul rounded as AddRound is.
+func (x Float) MulRound(y Float, prec int, mode RoundingMode) Float {
+	z := __fResult(x, y, prec, __fModeInt(mode))
+	__fMul(z, x, y)
+	return z
+}
+
+// Quo returns x/y, with precision, mode and Acc as for Add. Division by
+// zero yields an infinity, as in Go; it panics on zero by zero or
+// infinity by infinity.
+func (x Float) Quo(y Float) Float {
+	z := __fResult(x, y, 0, x.mode)
+	__fQuo(z, x, y)
+	return z
+}
+
+// QuoRound is Quo rounded as AddRound is.
+func (x Float) QuoRound(y Float, prec int, mode RoundingMode) Float {
+	z := __fResult(x, y, prec, __fModeInt(mode))
+	__fQuo(z, x, y)
+	return z
+}
+
+// Neg returns -x, with x's precision and mode, and Acc Exact.
+func (x Float) Neg() Float {
+	z := x.clone()
 	z.neg = !z.neg
+	z.acc = Exact
+	return z
 }
 
-// Abs sets z to |x|.
-func (z mut Float) Abs(x Float) {
-	z.Set(x)
+// Abs returns |x|, with x's precision and mode, and Acc Exact.
+func (x Float) Abs() Float {
+	z := x.clone()
 	z.neg = false
+	z.acc = Exact
+	return z
 }
 
 // Sign returns -1, 0 or 1 as x is negative, zero or positive.
@@ -1812,24 +1674,9 @@ func __zero() Int {
 	return Int{}
 }
 
-// __mul returns x*y in a fresh Int, for the extended Euclid loop.
-func __mul(x Int, y Int) Int {
-	var z Int
-	z.Mul(x, y)
-	return z
-}
-
-// __sub returns x-y in a fresh Int.
-func __sub(x Int, y Int) Int {
-	var z Int
-	z.Sub(x, y)
-	return z
-}
-
-func (z mut Int) __fixZero() {
-	if len(z.limbs) == 0 {
-		z.neg = false
-	}
+// __withSign returns the Int of a normalised magnitude; zero has no sign.
+func __withSign(neg bool, mag own []uint64) Int {
+	return Int{neg: neg && len(mag) > 0, limbs: mag}
 }
 
 func __fromMag(neg bool, mag []uint64) Int {
@@ -2573,16 +2420,92 @@ func __fNormalise(z mut Float, mag []uint64, exp int, neg bool) {
 	__fStore(z, __copyMag(mag), exp, Exact, neg)
 }
 
-// __fAdoptPrec adopts the larger operand precision when z.prec
-// is 0, as in Go.
-func __fAdoptPrec(z mut Float, x Float, y Float) {
-	if z.prec == 0 {
-		if x.prec > y.prec {
-			z.prec = x.prec
-		} else {
-			z.prec = y.prec
-		}
+// __fResult is the zero that an operation on x and y rounds into: a prec
+// of 0 adopts the larger operand precision, as in Go.
+func __fResult(x Float, y Float, prec int, mode int) Float {
+	if prec < 0 {
+		panic("math/big: Float: negative precision")
 	}
+	var z Float
+	z.prec = prec
+	if prec == 0 {
+		z.prec = max(x.prec, y.prec)
+	}
+	z.mode = mode
+	return z
+}
+
+func __fAdd(z mut Float, x Float, y Float) {
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		__fAddFinite(z, x, y, false)
+		return
+	}
+	if x.inf && y.inf && x.neg != y.neg {
+		panic("math/big: Float.Add: addition of infinities with opposite signs")
+	}
+	if len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf {
+		z.neg = x.neg && y.neg
+		return
+	}
+	if x.inf || (len(y.mag) == 0 && !y.inf) {
+		z.Set(x)
+		return
+	}
+	z.Set(y)
+}
+
+func __fSub(z mut Float, x Float, y Float) {
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		__fAddFinite(z, x, y, true)
+		return
+	}
+	if x.inf && y.inf && x.neg == y.neg {
+		panic("math/big: Float.Sub: subtraction of infinities with equal signs")
+	}
+	if len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf {
+		z.neg = x.neg && !y.neg
+		return
+	}
+	if x.inf || (len(y.mag) == 0 && !y.inf) {
+		z.Set(x)
+		return
+	}
+	z.Set(y)
+	z.neg = !z.neg
+}
+
+func __fMul(z mut Float, x Float, y Float) {
+	neg := x.neg != y.neg
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		mag := __mulMag(x.mag, y.mag)
+		s := (x.exp - x.prec) + (y.exp - y.prec)
+		__fNormalise(z, mag, __fBitLen(mag)+s, neg)
+		return
+	}
+	z.acc = Exact
+	if (len(x.mag) == 0 && !x.inf && y.inf) || (x.inf && len(y.mag) == 0 && !y.inf) {
+		panic("math/big: Float.Mul: multiplication of zero with infinity")
+	}
+	z.inf = x.inf || y.inf
+	z.neg = neg
+	z.mag = []uint64{}
+	z.exp = 0
+}
+
+func __fQuo(z mut Float, x Float, y Float) {
+	if !x.inf && !y.inf && len(x.mag) > 0 && len(y.mag) > 0 {
+		__fQuoFinite(z, x, y)
+		return
+	}
+	z.acc = Exact
+	neg := x.neg != y.neg
+	if (len(x.mag) == 0 && !x.inf && len(y.mag) == 0 && !y.inf) || (x.inf && y.inf) {
+		panic("math/big: Float.Quo: division of zero by zero or infinity by infinity")
+	}
+	z.inf = !((len(x.mag) == 0 && !x.inf) || y.inf)
+	z.neg = neg
+	z.mag = []uint64{}
+	z.exp = 0
 }
 
 // __fCmpMagScaled compares the magnitudes of two finite Floats,
@@ -2604,7 +2527,7 @@ func __fCmpMagScaled(x Float, y Float) int {
 }
 
 // __fAddFinite sets z to x+y (sub == false) or x-y (sub == true),
-// for finite nonzero operands. It assumes __fAdoptPrec has run.
+// for finite nonzero operands.
 func __fAddFinite(z mut Float, x Float, y Float, sub bool) {
 	sx := x.exp - x.prec
 	sy := y.exp - y.prec
@@ -2644,7 +2567,7 @@ func __fAddFinite(z mut Float, x Float, y Float, sub bool) {
 
 // __fQuoFinite sets z to x/y for finite nonzero operands, using
 // __divModMag with one or two guard bits so the rounding decision
-// is exact. It assumes __fAdoptPrec has run.
+// is exact.
 func __fQuoFinite(z mut Float, x Float, y Float) {
 	prec := z.prec
 	neg := x.neg != y.neg
@@ -2952,9 +2875,9 @@ func (z mut Float) __parse(s string, base int) Result[Float] {
 	x.prec = __fBitLen(mag)
 	__fNormalise(x, mag, mantExp, neg)
 	if exp5 < 0 {
-		z.Quo(x, __fPow5(-exp5, prec+64))
+		__fQuo(z, x, __fPow5(-exp5, prec+64))
 	} else {
-		z.Mul(x, __fPow5(exp5, prec+64))
+		__fMul(z, x, __fPow5(exp5, prec+64))
 	}
 	return Ok(z.clone())
 }
@@ -2980,9 +2903,9 @@ func __fPow5(n int, prec int) Float {
 	f.SetInt64(5)
 	for m := n - first; m > 0; m >>= 1 {
 		if m&1 == 1 {
-			r.Mul(r.clone(), f.clone())
+			r = r.MulRound(f, prec, RoundingMode.ToNearestEven)
 		}
-		f.Mul(f.clone(), f.clone())
+		f = f.Mul(f)
 	}
 	return r
 }

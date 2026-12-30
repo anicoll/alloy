@@ -46,34 +46,30 @@ func main() Result[void] {
 	for i := 1; i + 1 < len(os.Args); i += 2 {
 		x := parse(os.Args[i])
 		y := parse(os.Args[i+1])
-		var z big.Int
-		z.Add(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Sub(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Mul(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Quo(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Rem(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Div(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Mod(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.GCD(x.clone(), y.clone())
-		fmt.Println(z.String())
+		fmt.Println(x.Add(y).String())
+		fmt.Println(x.Sub(y).String())
+		fmt.Println(x.Mul(y).String())
+		fmt.Println(x.Quo(y).String())
+		fmt.Println(x.Rem(y).String())
+		fmt.Println(x.Div(y).String())
+		fmt.Println(x.Mod(y).String())
+		fmt.Println(x.GCD(y).String())
 		if y.Sign() <= 0 {
 			fmt.Println("none")
-		} else if inv := big.ModInverse(x.clone(), y.clone()); inv.is_some() {
+		} else if inv := x.ModInverse(y); inv.is_some() {
 			fmt.Println(inv.unwrap().String())
 		} else {
 			fmt.Println("none")
 		}
-		e := big.Int{}
-		e.Mod(y.clone(), big.New(100000))
-		z.ExpMod(x.clone(), e, big.New(1000000007))
-		fmt.Println(z.String())
+		e := y.Mod(big.New(100000))
+		fmt.Println(x.ExpMod(e, big.New(1000000007)).String())
+		q, r := x.QuoRem(y)
+		fmt.Println(q.String(), r.String())
+		d, m := x.DivMod(y)
+		fmt.Println(d.String(), m.String())
+		fmt.Println(x.Neg().String(), x.Abs().String())
+		fmt.Println(x.Exp(e.Mod(big.New(20))).String())
+		fmt.Println(x.Add(x).String(), x.Sub(x).String(), x.Mul(x).String())
 		fmt.Println(x.Text(16))
 		fmt.Println(x.BitLen())
 		fmt.Println(x.Cmp(y))
@@ -103,8 +99,15 @@ func main() Result[void] {
 			fmt.Fprintln(&want, inv)
 		}
 		e := new(big.Int).Mod(y, big.NewInt(100000))
-		fmt.Fprintf(&want, "%s\n%s\n%d\n%d\n",
-			new(big.Int).Exp(x, e, big.NewInt(1000000007)), x.Text(16), x.BitLen(), x.Cmp(y))
+		fmt.Fprintln(&want, new(big.Int).Exp(x, e, big.NewInt(1000000007)))
+		q, r := new(big.Int).QuoRem(x, y, new(big.Int))
+		fmt.Fprintln(&want, q, r)
+		d, m := new(big.Int).DivMod(x, y, new(big.Int))
+		fmt.Fprintln(&want, d, m)
+		fmt.Fprintln(&want, new(big.Int).Neg(x), new(big.Int).Abs(x))
+		fmt.Fprintln(&want, new(big.Int).Exp(x, new(big.Int).Mod(e, big.NewInt(20)), nil))
+		fmt.Fprintln(&want, new(big.Int).Add(x, x), new(big.Int).Sub(x, x), new(big.Int).Mul(x, x))
+		fmt.Fprintf(&want, "%s\n%d\n%d\n", x.Text(16), x.BitLen(), x.Cmp(y))
 		// Go leaves the value unspecified when x doesn't fit; Alloy gives 0.
 		i64, iok := int64(0), x.IsInt64()
 		if iok {
@@ -218,29 +221,21 @@ func main() Result[void] {
 	for i := 1; i+3 < len(os.Args); i += 4 {
 		x := mkrat(os.Args[i], os.Args[i+1])
 		y := mkrat(os.Args[i+2], os.Args[i+3])
-		var z big.Rat
-		z.Add(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Sub(x.clone(), y.clone())
-		fmt.Println(z.String())
-		z.Mul(x.clone(), y.clone())
-		fmt.Println(z.String())
+		fmt.Println(x.Add(y).String())
+		fmt.Println(x.Sub(y).String())
+		fmt.Println(x.Mul(y).String())
 		if y.Sign() == 0 {
 			fmt.Println("div0")
 		} else {
-			z.Quo(x.clone(), y.clone())
-			fmt.Println(z.String())
+			fmt.Println(x.Quo(y).String())
 		}
 		if x.Sign() == 0 {
 			fmt.Println("div0")
 		} else {
-			z.Inv(x.clone())
-			fmt.Println(z.String())
+			fmt.Println(x.Inv().String())
 		}
-		z.Neg(x.clone())
-		fmt.Println(z.String())
-		z.Abs(x.clone())
-		fmt.Println(z.String())
+		fmt.Println(x.Neg().String())
+		fmt.Println(x.Abs().String())
 		fmt.Println(x.Cmp(y))
 		fmt.Println(x.Sign())
 		fmt.Println(x.IsInt())
@@ -253,12 +248,13 @@ func main() Result[void] {
 		fp, fpe := x.FloatPrec()
 		fmt.Println(fp)
 		fmt.Println(fpe)
-		z.Add(x.clone(), y.clone())
+		z := x.Add(y)
 		f64(z.clone())
 		f32(z.clone())
 		fp2, fpe2 := z.FloatPrec()
 		fmt.Println(fp2)
 		fmt.Println(fpe2)
+		fmt.Println(x.Add(x).String(), x.Sub(x).String(), x.Mul(x).String())
 	}
 	return Ok()
 }
@@ -306,6 +302,7 @@ func main() Result[void] {
 		fp, fpe = add.FloatPrec()
 		fmt.Fprintln(&want, fp)
 		fmt.Fprintln(&want, fpe)
+		fmt.Fprintln(&want, new(big.Rat).Add(x, x), new(big.Rat).Sub(x, x), new(big.Rat).Mul(x, x))
 	}
 	at := func(s string) *big.Int { v, _ := new(big.Int).SetString(s, 10); return v }
 	for _, c := range [][4]string{
@@ -391,7 +388,7 @@ func main() Result[void] {
 }
 
 func argsAtRat(args []string, line int) []string {
-	p := line / 26
+	p := line / 27
 	if 4*p+3 < len(args) {
 		return args[4*p : 4*p+4]
 	}
@@ -406,8 +403,8 @@ func gotAt(lines []string, i int) string {
 }
 
 func argsAt(args []string, line int) []string {
-	// Each pair prints 14 lines; show the pair this line belongs to.
-	p := line / 14
+	// Each pair prints 19 lines; show the pair this line belongs to.
+	p := line / 19
 	if 2*p+1 < len(args) {
 		return args[2*p : 2*p+2]
 	}
