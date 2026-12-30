@@ -619,3 +619,34 @@ func main() {
 	for f := range fields(b) { f.value = "z" }
 }`, "fields needs a struct value, not int")
 }
+
+// A folded call or index is an ordinary value, as if nothing had been folded.
+func TestFoldedValuesAreNotConstants(t *testing.T) {
+	const imports = "package main\nimport (\"fmt\"\n\"strings\")\n"
+	_, errs := checkSrc(t, "t.alloy", imports+`const s = "abc"
+type U struct { A int }
+func main() {
+	if strings.Index(s, "=") >= 0 {
+		fmt.Println(s[strings.Index(s, "="):], s[:strings.Index(s, "=")+0])
+	}
+	fmt.Println(s[0]-'b' < 26, byte(s[2]+200), s[1:].clone())
+	for f := range fields(U{}) {
+		if i := strings.Index(f.tag, ":"); i >= 0 {
+			fmt.Println(f.tag[i:], f.name[strings.Index(f.tag, ":")], f.name[0]-'z')
+		}
+	}
+}`)
+	if errs != "" {
+		t.Errorf("rejected:\n%s", errs)
+	}
+	// Neither an array length nor const data.
+	for _, expr := range []string{`strings.Index("abc", "c")`, `"abc"[1]`, `[]int{strings.Index("abc", "c")}`, `"abc"[1:].clone()`} {
+		use := "func main() { fmt.Println(k, strings.Index) }"
+		if _, errs = checkSrc(t, "t.alloy", imports+"const k = "+expr+"\n"+use); !strings.Contains(errs, "k is not constant") {
+			t.Errorf("const k = %s: %s", expr, errs)
+		}
+		if _, errs = checkSrc(t, "t.alloy", imports+"var a ["+expr+"]int\nfunc main() { fmt.Println(a, strings.Index) }"); errs == "" {
+			t.Errorf("[%s]int was accepted", expr)
+		}
+	}
+}

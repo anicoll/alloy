@@ -2,6 +2,7 @@ package check
 
 import (
 	"go/constant"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -783,8 +784,9 @@ func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	}
 	// A constant string base (a literal, a folded concatenation, or a
 	// fields round's f.name) keeps its value here: container would
-	// materialise it and lose cv. An in-range constant index folds to a
-	// constant byte below instead of a bounds-checked load.
+	// materialise it and lose cv. An in-range constant index of it is
+	// the byte itself instead of a bounds-checked load, but not a
+	// constant, as in Go.
 	var constStr string
 	hasConstStr := base.cv != nil && base.cv.Kind() == constant.String
 	if hasConstStr {
@@ -807,7 +809,7 @@ func (f *fn) index(e *ast.Index, want *types.Type) *opd {
 	}
 	if hasConstStr && o.t.Kind == types.String && io.cv != nil {
 		if idx, exact := constant.Int64Val(constant.ToInt(io.cv)); exact && idx >= 0 && idx < int64(len(constStr)) {
-			return konst(constant.MakeInt64(int64(constStr[idx])), utNone, c.tByte, e.Pos)
+			return val(&hir.Const{T: ht(c.tByte, e.Pos), V: int64(constStr[idx]), Folded: true}, c.tByte, e.Pos)
 		}
 	}
 	return f.elem(o, i, io.cv != nil && n >= 0, e.Pos)
@@ -919,6 +921,8 @@ func constStringExpr(x hir.Expr) (string, bool) {
 	return "", false
 }
 
+// constBound is the value of a slice bound that is known here: a constant, or
+// one plus or minus another, as in f.tag[strings.Index(f.tag, ":")+1:].
 func constBound(x hir.Expr, missing int64) (int64, bool) {
 	if x == nil {
 		return missing, true
@@ -929,7 +933,7 @@ func constBound(x hir.Expr, missing int64) (int64, bool) {
 		case int64:
 			return v, true
 		case uint64:
-			if v <= 9223372036854775807 {
+			if v <= math.MaxInt64 {
 				return int64(v), true
 			}
 		}
@@ -937,6 +941,20 @@ func constBound(x hir.Expr, missing int64) (int64, bool) {
 		return constBound(x.X, missing)
 	case *hir.Temp:
 		return constBound(x.X, missing)
+	case *hir.Binary:
+		if x.Op != "+" && x.Op != "-" || x.Type().Kind != types.Int64 {
+			break
+		}
+		a, ok := constBound(x.X, missing)
+		b, ok2 := constBound(x.Y, missing)
+		// Far from wrapping, which is left to the run.
+		if !ok || !ok2 || max(a, -a) > math.MaxInt32 || max(b, -b) > math.MaxInt32 {
+			break
+		}
+		if x.Op == "-" {
+			b = -b
+		}
+		return a + b, true
 	}
 	return 0, false
 }

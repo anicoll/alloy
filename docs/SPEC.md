@@ -264,6 +264,9 @@ It checks the body once per round, as it checks a generic body once per
 instantiation (§4).
 In each round `f.name` and `f.tag` are string constants.
 `f.tag` is the full tag as written, empty when the field has none.
+As in Go, a byte of one (`f.name[0]`) is not a constant, and neither is what a
+call such as `strings.Index` gives for it, though the compiler may work both
+out: a guarded lookup compiles for every field.
 `f.value` has the field type.
 A receiver of any other type is an error at the call naming the type.
 The receiver may be a value, a borrow, or a box of a struct or enum type.
