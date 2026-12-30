@@ -301,6 +301,14 @@ func (m *machine) extern(f *mir.Func, a []value) value {
 		p := a[0].(pointer)
 		p.i += at
 		return p
+	case "memrchr":
+		at := bytes0.LastIndexByte(bytes(a[0], num(2)), byte(num(1)))
+		if at < 0 {
+			return pointer{}
+		}
+		p := a[0].(pointer)
+		p.i += at
+		return p
 	case "rt_fmt_float":
 		x := a[0].(float64)
 		verb := byte(num(1))

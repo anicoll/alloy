@@ -1,0 +1,49 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// The slow way, rune by rune.
+func plain(s string, chars string) int {
+	for i, c := range s {
+		for _, d := range chars {
+			if c == d {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func main() {
+	fmt.Println(strings.IndexAny("", "ab"), strings.IndexAny("ab", ""), strings.IndexAny("añb,c", ",b"), strings.IndexAny("añb", "éñ"), strings.IndexAny("aaa", "aa"))
+	// Hits on both sides of where one window ends and the next begins.
+	bad := 0
+	for n := 0; n < 520; n++ {
+		s := strings.Repeat("-", n)
+		for _, end := range []string{"", ",", ";,", ",;", "é;"} {
+			t := s + end + "--,;"
+			for _, chars := range []string{",", ";,", ",;", "x;", "xyz", "é,"} {
+				if strings.IndexAny(t, chars) != plain(t, chars) {
+					bad++
+				}
+			}
+		}
+	}
+	fmt.Println("wrong:", bad)
+	// Lines of a text without the other byte that is looked for.
+	text := strings.Repeat("a line of forty bytes, which ends here.\n", 2000)
+	lines := 0
+	at := 0
+	for {
+		i := strings.IndexAny(text[at:], "\r\n")
+		if i < 0 {
+			break
+		}
+		lines++
+		at += i + 1
+	}
+	fmt.Println("lines:", lines)
+}
