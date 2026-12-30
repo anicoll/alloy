@@ -172,7 +172,7 @@ type checker struct {
 	ix *Info // nil when compiling
 	// arms says, for each arm of a match on a type, whether any instance has
 	// checked it. Only kept for ix.
-	arms     map[ast.Pos]bool
+	arms     map[Span]bool
 	deferred int // hidden locals made for deferred arguments
 	U        *types.Universe
 	d        *diag.List

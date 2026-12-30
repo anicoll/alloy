@@ -136,12 +136,16 @@ func (s *server) rename(path string, p position, name string) (any, error) {
 	// nor inside a shape pattern's arm that no type takes, so an occurrence
 	// there would be missed.
 	for _, fn := range x.a.Info.Unchecked {
-		if x.mentions(fn.Pos, sym.name) {
+		s := check.Span{Pos: fn.Pos}
+		if fn.Body != nil {
+			s.End = fn.Body.End
+		}
+		if x.mentions(s, sym.name) {
 			return nil, failed("can't rename safely: the generic function " + fn.Name + " is never used, so it can't be checked whether its " + sym.name + " is this one")
 		}
 	}
-	for _, pos := range x.a.Info.Skipped {
-		if x.mentions(pos, sym.name) {
+	for _, s := range x.a.Info.Skipped {
+		if pos := s.Pos; x.mentions(s, sym.name) {
 			return nil, failed(fmt.Sprintf("can't rename safely: no type takes the arm at %s:%d, so it can't be checked whether its %s is this one", filepath.Base(pos.File), pos.Line, sym.name))
 		}
 	}
@@ -178,23 +182,19 @@ func (s *server) rename(path string, p position, name string) (any, error) {
 	return map[string]any{"changes": edits}, nil
 }
 
-// mentions reports whether name is written in what starts at pos: a function,
-// an arm of a match or a block. It ends where its first braces close, or at the
-// "," or the bracket that ends an arm.
-func (x *index) mentions(pos ast.Pos, name string) bool {
-	ts := x.toks(pos.File)
+// mentions reports whether name is written in s.
+func (x *index) mentions(s check.Span, name string) bool {
+	ts := x.toks(s.Pos.File)
 	depth := 0
-	for i := tokenFrom(ts, pos.Line, pos.Col); i < len(ts); i++ {
-		switch ts[i].Text {
+	for _, t := range ts[tokenFrom(ts, s.Pos.Line, s.Pos.Col):] {
+		if s.End.Line > 0 && (t.Line > s.End.Line || t.Line == s.End.Line && t.Col >= s.End.Col) {
+			break
+		}
+		switch t.Text {
 		case "{", "(", "[":
 			depth++
 		case "}", ")", "]":
-			depth--
-			if depth < 0 || depth == 0 && ts[i].Text == "}" {
-				return false
-			}
-		case ",":
-			if depth == 0 {
+			if depth--; depth < 0 {
 				return false
 			}
 		case name:

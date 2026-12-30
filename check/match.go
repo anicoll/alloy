@@ -126,7 +126,11 @@ func (f *fn) matchExpr(e *ast.Match, want *types.Type, stmt bool) *opd {
 			bad = bad || h.Pat == nil
 		}
 		if tm != nil {
-			f.noteArm(a.Pos, !tm.arms[i].unchecked)
+			s := Span{Pos: a.Pos}
+			if i+1 < n { // else the "}" of the match closes it
+				s.End = e.Arms[i+1].Pos
+			}
+			f.noteArm(s, !tm.arms[i].unchecked)
 		}
 		if tm != nil && tm.arms[i].unchecked {
 			f.skipped(a.Guard, a.Body)
