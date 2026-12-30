@@ -50,15 +50,16 @@ rule below.
 - A call or a drop through an interface value runs a method of a type boxed in
   what the function can call. A function that is given the value, in a
   parameter or a capture, can't tell what else it may be. So can't a generic
-  function that calls a method of a type argument with an interface as its
-  constraint.
+  function whose type parameter has an interface as its constraint, an
+  interface parameter among them, when it calls a method of that argument or
+  makes an interface value of it.
 - A generator that the function is given runs its maker's body, when asked for
   a value and when dropped.
 - One general rule about generic functions: a line speaks for the function's own
   code, with the type arguments that the package gives it. What a caller's own
   type brings to it (its `String`, `drop`, `clone`, `==`, hash) isn't counted,
-  so a generic function without a line may still run them. A method that it
-  calls through an interface constraint is marked.
+  so a generic function without a line may still run them. What it does with an
+  argument through an interface constraint is marked, as above.
 
 `-uses -against` compares the services and the "more may be used", not the
 chains.

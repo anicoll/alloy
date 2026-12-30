@@ -437,9 +437,11 @@ func (c *checker) closeNeeds(nodes []*hir.Func, terminal map[*hir.Func]bool, edg
 }
 
 // boundMethods are the methods of the interfaces that constrain the type
-// parameters of fo, the implicit ones of an interface parameter among them.
-func (c *checker) boundMethods(fo *funcObj, env map[string]*types.Type) map[string]bool {
+// parameters of fo, the implicit ones of an interface parameter among them, and
+// the type arguments for those parameters.
+func (c *checker) boundMethods(fo *funcObj, env map[string]*types.Type) (map[string]bool, []*types.Type) {
 	var out map[string]bool
+	var args []*types.Type
 	s := &tscope{pkg: fo.pkg, file: fo.file, env: env}
 	for _, tp := range fo.tparams {
 		nt, ok := tp.con.(*ast.NamedType)
@@ -455,6 +457,9 @@ func (c *checker) boundMethods(fo *funcObj, env map[string]*types.Type) map[stri
 		t := c.resolve(s, nt)
 		c.d.Diags = c.d.Diags[:n]
 		if info := c.ifaces[t]; info != nil {
+			if a := env[tp.name]; a != nil && len(info.all) > 0 {
+				args = append(args, a)
+			}
 			for _, bm := range info.all {
 				if out == nil {
 					out = map[string]bool{}
@@ -463,7 +468,38 @@ func (c *checker) boundMethods(fo *funcObj, env map[string]*types.Type) map[stri
 			}
 		}
 	}
-	return out
+	return out, args
+}
+
+// boxesArg reports whether h, or a closure in it, makes an interface value of
+// one of args, or of a type made with one.
+func (c *checker) boxesArg(h *hir.Func, args []*types.Type) bool {
+	var mentions func(t *types.Type, seen map[*types.Type]bool) bool
+	mentions = func(t *types.Type, seen map[*types.Type]bool) bool {
+		if t == nil || seen[t] {
+			return false
+		}
+		seen[t] = true
+		if slices.Contains(args, t) || mentions(t.Elem, seen) {
+			return true
+		}
+		in := func(a *types.Type) bool { return mentions(a, seen) }
+		return slices.ContainsFunc(t.Elems, in) || t.Named != nil && slices.ContainsFunc(t.Named.Args, in)
+	}
+	done := map[*hir.Func]bool{}
+	var walk func(h *hir.Func) bool
+	walk = func(h *hir.Func) bool {
+		done[h] = true
+		for _, b := range c.boxed[h] {
+			if mentions(b.t, map[*types.Type]bool{}) {
+				return true
+			}
+		}
+		return slices.ContainsFunc(c.deps[h], func(g *hir.Func) bool {
+			return !done[g] && c.owners[g].decl == nil && walk(g)
+		})
+	}
+	return walk(h)
 }
 
 // callsBound reports whether the body of d calls one of methods. A text of a
@@ -510,13 +546,14 @@ func callsBound(d *ast.FuncDecl, methods map[string]bool) bool {
 }
 
 // dispatchesBound are the instances of generic functions that call a method of a
-// type argument, or hand one on to a generic function that does. A caller of the
-// declaration may give it any implementation. An ordinary function that calls
-// such an instance names the types, so the mark stops there.
+// type argument, make an interface value of one, which others may call, or hand
+// one on to a generic function that does either. A caller of the declaration may
+// give it any implementation. An ordinary function that calls such an instance
+// names the types, so the mark stops there.
 func (c *checker) dispatchesBound(nodes []*hir.Func) map[*hir.Func]bool {
 	out := map[*hir.Func]bool{}
 	for _, h := range nodes {
-		if m := c.bound[h]; m != nil && callsBound(c.owners[h].decl, m) {
+		if m := c.bound[h]; m != nil && (callsBound(c.owners[h].decl, m) || c.boxesArg(h, c.boundArgs[h])) {
 			out[h] = true
 		}
 	}

@@ -263,7 +263,8 @@ func lendsCommand(args []string) int {
 	return 0
 }
 
-const usesUsage = "usage: alloyc doc -uses [-against file] [dir or import path]"
+const usesUsage = "usage: alloyc doc -uses [-against file] [dir or import path]\n" +
+	"What a caller's own String, drop, clone, == or hash does in a generic function is not counted."
 
 var usesChain = regexp.MustCompile(` \(through [^)]*\)`)
 
