@@ -30,17 +30,20 @@ func SortStableFunc[T any](xs mut []T, cmp func(T, T) int) {
 	}
 	spare := order.clone()
 	for width := 1; width < n; width *= 2 {
+		xp := list_ptr(xs)
+		op := list_ptr(order)
+		spp := list_ptr(spare)
 		for lo := 0; lo < n; lo += 2 * width {
 			mid := min(lo + width, n)
 			hi := min(lo + 2 * width, n)
 			i := lo
 			j := mid
 			for k := lo; k < hi; k++ {
-				if i < mid && (j >= hi || cmp(xs[order[j]], xs[order[i]]) >= 0) {
-					spare[k] = order[i]
+				if i < mid && (j >= hi || cmp(ptr_ref(ptr_add(xp, ptr_load(ptr_add(op, j)))), ptr_ref(ptr_add(xp, ptr_load(ptr_add(op, i))))) >= 0) {
+					ptr_store(ptr_add(spp, k), ptr_load(ptr_add(op, i)))
 					i++
 				} else {
-					spare[k] = order[j]
+					ptr_store(ptr_add(spp, k), ptr_load(ptr_add(op, j)))
 					j++
 				}
 			}
@@ -139,13 +142,14 @@ func Max[T ordered](xs []T) T {
 	if len(xs) == 0 {
 		panic("slices.Max: empty list")
 	}
-	best := 0
+	p := list_ptr(xs)
+	bp := p
 	for i := 1; i < len(xs); i++ {
-		if xs[i] > xs[best] || xs[i] != xs[i] {
-			best = i
+		if xs[i] > ptr_ref(bp) || xs[i] != xs[i] {
+			bp = ptr_add(p, i)
 		}
 	}
-	return xs[best].clone()
+	return ptr_ref(bp).clone()
 }
 
 // Min is a clone of the smallest element, or a NaN if there is one. It panics on an
@@ -154,13 +158,14 @@ func Min[T ordered](xs []T) T {
 	if len(xs) == 0 {
 		panic("slices.Min: empty list")
 	}
-	best := 0
+	p := list_ptr(xs)
+	bp := p
 	for i := 1; i < len(xs); i++ {
-		if xs[i] < xs[best] || xs[i] != xs[i] {
-			best = i
+		if xs[i] < ptr_ref(bp) || xs[i] != xs[i] {
+			bp = ptr_add(p, i)
 		}
 	}
-	return xs[best].clone()
+	return ptr_ref(bp).clone()
 }
 
 // MaxFunc borrows the first of the largest elements, or is None for an empty
@@ -217,10 +222,14 @@ func Compact[T comparable](xs mut []T) {
 	for i := 1; i < n; i++ {
 		if ptr_ref(ptr_add(p, i)) != ptr_ref(ptr_add(p, k - 1)) {
 			if i != k {
-				x := ptr_load(ptr_add(p, i))
-				y := ptr_load(ptr_add(p, k))
-				ptr_store(ptr_add(p, k), x)
-				ptr_store(ptr_add(p, i), y)
+				if needs_drop[T]() {
+					x := ptr_load(ptr_add(p, i))
+					y := ptr_load(ptr_add(p, k))
+					ptr_store(ptr_add(p, k), x)
+					ptr_store(ptr_add(p, i), y)
+				} else {
+					ptr_store(ptr_add(p, k), ptr_load(ptr_add(p, i)))
+				}
 			}
 			k++
 		}
