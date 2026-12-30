@@ -265,6 +265,8 @@ tasks f spawns count too (they run in this process); runtime-internal
 ones (task records, channel buffers, stacks) do not. Nesting MaxAllocs
 is not supported.
 
+Uses: stdio
+
 ### Tape
 
 ```
