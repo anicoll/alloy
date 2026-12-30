@@ -1835,3 +1835,55 @@ func main() {}
 		t.Errorf("CondMovePure = %+v, want known and no services", fu)
 	}
 }
+
+// TestFuncUsesGenericDelegateBlocksCoverage: a candidate of generic origin
+// blocks clean coverage even when every instantiation in this program is
+// pure — a downstream program may supply an impure instantiation (here a
+// Box delegating to a caller-supplied Inner, dispatched as Svc).
+func TestFuncUsesGenericDelegateBlocksCoverage(t *testing.T) {
+	found, f := funcUsesFor(t, `package main
+
+type Inner interface { Work() }
+
+type Svc interface {
+	Work()
+	Name() string
+}
+
+type PureInner struct{ n int }
+
+func (p PureInner) Work() { _ = p.n }
+
+type Box[T Inner] struct{ v T }
+
+func (b Box[T]) Work() { b.v.Work() }
+
+func (b Box[T]) Name() string { return "box" }
+
+func SeedPure() Svc { return Box[PureInner]{v: PureInner{n: 1}} }
+
+func RunAll(xs []Svc) {
+	for _, s := range xs {
+		s.Work()
+	}
+}
+
+func main() { _ = SeedPure() }
+`)
+	get := func(name string) FuncUse {
+		t.Helper()
+		fu, ok := found[funcPos(t, f, name)]
+		if !ok {
+			t.Fatalf("%s has no entry", name)
+		}
+		return fu
+	}
+	fu := get("RunAll")
+	if !fu.Unknown {
+		t.Errorf("RunAll = %+v, want unknown", fu)
+	}
+	fu = get("SeedPure")
+	if fu.Unknown || len(fu.Services) != 0 {
+		t.Errorf("SeedPure = %+v, want known and no services", fu)
+	}
+}

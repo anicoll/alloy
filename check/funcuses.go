@@ -94,14 +94,18 @@ func (c *checker) stubCoveredUncached(h, g *hir.Func) bool {
 // (ifaceCandidates, including types that merely implement t and were
 // never boxed here): a caller may supply a value of any of them, so
 // coverage requires a non-empty candidate set and every candidate clean
-// in the pass-1 results. A candidate with a (t, T) vtable is clean when
-// its k-th entry (the method's, as vtable entries are built in the
-// interface's method order — the order k indexes — checked here by the
-// entry's name) reaches nothing. A candidate without one is clean when
-// the declaration of its method for k is clean in every instantiation:
-// a generic candidate's instantiations must all be clean, and a
-// declaration with no instantiation is not clean — nothing was checked
-// of it. The prelude error type is exempt for __Failure: an error value
+// in the pass-1 results. A candidate of generic origin is never clean
+// here (see genericOrigin): its instantiations in this program may all
+// be clean while a downstream instantiation another program supplies is
+// not, so it blocks coverage outright, by either route below. Otherwise
+// a candidate with a (t, T) vtable is clean when its k-th entry (the
+// method's, as vtable entries are built in the interface's method order
+// — the order k indexes — checked here by the entry's name) reaches
+// nothing. A candidate without one is clean when the declaration of its
+// method for k is clean in every instantiation and the declaration is
+// not generic. A declaration with no instantiation is not clean —
+// nothing was checked of it. The prelude error type is exempt for
+// __Failure: an error value
 // wraps a __Failure, it is never boxed as one, so it can never be
 // dispatched to through that interface.
 //
@@ -163,6 +167,17 @@ func (c *checker) cleanCoveredStubs(svc map[*hir.Func]uint16, unkRest map[*hir.F
 			if c.isPrelude(T, "error") && c.isPrelude(t, "__Failure") {
 				continue
 			}
+			if genericOrigin(T) {
+				// A candidate of generic origin blocks coverage
+				// outright: its clean instantiations and vtables here
+				// say nothing about a downstream instantiation
+				// another program supplies (a Box[EvilInner] boxed
+				// downstream arrives as a service here). The boxed
+				// rule in pass 1 still covers a dispatch over exactly
+				// the values h boxed itself.
+				covered = false
+				break
+			}
 			if i, ok := c.vtableIdx[vtableKey{t, T}]; ok {
 				methods := c.vtables[i].Methods
 				if k >= len(methods) || methods[k] == nil || !strings.HasSuffix(methods[k].Sym, "."+name) || !clean(methods[k]) {
@@ -172,9 +187,21 @@ func (c *checker) cleanCoveredStubs(svc map[*hir.Func]uint16, unkRest map[*hir.F
 				continue
 			}
 			ok := false
-			if hit := c.method(T, name); hit.obj != nil && hit.obj.d != nil && declClean(hit.obj.d) {
+			// A generic declaration cannot vouch for dispatch: its
+			// instantiations in this program may all be clean while a
+			// downstream instantiation, checked in the downstream
+			// program that supplies it, is not. The decl route therefore
+			// does not apply to a generic method declaration or a generic
+			// instantiation of a receiver type — such candidates block
+			// coverage (the vtable route above still applies per
+			// instantiation). The clone fallback takes the same block
+			// through the origin type: a generic instantiation's clone
+			// can reach whatever its type arguments reach downstream.
+			hit := c.method(T, name)
+			generic := hit.obj != nil && len(hit.obj.tparams) > 0
+			if hit.obj != nil && hit.obj.d != nil && !generic && declClean(hit.obj.d) {
 				ok = true
-			} else if name == "clone" {
+			} else if name == "clone" && !generic {
 				// The compiler-generated clone of T, when one was made.
 				if hf := c.gen["clone$"+T.String()]; hf != nil && clean(hf) {
 					ok = true
@@ -207,6 +234,19 @@ func (c *checker) boxesAs(h *hir.Func, cand, t *types.Type) bool {
 		}
 	}
 	return false
+}
+
+// genericOrigin reports whether t is an instantiation of a generic type
+// declaration, or such a declaration half-resolved without its arguments.
+func genericOrigin(t *types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if t.Named != nil && len(t.Named.Args) > 0 {
+		return true
+	}
+	o := origin(t)
+	return o != nil && o.d != nil && len(o.d.TypeParams) > 0
 }
 
 // sameType reports whether a and b are the same type: pointer-equal (types
