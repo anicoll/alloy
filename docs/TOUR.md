@@ -872,7 +872,11 @@ saves time by running many of them in one process.
 alloyc test                    # the tests of this directory
 alloyc test -run Square -v     # those with Square in their name, with all they print
 alloyc test ./...              # those of every directory below, too
+alloyc test -orders 100        # each in 100 orders of its tasks
 ```
+
+Tasks can't race for memory, but a program can still go wrong if they run in an
+unlucky order. `-orders` tries many, and prints how to see a failure again.
 
 `func BenchX(b mut testing.B)` does its work `b.N` times and is timed by
 `alloyc test -bench .`.

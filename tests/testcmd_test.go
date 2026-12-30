@@ -679,6 +679,135 @@ func TestBAlways(t testing.T) { t.Error("always") }
 	}
 }
 
+// -orders finds a test that depends on the order of its tasks, and says how to see
+// it fail again.
+func TestTestOrders(t *testing.T) {
+	run := testCommand(t)
+	src := `package main
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func main() {}
+
+func add(n Mutex[int]) {
+	v := 0
+	n.with(func(x) { v = x })
+	n.with(func(x) { x = v + 1 })
+}
+
+func TestLost(t testing.T) {
+	os.WriteTextFile(t.TempDir()+"/x", "x").unwrap()
+	n := mutex(0)
+	scope {
+		go add(n)
+		go add(n)
+	}
+	n.with(func(x) {
+		if x != 2 { t.Errorf("%d is not 2", x) }
+	})
+}
+
+func TestLocked(t testing.T) {
+	t.Lock("a")
+	n := mutex(0)
+	scope {
+		for _ := range 2 {
+			go n.with(func(x) { x++ })
+		}
+		go time.Sleep(time.Hour)
+	}
+	n.with(func(x) {
+		if x != 2 { t.Errorf("%d is not 2", x) }
+	})
+}
+
+func TestNoTasks(t testing.T) { t.Lock("a") }
+`
+	files := map[string]string{"a_test.alloy": src}
+	for _, group := range []string{"-group=false", "-group"} {
+		out, code := run(files, group, "-v", "-orders", "200")
+		if s, ok := inOrder(out, "--- PASS: TestLocked (", "s, 200 task orders)\n", "--- FAIL: TestLost", "\n    1 is not 2\n    in task order ",
+			"; to see it again: ALLOY_SCHED_SEED=", " alloyc test -run TestLost DIR\n", "--- PASS: TestNoTasks (0.0", "s)\n"); !ok || code != 1 {
+			t.Fatalf("%s: exit status %d, no %q in its place in:\n%s", group, code, s, out)
+		}
+		_, seed, _ := strings.Cut(out, "ALLOY_SCHED_SEED=")
+		seed, _, _ = strings.Cut(seed, " ")
+		t.Setenv("ALLOY_SCHED_SEED", seed)
+		for range 3 {
+			if out, code := run(files, "-run", "TestLost"); code != 1 || !strings.Contains(out, "\n    1 is not 2\n") {
+				t.Errorf("%s: with seed %s, exit status %d:\n%s", group, seed, code, out)
+			}
+		}
+		os.Unsetenv("ALLOY_SCHED_SEED")
+	}
+}
+
+func TestTestSanitizers(t *testing.T) {
+	run := testCommand(t)
+	src := `package main
+
+import "testing"
+
+func main() {}
+
+extern func malloc(n int) int
+extern func memset(p int, c int, n int) int
+
+func TestFine(t testing.T) {
+	scope {
+		go t.Log("one")
+		go t.Log("two")
+	}
+}
+
+func TestLeak(t testing.T) { _ = malloc(1000) }
+
+func fill(p int, here Atomic) {
+	here.add(1)
+	for here.load() < 2 { // so that they run on two threads
+	}
+	for i := range 100000 {
+		_ = memset(p, i, 1000)
+	}
+}
+
+func TestRace(t testing.T) {
+	p, here := malloc(1000), atomic(0)
+	scope {
+		go fill(p, here)
+		go fill(p, here)
+	}
+}
+`
+	// On macOS the race of the two memsets isn't found, so the test also calls what
+	// clang puts before each write in C.
+	files := map[string]string{
+		"a_test.alloy": strings.Replace(src, "_ = memset(p, i, 1000)", "_ = memset(p, i, 1000)\n\t\t__tsan_write8(p)", 1),
+		"b_test.alloy": "package main\n\nextern func __tsan_write8(p int)\n",
+	}
+	out, code := run(files, "-sanitize=thread", "-v")
+	if s, ok := inOrder(out, "--- PASS: TestFine", "--- PASS: TestLeak", "--- FAIL: TestRace", "data race"); !ok || code != 1 {
+		t.Errorf("thread: exit status %d, no %q in its place in:\n%s", code, s, out)
+	}
+	if runtime.GOOS == "linux" && !strings.Contains(out, "a_test.alloy:2") {
+		t.Errorf("thread: the race has no line in:\n%s", out)
+	}
+	if out, code := run(files, "-sanitize=thread", "-orders", "3"); code != 2 {
+		t.Errorf("thread and orders: exit status %d:\n%s", code, out)
+	}
+	if runtime.GOOS != "linux" {
+		return // leaks aren't looked for elsewhere
+	}
+	out, code = run(map[string]string{"a_test.alloy": src}, "-sanitize", "-v", "-run", "e")
+	if s, ok := inOrder(out, "--- PASS: TestFine", "--- FAIL: TestLeak", "1000 byte(s)", "a_test.alloy:17"); !ok || code != 1 {
+		t.Errorf("address: exit status %d, no %q in its place in:\n%s", code, s, out)
+	}
+}
+
 // A test that is stopped shows where its tasks wait.
 func TestTestWaits(t *testing.T) {
 	if runtime.GOOS != "linux" {
@@ -780,5 +909,23 @@ func TestInterruptTests(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(all); len(left) > 0 {
 		t.Errorf("%s is left", left[0].Name())
+	}
+}
+
+// The tests of all examples pass at the same time, again and again.
+func TestExamplesTogether(t *testing.T) {
+	testCommand(t) // is there clang?
+	alloyc := filepath.Join(t.TempDir(), "alloyc")
+	if out, err := exec.Command("go", "build", "-o", alloyc, "github.com/anicoll/alloy/cmd/alloyc").CombinedOutput(); err != nil {
+		t.Fatalf("building alloyc: %v\n%s", err, out)
+	}
+	for i := range 25 {
+		began := time.Now()
+		if out, errOut, code := command("../examples", "", 5*time.Minute, alloyc, "test", "-parallel", "16", "./..."); code != 0 {
+			t.Fatalf("run %d: exit status %d\n%s%s", i, code, out, errOut)
+		}
+		if i < 2 {
+			t.Logf("run %d took %.1f s", i, time.Since(began).Seconds())
+		}
 	}
 }

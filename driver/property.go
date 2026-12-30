@@ -341,12 +341,12 @@ type checkFailure struct {
 	token  string
 }
 
-func (c *checkFailure) report(w io.Writer, name string) {
+func (c *checkFailure) report(w io.Writer, name, again string) {
 	fmt.Fprintf(w, "--- FAIL: %s (after %d inputs, shrunk %d times)\n%s", name, c.inputs, c.shrunk, c.output)
 	if c.output != "" && !strings.HasSuffix(c.output, "\n") {
 		fmt.Fprintln(w)
 	}
-	fmt.Fprintf(w, "    again: alloyc test -run %s -replay %s\n", name, c.token)
+	fmt.Fprintf(w, "    again: %s\n", again)
 }
 
 // replay runs the one attempt that a token holds.
@@ -366,7 +366,7 @@ func (p *testPackage) replay(r *testResult) {
 // search goes on after the first run of a test, which has called t.Check: it
 // tries many tapes, one attempt at a time, and shrinks one that fails.
 func (p *testPackage) search(r *testResult) {
-	first, failed, skip, why := r.out, r.failed, r.skip, r.why
+	first, failed, skip, why, choice := r.out, r.failed, r.skip, r.why, r.choice
 	seed := seedForAttempts(p.t)
 	// shrink shrinks a tape known to fail with sig and records the report for it.
 	shrink := func(tape []uint64, sig string, inputs int) {
@@ -415,7 +415,7 @@ func (p *testPackage) search(r *testResult) {
 			why = fmt.Sprintf("note: did not reproduce under ALLOY_SCHED_SEED=%d", seed)
 		}
 	}
-	r.out, r.failed, r.why, r.skip, r.stopped = first, failed, why, skip, false
+	r.out, r.failed, r.why, r.skip, r.choice, r.stopped = first, failed, why, skip, choice, false
 }
 
 // seedForAttempts is the seed attempts run under: the option, overridden

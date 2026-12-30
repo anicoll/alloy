@@ -289,6 +289,11 @@ arrives, so there the same seed can give another schedule. Limits: `Atomic` oper
 points, a loop that makes no runtime call never switches, and a blocking read
 that needs another task to run hangs.
 
+`alloyc test -orders n` runs each test with the seeds 1 to n, and names the first
+that fails. It finds what is not a data race but still depends on the order, such as
+a counter that is read and written under two separate locks: that failed in 1 of 500
+ordinary runs, and with 37 of 100 seeds.
+
 ## Costs
 
 x86-64, 4 CPUs shared with other load, `-O3`, medians of 5 runs. Go 1.27 running

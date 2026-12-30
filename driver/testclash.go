@@ -49,7 +49,7 @@ func anyAddr(s string) bool { return s == "" || s == "0.0.0.0" || s == "::" }
 // uses reads what a test has noted, by path or port. A later use of the same kind
 // isn't noted again.
 func (p *testPackage) uses(r *testResult, into map[string][]*use, own string, dirs realDirs) {
-	notes, err := os.ReadFile(filepath.Join(p.tmp, fmt.Sprint(r.number, ".use")))
+	notes, err := os.ReadFile(p.file(r, ".use"))
 	if err != nil {
 		return
 	}
@@ -62,6 +62,9 @@ func (p *testPackage) uses(r *testResult, into map[string][]*use, own string, di
 		switch how {
 		case 'L':
 			locked = true
+			continue
+		case 'N': // the test ran once more
+			locked = false
 			continue
 		case 'P':
 			what, addr, _ = strings.Cut(what, " on ")
@@ -215,14 +218,23 @@ func tryAlone(w io.Writer, pkgs []*testPackage) {
 		return
 	}
 	for _, f := range failed {
-		again := &testResult{name: f.r.name, number: f.r.number, apart: ownProcess(), replay: f.r.replay, done: make(chan struct{})}
+		// Not in a group: it is a test of the test alone.
+		apart := f.r.apart
+		if apart == inGroup {
+			apart = ownProcess()
+		}
+		again := &testResult{name: f.r.name, number: f.r.number, apart: apart, order: f.r.order, replay: f.r.replay, done: make(chan struct{})}
 		if f.r.check != nil {
 			again.replay = f.r.check.token
 		}
-		os.Remove(filepath.Join(f.p.tmp, fmt.Sprint(f.r.number, ".out")))
 		f.p.places.enter(test, func() {
-			f.p.run(again)
+			if again.replay != "" {
+				f.p.replay(again)
+			} else {
+				f.p.runOnce(again)
+			}
 			f.p.places.leave(again.hold)
+			close(again.done)
 		})
 		<-again.done
 		f.p.endWorkers()

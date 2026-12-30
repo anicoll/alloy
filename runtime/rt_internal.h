@@ -143,6 +143,8 @@ void rt_block_exit(void);
 // A seeded run may switch tasks here. Never call it holding a spinlock.
 extern RT_HIDDEN bool rt_seeded_on;
 void rt_sched_point_slow(void);
+void rt_sched_seed(uint64_t seed);
+bool rt_sched_chose(void);
 static inline void rt_sched_point(void) {
   if (RT_UNLIKELY(rt_seeded_on)) rt_sched_point_slow();
 }

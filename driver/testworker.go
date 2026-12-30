@@ -55,6 +55,7 @@ type worker struct {
 	orders  io.WriteCloser
 	reports *bufio.Reader
 	from    *os.File
+	said    *os.File
 	gone    chan struct{} // closed when the process has ended
 	status  syscall.WaitStatus
 	turn    int // counts the tests it has run
@@ -79,16 +80,32 @@ func (p *testPackage) startWorker(kind pool) (*worker, error) {
 		return nil, err
 	}
 	defer theirReports.Close()
-	w := &worker{cmd: exec.Command(p.o.Out, p.tmp), orders: orders, reports: bufio.NewReader(reports), from: reports, gone: make(chan struct{})}
+	// What it says before the first test, which has a file of its own.
+	said, err := os.CreateTemp(p.tmp, "worker")
+	if err != nil {
+		orders.Close()
+		reports.Close()
+		return nil, err
+	}
+	w := &worker{cmd: exec.Command(p.o.Out, p.tmp), orders: orders, reports: bufio.NewReader(reports), from: reports, said: said, gone: make(chan struct{})}
+	w.cmd.Stdout, w.cmd.Stderr = said, said
 	w.cmd.Dir = p.o.Input // tests find their files beside them, as in Go
+	w.cmd.Env = os.Environ()
+	if kind.seed != "" {
+		w.cmd.Env = append(w.cmd.Env, "ALLOY_SCHED_SEED="+kind.seed)
+	} else if p.t.Orders > 0 {
+		w.cmd.Env = append(w.cmd.Env, "ALLOY_SCHED_SEED=1") // each test is told its own
+	}
+	if p.o.Sanitize == "thread" {
+		// It waits a second at the end for threads that still run. No task does.
+		w.cmd.Env = append(w.cmd.Env, "TSAN_OPTIONS=atexit_sleep_ms=0 "+os.Getenv("TSAN_OPTIONS"))
+	}
 	w.cmd.ExtraFiles = []*os.File{theirOrders, theirReports}
 	w.cmd.SysProcAttr = ownGroup
-	if kind.seed != "" {
-		w.cmd.Env = append(os.Environ(), "ALLOY_SCHED_SEED="+kind.seed)
-	}
 	if err := groups.start(w.cmd); err != nil {
 		orders.Close()
 		reports.Close()
+		said.Close()
 		return nil, err
 	}
 	go func() {
@@ -107,6 +124,7 @@ func (w *worker) end() syscall.WaitStatus {
 	w.orders.Close()
 	<-w.gone
 	w.from.Close()
+	w.said.Close()
 	groups.remove(w.cmd.Process.Pid)
 	return w.status
 }
@@ -130,29 +148,48 @@ func (p *testPackage) file(r *testResult, ext string) string {
 	return filepath.Join(p.tmp, fmt.Sprint(r.number, ext))
 }
 
-// run runs one test. One that calls t.Check is run many times (see property.go).
+// run runs one test, in all the orders of tasks that were asked for or until it
+// fails in one. One that calls t.Check is run many times (see property.go).
 func (p *testPackage) run(r *testResult) {
 	defer close(r.done)
+	if r.replay != "" {
+		p.replay(r)
+		return
+	}
+	if p.t.Orders > 0 {
+		r.order = 1
+	}
+	for ; ; r.order++ {
+		p.runOnce(r)
+		if hasBegin(r.out) {
+			if !r.stopped {
+				p.search(r)
+			}
+			r.out = stripProtocol(r.out)
+			return
+		}
+		if r.failed || r.skip || !r.choice || r.order == p.t.Orders {
+			return
+		}
+		// The next run is another one also for what it does before t.Lock.
+		if f, err := os.OpenFile(p.file(r, ".use"), os.O_WRONLY|os.O_APPEND, 0); err == nil {
+			_, _ = f.WriteString("N\x00")
+			f.Close()
+		}
+	}
+}
+
+// runOnce runs a test, or the attempt of its check that r holds.
+func (p *testPackage) runOnce(r *testResult) {
+	os.Remove(p.file(r, ".out"))
+	r.failed, r.skip, r.stopped, r.why, r.waited = false, false, false, "", 0
+	r.choice = true // unless the test says otherwise
 	if !groups.enter() {
 		r.failed, r.why = true, errStopping.Error()
 		return
 	}
 	defer groups.leave()
-	if r.replay != "" {
-		p.replay(r)
-		return
-	}
-	p.runOnce(r)
-	if hasBegin(r.out) && !r.stopped {
-		p.search(r)
-	}
-	r.out = stripProtocol(r.out)
-}
-
-// runOnce runs a test, or the attempt of its check that r holds.
-func (p *testPackage) runOnce(r *testResult) {
 	began := time.Now()
-	r.failed, r.skip, r.stopped, r.why, r.waited = false, false, false, "", 0
 	kind := pool{how: r.apart}
 	if r.attempt != nil {
 		if kind.how == inGroup { // it ends in the middle of the test
@@ -160,7 +197,6 @@ func (p *testPackage) runOnce(r *testResult) {
 		}
 		kind.seed = strconv.FormatUint(r.attempt.seed, 10)
 	}
-	os.Remove(p.file(r, ".out"))
 	for {
 		w, isNew, err := p.worker(kind)
 		if err != nil {
@@ -210,7 +246,11 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 	var status syscall.WaitStatus
 	var stop *stopper
 	returned, ended, left, waited := false, false, false, false
-	_, err := fmt.Fprintf(w.orders, "%c %d %d %s\n", letter, r.number, w.turn, tape)
+	order := r.order
+	if r.attempt != nil {
+		order = 0 // the worker has the seed
+	}
+	_, err := fmt.Fprintf(w.orders, "%c %d %d %d %s\n", letter, r.number, w.turn, order, tape)
 	for err == nil && !ended {
 		var line string
 		if line, err = w.reports.ReadString('\n'); err != nil {
@@ -227,7 +267,7 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 				stop = stopAfter(x, limit)
 			}
 		case 'R':
-			returned, r.failed, r.skip = true, x == 1, x == 2
+			returned, r.failed, r.skip, r.choice = true, x&3 == 1, x&3 == 2, x&4 != 0
 		case 'W':
 			if stop == nil || waited || x < 0 || x > 4000 {
 				continue // not from us
@@ -251,7 +291,7 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 				stop.goOn()
 				r.waited = time.Since(began)
 			}
-			io.WriteString(w.orders, "! 0 0 -\n") // if the test has ended meanwhile, what follows says so
+			io.WriteString(w.orders, "! 0 0 0 -\n") // if the test has ended meanwhile, what follows says so
 		case 'E', 'L':
 			ended, left, status = true, what == 'L', waitStatus(x)
 		}
@@ -262,6 +302,8 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 	if w.broken || how == inProcess {
 		if s := w.end(); w.broken {
 			status = s
+		} else if returned && !r.failed && (s.Signaled() || s.ExitStatus() != 0) {
+			r.failed, r.why = true, "the test program failed at its end" // a sanitizer does that
 		}
 	}
 	stopped := stop.done()
@@ -275,7 +317,10 @@ func (w *worker) run(r *testResult, how apart, limit time.Duration, places *plac
 		r.failed, r.stopped, r.why = true, true, fmt.Sprintf("stopped after %s", limit)
 	case !returned:
 		r.failed = true
-		if status.Signaled() {
+		if stop == nil {
+			said, _ := os.ReadFile(w.said.Name())
+			r.why = "the test program doesn't start:\n" + string(said)
+		} else if status.Signaled() {
 			r.why = "killed by a signal: " + status.Signal().String()
 		} else if status.ExitStatus() == 0 { // with _exit; the test program tells of others
 			r.why = "the test ended the program before it returned"

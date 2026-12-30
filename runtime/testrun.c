@@ -2,13 +2,15 @@
 // has the other). The program is a worker: it reads from descriptor 3 which test
 // to run next and how, and writes to descriptor 4 what became of it.
 //
-//	c 12 7 T  run test 12 in a copy of this process, as turn 7. T is "-", or "+"
-//	          and the tape for one attempt of its property check
-//	g 12 7 T  run test 12 in this process, and go on after it
-//	p 12 7 T  the same, but it is the only one, and what it leaves running is stopped
+//	c 12 7 5 T  run test 12 in a copy of this process, as turn 7, with the task
+//	            order of seed 5, or of ALLOY_SCHED_SEED if it is 0. T is "-", or
+//	            "+" and the tape for one attempt of its property check
+//	g 12 7 5 T  the same in this process, and go on after it
+//	p 12 7 5 T  the same, but it is the only one, and what it leaves running is stopped
 //	S 7 P   turn 7 runs in process P, which leads a process group
 //	R 7 O   the test is over: O is 0 if it returned and all is well, 1 if it has
-//	        failed, 2 if it was skipped
+//	        failed, 2 if it was skipped; 4 more if tasks could have run in another
+//	        order
 //	W 7 N   it waits for the names in the N bytes that follow, each with a zero
 //	        byte after it, or until no other test runs if N is 0. A line on
 //	        descriptor 3 that begins with "!" says that it may go on
@@ -69,9 +71,12 @@ static void report(char what, long x) {
   if (write(reports, s, (size_t)n) != n) fail("the test program can't reach alloyc");
 }
 
+static void report_over(int64_t outcome) { report('R', outcome + (rt_sched_chose() ? 4 : 0)); }
+
 typedef struct {
   char how;
   int test, turn;
+  unsigned seed;
   const char *tape;  // until the next order
 } order;
 
@@ -85,7 +90,7 @@ static bool next_order(order *o) {
       *end = 0;
       at += (size_t)(end - s) + 1;
       int n = 0;
-      bool ok = sscanf(s, "%c %d %d %n", &o->how, &o->test, &o->turn, &n) == 3 && n;
+      bool ok = sscanf(s, "%c %d %d %u %n", &o->how, &o->test, &o->turn, &o->seed, &n) == 4 && n;
       o->tape = s + n;
       return ok;
     }
@@ -161,6 +166,7 @@ static void begin(const order *o) {
   char s[4096];
   mode = o->how;
   current = o->turn;
+  if (rt_seeded_on) rt_sched_seed(o->seed ? o->seed : strtoull(getenv("ALLOY_SCHED_SEED"), NULL, 10));
   free(tape);
   tape = *o->tape == '+' ? strdup(o->tape + 1) : NULL;
   report('S', getpid());  // before what it reports itself
@@ -287,7 +293,7 @@ int64_t rt_test_next(void) {
 void rt_test_end(bool has_failed) {
   flush();
   running = false;
-  report('R', has_failed || failed);
+  report_over(has_failed || failed);
   if (mode == 'c') _exit(0);
   report(mode == 'p' && see_off(0) ? 'L' : 'E', 0);
 }
@@ -302,7 +308,7 @@ _Noreturn void rt_test_leave(int64_t outcome) {
   if (!atomic_exchange(&running, false)) {
     for (;;) pause();  // another task was first, and ends the process
   }
-  report('R', failed ? 1 : outcome);
+  report_over(failed ? 1 : outcome);
   _exit(1);
 }
 
