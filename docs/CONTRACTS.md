@@ -51,6 +51,12 @@ it can't tell is "more may be used":
   parameter or a capture, can't tell what else it may be. So can't a generic
   function that calls a method of a type argument with an interface as its
   constraint.
+- A call of a func value is explained only when the value is a parameter or a
+  capture, or a func literal called where it is written. A caller that passes a
+  literal for the parameter doesn't inherit "more may be used". Func values in
+  local variables are not followed.
+- A chain is a shortest one in the graph. It doesn't say who calls a literal, and
+  may go through a branch that can't run.
 - What a generic function does with its type arguments' own `drop` is looked at
   only for the types that the package uses it with.
 
