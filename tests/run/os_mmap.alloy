@@ -1,0 +1,33 @@
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	dir := os.MkdirTemp("", "almmap-*").unwrap()
+	defer os.RemoveAll(dir)
+	path := dir + "/f.txt"
+	os.WriteTextFile(path, "hello\nworld").unwrap()
+	{
+		m := os.Mmap(path).unwrap()
+		fmt.Println(m.Len(), string(m.Bytes()))
+		m.AdviseSequential()
+	}
+	fmt.Println("dropped ok")
+	os.WriteTextFile(dir + "/empty", "").unwrap()
+	e := os.Mmap(dir + "/empty").unwrap()
+	fmt.Println(e.Len(), len(e.Bytes()))
+	fmt.Println(os.Mmap(dir + "/missing").is_err())
+	f := os.Open(path).unwrap()
+	m := f.Map().unwrap()
+	fmt.Println(string(m.Bytes()))
+	fmt.Println(os.Mmap("/proc/version").is_err())
+	fmt.Println(os.Mmap(dir).is_err())
+	{
+		cf := os.Open(path).unwrap()
+		cf.Close().unwrap()
+		fmt.Println(cf.Map().is_err())
+	}
+}
