@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -18,12 +19,16 @@ func driverDir(t *testing.T) string {
 	return filepath.Join(wd, "..", "drivers", "sqlite")
 }
 
-// sqliteProbe reports whether a program can link -lsqlite3.
+// sqliteProbe skips the test where a program can't link -lsqlite3. CI's
+// Linux jobs install it, so there the test fails instead.
 func sqliteProbe(t *testing.T) {
 	t.Helper()
 	probe := exec.Command("clang", "-x", "c", "-", "-lsqlite3", "-o", os.DevNull)
 	probe.Stdin = strings.NewReader("int main(void) { return 0; }\n")
 	if out, err := probe.CombinedOutput(); err != nil {
+		if os.Getenv("CI") != "" && runtime.GOOS == "linux" {
+			t.Fatalf("SQLite's development files are not installed: %s", out)
+		}
 		t.Skipf("SQLite's development files are not installed: %s", out)
 	}
 }

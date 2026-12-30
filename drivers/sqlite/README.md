@@ -150,4 +150,6 @@ alloyc test drivers/sqlite
 ```
 
 needs the development files installed, and skips nothing: without them
-it fails to link, as any program using the driver would.
+it fails to link, as any program using the driver would. The tests of
+the driver in `tests/db_test.go` are skipped without them, except on
+Linux CI, where they fail.

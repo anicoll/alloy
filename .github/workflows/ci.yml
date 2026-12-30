@@ -23,11 +23,13 @@ jobs:
           go-version-file: go.mod
           cache: false
       # alloyc needs clang 18 or later, and lld for link-time optimisation.
-      - name: Install clang 18
+      # libsqlite3-dev is for the tests of drivers/sqlite, which fail on CI
+      # without it.
+      - name: Install clang 18 and SQLite
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y clang-18 lld-18
+          sudo apt-get install -y clang-18 lld-18 libsqlite3-dev
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - name: gofmt
         run: |
@@ -53,11 +55,11 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Install clang 18
+      - name: Install clang 18 and SQLite
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y clang-18 lld-18
+          sudo apt-get install -y clang-18 lld-18 libsqlite3-dev
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - name: Runtime tests
         run: runtime/test/run.sh
