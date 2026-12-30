@@ -941,8 +941,6 @@ func constBound(x hir.Expr, missing int64) (int64, bool) {
 				return int64(v), true
 			}
 		}
-	case *hir.Conv:
-		return constBound(x.X, missing)
 	case *hir.Temp:
 		return constBound(x.X, missing)
 	case *hir.Binary:

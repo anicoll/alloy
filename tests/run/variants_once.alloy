@@ -1,0 +1,46 @@
+// The value of a variants loop is matched once: assigning it in a round does
+// not make another round run.
+package main
+
+import "fmt"
+
+type E enum {
+	A(string)
+	B(string)
+	C
+}
+
+func step(e mut E) {
+	for f := range variants(e) {
+		if f.name == "A" {
+			e = E.B("b" + "1")
+			continue
+		}
+		if f.name == "B" {
+			e = E.C
+			break
+		}
+		e = E.A("a" + "1")
+	}
+}
+
+func main() {
+	e := E.A("a" + "0")
+	for i := 0; i < 4; i++ {
+		step(e)
+		for f := range variants(e) {
+			fmt.Println(f.name, f.value)
+			e = E.C
+		}
+		step(e)
+	}
+	v := E.C
+	for f := range variants(v) {
+		_ = f.value
+		x := f.value
+		_ = x
+		y := x
+		_ = y
+		fmt.Println(f.name)
+	}
+}

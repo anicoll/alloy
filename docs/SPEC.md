@@ -274,8 +274,10 @@ out: a guarded lookup compiles for every field.
 A receiver of any other type is an error at the call naming the type.
 The receiver may be a value, a borrow, or a box of a struct or enum type.
 It is evaluated once, before the first round, as a `range` operand is.
-An operand other than a variable or a field of one, such as an element or what
-a box holds, stays borrowed for the loop, mutably if a round changes it.
+A variable, a field of one, and what a box or a borrow among them holds are
+named again in each round: nothing is evaluated, and a round that assigns one
+changes what the later rounds see. Any other operand, such as an element or the
+result of a call, stays borrowed for the loop, mutably if a round changes it.
 Rounds bind the fields of the pointed-to value.
 Type parameters are concrete at instantiation.
 The rounds are the fields of the instantiated type.
@@ -310,6 +312,8 @@ matched by type, where it is none, and passed to a generic function.
 Nothing changes `v` through `f.value`: it can't be assigned to, moved out of or
 passed to a `mut` parameter.
 Rounds borrow from `v`, as a `match` on a place borrows (§6).
+The value is matched once: only the round of the variant it held then runs,
+also if that round assigns `v`.
 
 A `match` arm may name a concrete type (§4.1).
 It matches when that type is the subject type at instantiation.

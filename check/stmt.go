@@ -574,7 +574,7 @@ func (f *fn) assignOne(lhs ast.Expr, rhs arg, pos ast.Pos) {
 			f.touch(o, pos)
 			return
 		}
-		if o.t.Kind == types.Void {
+		if o.t.Kind == types.Void && !isUnit(o.x) {
 			f.errf(pos, "%s has no value", o.text())
 			return
 		}

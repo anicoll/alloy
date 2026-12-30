@@ -619,8 +619,8 @@ func TestFieldsOperandErrorsKept(t *testing.T) {
 func main() {
 	x := 3
 	for f := range fields(x) { _ = f.name }
-	b := &U{}
-	for f := range fields(b) { f.value = "z" }
+	xs := []U{U{}}
+	for f := range fields(xs[0]) { f.value = "z" }
 }`, "fields needs a struct value, not int")
 }
 

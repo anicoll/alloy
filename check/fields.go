@@ -2,7 +2,6 @@ package check
 
 import (
 	"math"
-	"slices"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/hir"
@@ -200,6 +199,8 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 	if kind == "variants" {
 		n = len(base.Named.Variants)
 	}
+	// The arms of the one match of a variants loop.
+	var arms []*hir.Arm
 	round := func(k int) *hir.Block {
 		if kind == "fields" {
 			idx := visible[k]
@@ -211,7 +212,9 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 				f.stmt(s.Body)
 			})
 		}
-		return f.variantsRound(s, pos, varName, place, base, k)
+		body, pat := f.variantsRound(s, pos, varName, base, k)
+		arms = append(arms, &hir.Arm{Pat: pat})
+		return body
 	}
 	burn := func() {
 		var vt *types.Type
@@ -222,16 +225,28 @@ func (f *fn) fieldsLoop(s *ast.RangeStmt, kind string, call *ast.Call) {
 		}
 		f.fieldsBodyOnce(s, varName, pos, vt)
 	}
-	f.unrollLoop(s, pos, n, round, burn)
+	join := func(seq *hir.Block) {}
+	if kind == "variants" {
+		// The value is matched once, so only the round of the variant it
+		// holds runs, whatever that round does to it.
+		join = func(seq *hir.Block) {
+			for k, a := range arms {
+				a.Body = f.stmtsExpr(&hir.Block{Stmts: []hir.Stmt{seq.Stmts[k]}}, false, pos)
+			}
+			m := &hir.Match{T: ht(c.tVoid, pos), X: place.x, Exhaustive: true, Arms: arms}
+			seq.Stmts = []hir.Stmt{&hir.ExprStmt{X: m, Pos: pos}}
+		}
+	}
+	f.unrollLoop(s, pos, n, round, join, burn)
 }
 
 // operandOnce is the operand of a fields or variants loop, evaluated once
-// before the first round. A variable and its fields are named again in each
-// round, which is free and finds the same place. Anything else (an element,
-// what a box, a borrow or a shared value holds) is borrowed here, mutably if
-// a round changes it.
+// before the first round. A variable, its fields and what a box or a borrow
+// among them holds are named again in each round, which evaluates nothing.
+// Anything else (an element, what a call or a shared value gives) is borrowed
+// here, mutably if a round changes it.
 func (f *fn) operandOnce(place *opd, pos ast.Pos) *opd {
-	if f.stablePlace(place.x) {
+	if stablePlace(place.x) {
 		return place
 	}
 	c := f.c
@@ -268,52 +283,37 @@ func (f *fn) operandOnce(place *opd, pos ast.Pos) *opd {
 	return f.varOpd(v, place.pos)
 }
 
-// stablePlace reports whether x is a variable, or a field of one, so that
-// reading x again evaluates nothing and finds the same place.
-func (f *fn) stablePlace(x hir.Expr) bool {
+// stablePlace reports whether reading x again evaluates nothing: it can't
+// panic or call anything. A round that puts a new box or borrow on the way is
+// seen by the rounds after it, as one that assigns the variable is.
+func stablePlace(x hir.Expr) bool {
 	switch x := x.(type) {
 	case *hir.Var:
 		return true
 	case *hir.Field:
-		return f.stablePlace(x.X)
+		return stablePlace(x.X)
 	case *hir.Deref:
-		// A capture, or a parameter that is a borrow: the variable can't be
-		// made to refer to anything else.
-		id, ok := x.X.(*hir.Var)
-		if !ok {
-			return false
-		}
-		for g := f; g != nil; g = g.parent {
-			if id.Local.Type.Kind == types.Ref && g.hf != nil && slices.Contains(g.hf.Params, id.Local) {
-				return true
-			}
-			for _, v := range g.caps {
-				if v.local == id.Local {
-					return v.byRef
-				}
-			}
-		}
+		return stablePlace(x.X)
 	}
 	return false
 }
 
-// variantsRound checks one variant round: a match on the receiver place
-// binds the payloads as a match borrows them, read only, and the body runs
-// inside the arm that holds this variant.
-func (f *fn) variantsRound(s *ast.RangeStmt, pos ast.Pos, varName string, place *opd, base *types.Type, k int) *hir.Block {
+// variantsRound checks one variant round, as the arm of a match that binds the
+// payloads as a match borrows them, read only.
+func (f *fn) variantsRound(s *ast.RangeStmt, pos ast.Pos, varName string, base *types.Type, k int) (body *hir.Block, pat hir.Pat) {
 	c := f.c
 	v := base.Named.Variants[k]
 	const ro = "a variants loop is read only"
-	return f.block(func() {
+	body = f.block(func() {
 		f.push()
-		pat := &ast.VariantPat{Pos: pos, Name: v.Name}
+		vp := &ast.VariantPat{Pos: pos, Name: v.Name}
 		for j := range v.Types {
-			pat.Args = append(pat.Args, f.loopBind(pos, k, j))
+			vp.Args = append(vp.Args, f.loopBind(pos, k, j))
 		}
-		hp := f.pattern(pat, base, matchSrc{ro: ro})
+		pat = f.pattern(vp, base, matchSrc{ro: ro})
 		payloads := make([]*variable, len(v.Types))
 		for j := range v.Types {
-			payloads[j] = f.lookupVar(pat.Args[j].(*ast.BindPat).Name, pos)
+			payloads[j] = f.lookupVar(vp.Args[j].(*ast.BindPat).Name, pos)
 			if p := payloads[j]; p != nil && varName != "" {
 				// What the borrow checker calls it in its errors.
 				p.local.Name = varName + ".value"
@@ -372,22 +372,17 @@ func (f *fn) variantsRound(s *ast.RangeStmt, pos ast.Pos, varName string, place 
 				return o
 			}
 		}
-		term := false
-		armBody := f.block(func() {
+		f.emit(&hir.BlockStmt{Block: f.block(func() {
 			fv := &fieldsVar{name: v.Name, vt: vt, makeValue: makeValue}
 			f.declareFieldsVar(varName, pos, fv)
-			term = f.stmt(s.Body)
-		})
+			f.stmt(s.Body)
+		})})
 		f.pop()
-		if hp == nil {
-			hp = &hir.WildPat{}
+		if pat == nil {
+			pat = &hir.WildPat{}
 		}
-		m := &hir.Match{T: ht(c.tVoid, pos), X: place.x, Exhaustive: true, Arms: []*hir.Arm{
-			{Pat: hp, Body: f.stmtsExpr(armBody, term, pos)},
-			{Pat: &hir.WildPat{}, Body: f.stmtsExpr(&hir.Block{}, false, pos)},
-		}}
-		f.emit(&hir.ExprStmt{X: m, Pos: pos})
 	})
+	return body, pat
 }
 
 // loopBind returns a stable BindPat for a synthesized payload binding, so
@@ -419,7 +414,7 @@ func (f *fn) fieldsBodyOnce(s *ast.RangeStmt, varName string, pos ast.Pos, vt *t
 }
 
 // unrollLoop emits the rounds straight-line, each in a labelled block
-// inside one outer labelled block. Rounds are checked inside the jump
+// inside one outer labelled block; join may then rearrange them. Rounds are checked inside the jump
 // scope, with a per-round jump whose break target is the outer label and
 // whose continue target (jump.cont) is its own round block's label, so:
 // break and labelled break/continue leave the whole sequence, an
@@ -428,7 +423,7 @@ func (f *fn) fieldsBodyOnce(s *ast.RangeStmt, varName string, pos ast.Pos, vt *t
 // counter or dispatch. Lowering gives a labelled block's frame both its
 // break and continue target at the block's join, which is what makes
 // both exits work.
-func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) *hir.Block, burn func()) {
+func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) *hir.Block, join func(seq *hir.Block), burn func()) {
 	if n > 0 {
 		f.makeRoom(f.rooms(s.Body, s.X), f.intOpd(int64(n), pos), math.MaxInt64)
 	}
@@ -445,6 +440,7 @@ func (f *fn) unrollLoop(s *ast.RangeStmt, pos ast.Pos, n int, round func(k int) 
 			f.jumps = f.jumps[:len(f.jumps)-1]
 			seq.Stmts = append(seq.Stmts, &hir.BlockStmt{Block: rb, Label: rl})
 		}
+		join(seq)
 		f.emit(&hir.BlockStmt{Block: seq, Label: outer.hl})
 	})
 }
