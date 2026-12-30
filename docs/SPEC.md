@@ -263,6 +263,9 @@ The checker unrolls one round per field or variant at instantiation time.
 It checks the body once per round, as it checks a generic body once per
 instantiation (§4).
 In each round `f.name` and `f.tag` are string constants.
+A func literal and a `defer` may use them. The loop variable and `f.value`
+can't be used in a func; copy what is needed into a variable first. A `defer`
+takes a copy of an `f.value` that is copy, as it does of any argument.
 `f.tag` is the full tag as written, empty when the field has none.
 As in Go, a byte of one (`f.name[0]`) is not a constant, and neither is what a
 call such as `strings.Index` gives for it, though the compiler may work both

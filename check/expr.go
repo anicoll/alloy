@@ -527,8 +527,12 @@ func (f *fn) enumRef(x ast.Expr, name string, args []ast.Expr, want *types.Type,
 func (f *fn) selector(e *ast.Selector, want *types.Type) *opd {
 	c := f.c
 	if id, ok := e.X.(*ast.Ident); ok {
-		if v := f.localVar(id.Name); v != nil && v.fields != nil {
+		if v, outer := f.fieldsLoopVar(id.Name); v != nil {
 			v.used = true
+			// name and tag are constants, which a func may use too.
+			if outer && e.Name != "name" && e.Name != "tag" {
+				return f.bad(e.Pos, "%s.%s can't be used in a func: only %s.name and %s.tag can", id.Name, e.Name, id.Name, id.Name).help(f, "copy or clone it into a variable first")
+			}
 			switch e.Name {
 			case "name":
 				return f.strOpd(v.fields.name, e.Pos)

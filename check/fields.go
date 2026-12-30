@@ -79,6 +79,20 @@ func (f *fn) fieldsValue(e ast.Expr) bool {
 	return v != nil && v.fields != nil
 }
 
+// fieldsLoopVar finds the loop variable of a fields or variants loop by name, and
+// reports whether it belongs to an enclosing function.
+func (f *fn) fieldsLoopVar(name string) (v *variable, outer bool) {
+	for g := f; g != nil; g = g.parent {
+		if v := g.localVar(name); v != nil {
+			if v.fields == nil {
+				break
+			}
+			return v, g != f
+		}
+	}
+	return nil, false
+}
+
 // localVar finds a variable in this function's own scopes, without capturing.
 func (f *fn) localVar(name string) *variable {
 	for s := f.scope; s != nil; s = s.up {
