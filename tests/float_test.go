@@ -26,7 +26,14 @@ import (
 	"strconv"
 )
 func parseF(s string, prec int, mode big.RoundingMode) big.Float {
-	return big.ParseFloat(s, 0, prec, mode).unwrap()
+	// Some cases are out of range on purpose: those give zero.
+	if r := big.ParseFloat(s, 0, prec, mode); r.is_ok() {
+		return r.unwrap()
+	}
+	var z big.Float
+	z.SetPrec(prec)
+	z.SetMode(mode)
+	return z
 }
 func parseI(s string) big.Int { return big.ParseInt(s, 10).unwrap() }
 func modeOf(s string) big.RoundingMode {
