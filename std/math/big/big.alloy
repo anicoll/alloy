@@ -434,12 +434,15 @@ func (x Int) ModInverse(m Int) Option[Int] {
 	return Some(old_s.Mod(m))
 }
 
-// ProbablePrime reports whether n is prime, to the given certainty:
-// Miller-Rabin rounds with bases drawn from r, after trial division by
-// the primes to 97. It is not a proof, and not constant-time.
-func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool {
-	if certainty < 1 {
-		panic("math/big: ProbablePrime: certainty must be positive")
+// ProbablyPrime reports whether n is prime, as Go's does. After trial
+// division by the primes to 97 it runs a Miller-Rabin test to base 2,
+// then rounds more with bases drawn from r, then a Lucas test. The two
+// fixed tests make the answer exact below 2^64, even with no rounds;
+// above that, a composite passes each round with probability at most
+// 1/4. It is not constant-time, and it panics if rounds < 0.
+func ProbablyPrime(n Int, r mut rand.Rand, rounds int) bool {
+	if rounds < 0 {
+		panic("math/big: ProbablyPrime: negative rounds")
 	}
 	if n.Cmp(__two()) < 0 {
 		return false
@@ -460,25 +463,145 @@ func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool {
 		d = d.Quo(__two())
 		s++
 	}
-	for round := 0; round < certainty; round++ {
+	if !__millerRabin(n, __two(), nm1, d, s) {
+		return false
+	}
+	for round := 0; round < rounds; round++ {
 		a := __randBelow(r, n.Sub(__two())).Add(__two())
-		x := a.ExpMod(d, n)
-		if x.Cmp(__one()) == 0 || x.Cmp(nm1) == 0 {
-			continue
-		}
-		composite := true
-		for i := 1; i < s; i++ {
-			x = x.Mul(x).Mod(n)
-			if x.Cmp(nm1) == 0 {
-				composite = false
-				break
-			}
-		}
-		if composite {
+		if !__millerRabin(n, a, nm1, d, s) {
 			return false
 		}
 	}
-	return true
+	return __lucas(n)
+}
+
+// __millerRabin reports whether n passes the Miller-Rabin test to base
+// a, where n-1 = nm1 = d * 2^s with d odd.
+func __millerRabin(n Int, a Int, nm1 Int, d Int, s int) bool {
+	x := a.ExpMod(d, n)
+	if x.Cmp(__one()) == 0 || x.Cmp(nm1) == 0 {
+		return true
+	}
+	for i := 1; i < s; i++ {
+		x = x.Mul(x).Mod(n)
+		if x.Cmp(nm1) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// __lucas reports whether n, odd and with no factor up to 97, passes the
+// extra strong Lucas test with Q = 1 and the first P from 3 for which
+// Jacobi(P^2-4, n) is -1, as in Go.
+func __lucas(n Int) bool {
+	p := uint64(3)
+	for {
+		j := __jacobi(p*p-4, n)
+		if j == -1 {
+			break
+		}
+		if j == 0 {
+			// n shares a factor with (p-2)(p+2), and each factor
+			// below p+2 has been tried, so p+2 divides n.
+			return n.Cmp(NewInt(int64(p+2))) == 0
+		}
+		// A square has no such P.
+		if p == 40 && __isSquare(n) {
+			return false
+		}
+		p++
+	}
+	// n+1 = k * 2^t, with k odd.
+	k := n.Add(__one())
+	t := 0
+	for k.limbs[0]&1 == 0 {
+		k = k.Quo(__two())
+		t++
+	}
+	// v and w run through V(m) and V(m+1) as m goes from 0 to k, where
+	// V(0) = 2, V(1) = p and V(m) = p*V(m-1) - V(m-2).
+	bp := NewInt(int64(p))
+	v := __two()
+	w := bp.clone()
+	for i := k.BitLen() - 1; i >= 0; i-- {
+		// V(2m+1) = V(m)*V(m+1) - p, and V(2m) = V(m)^2 - 2.
+		odd := v.Mul(w).Sub(bp).Mod(n)
+		if __fBit(k.limbs, i) == 1 {
+			v = odd
+			w = w.Mul(w).Sub(__two()).Mod(n)
+		} else {
+			w = odd
+			v = v.Mul(v).Sub(__two()).Mod(n)
+		}
+	}
+	// V(k) = +-2 and U(k) = 0, where U(k) = 0 is 2*V(k+1) = p*V(k).
+	if v.Cmp(__two()) == 0 || v.Cmp(n.Sub(__two())) == 0 {
+		if bp.Mul(v).Sub(w.Add(w)).Mod(n).IsZero() {
+			return true
+		}
+	}
+	// Or V(k * 2^r) = 0 for some r < t-1.
+	for r := 0; r < t-1; r++ {
+		if v.IsZero() {
+			return true
+		}
+		v = v.Mul(v).Sub(__two()).Mod(n)
+	}
+	return false
+}
+
+// __jacobi returns the Jacobi symbol (a/n), for a > 0 and n odd and
+// positive.
+func __jacobi(d uint64, n Int) int {
+	a := d
+	j := 1
+	low := n.limbs[0]
+	for a&1 == 0 {
+		a >>= 1
+		if low&7 == 3 || low&7 == 5 {
+			j = -j
+		}
+	}
+	if a == 1 {
+		return j
+	}
+	if a&3 == 3 && low&3 == 3 {
+		j = -j
+	}
+	// From here it is (x/y) with y odd.
+	x := __modSmall(n, a)
+	y := a
+	for x != 0 {
+		for x&1 == 0 {
+			x >>= 1
+			if y&7 == 3 || y&7 == 5 {
+				j = -j
+			}
+		}
+		if x&3 == 3 && y&3 == 3 {
+			j = -j
+		}
+		x, y = y%x, x
+	}
+	if y == 1 {
+		return j
+	}
+	return 0
+}
+
+// __isSquare reports whether n > 0 is a square, by Newton's method.
+func __isSquare(n Int) bool {
+	// Start above the root, and go down to its integer part.
+	x := __fromMag(false, __shiftLeftBig([]uint64{1}, (n.BitLen()+1)/2))
+	for {
+		y := x.Add(n.Quo(x)).Quo(__two())
+		if y.Cmp(x) >= 0 {
+			break
+		}
+		x = y
+	}
+	return x.Mul(x).Cmp(n) == 0
 }
 
 // Rat is an arbitrary-precision rational number a/b. It is a value,

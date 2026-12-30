@@ -122,12 +122,15 @@ text, for a zero denominator, and for a decimal scale past 100000 in
 either direction.
 
 ```
-func ProbablePrime(n Int, r mut rand.Rand, certainty int) bool
+func ProbablyPrime(n Int, r mut rand.Rand, rounds int) bool
 ```
 
-ProbablePrime reports whether n is prime, to the given certainty:
-Miller-Rabin rounds with bases drawn from r, after trial division by
-the primes to 97. It is not a proof, and not constant-time.
+ProbablyPrime reports whether n is prime, as Go's does. After trial
+division by the primes to 97 it runs a Miller-Rabin test to base 2,
+then rounds more with bases drawn from r, then a Lucas test. The two
+fixed tests make the answer exact below 2^64, even with no rounds;
+above that, a composite passes each round with probability at most
+1/4. It is not constant-time, and it panics if rounds < 0.
 
 ## Types
 

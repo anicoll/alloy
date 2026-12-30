@@ -489,3 +489,97 @@ func main() {
 		}
 	}
 }
+
+// ProbablyPrime with no random rounds is exact below 2^64: compare it
+// with a sieve, and with Go's on the composites that pass one of the two
+// fixed tests, on squares and on random numbers.
+func TestProbablyPrimeAgainstGo(t *testing.T) {
+	bin := buildAlloy(t, `package main
+
+import (
+	"fmt"
+	"math/big"
+	"os"
+	"rand"
+	"strconv"
+)
+
+func main() {
+	rng := rand.New(1)
+	args := os.Args
+	for n := 0; n < strconv.Atoi(args[1]).unwrap(); n++ {
+		if big.ProbablyPrime(big.NewInt(n), rng, 0) {
+			fmt.Println(n)
+		}
+	}
+	for i := 2; i < len(args); i++ {
+		n := big.ParseInt(args[i], 10).unwrap()
+		fmt.Println(args[i], big.ProbablyPrime(n, rng, 0), big.ProbablyPrime(n, rng, 5))
+	}
+}
+`)
+	const limit = 2_000_000
+	var want strings.Builder
+	composite := make([]bool, limit)
+	for n := 2; n < limit; n++ {
+		if composite[n] {
+			continue
+		}
+		fmt.Fprintln(&want, n)
+		for m := n * n; m < limit; m += n {
+			composite[m] = true
+		}
+	}
+	args := []string{strconv.Itoa(limit)}
+	add := func(n *big.Int) {
+		args = append(args, n.String())
+		fmt.Fprintln(&want, n, n.ProbablyPrime(0), n.ProbablyPrime(5))
+	}
+	for _, s := range []string{
+		"-7", "0", "1", "2", "97", "101",
+		// Strong pseudoprimes to base 2, two of them squares.
+		"2047", "3277", "4033", "1194649", "12327121", "3215031751",
+		"341550071728321", "3825123056546413051",
+		// Lucas pseudoprimes, strong and extra strong.
+		"989", "3239", "5459", "5777", "10877", "16109", "27971", "29681", "75077", "97439",
+		// Above 2^64: pseudoprimes to many prime bases.
+		"318665857834031151167461", "3317044064679887385961981",
+		// Primes and composites near limb boundaries, and squares.
+		"18446744073709551557", "18446744073709551615", "18446744030759878681",
+		"2305843009213693951", "618970019642690137449562111",
+		"170141183460469231731687303715884105727",
+		"340282366920938463463374607431768211457",
+	} {
+		n, ok := new(big.Int).SetString(s, 10)
+		if !ok {
+			t.Fatalf("bad number %q", s)
+		}
+		add(n)
+	}
+	rng := rand.New(rand.NewSource(9))
+	for _, bits := range []uint{32, 64, 65, 128} {
+		for i := 0; i < 200; i++ {
+			n := new(big.Int).Rand(rng, new(big.Int).Lsh(big.NewInt(1), bits))
+			add(n.SetBit(n, 0, 1))
+		}
+		p := new(big.Int).Rand(rng, new(big.Int).Lsh(big.NewInt(1), bits))
+		for !p.ProbablyPrime(20) {
+			p.Add(p, big.NewInt(1))
+		}
+		add(p)
+		add(new(big.Int).Mul(p, p))
+	}
+	out, err := exec.Command(bin, args...).Output()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	got, exp := strings.Split(string(out), "\n"), strings.Split(want.String(), "\n")
+	for i := range exp {
+		if i >= len(got) || got[i] != exp[i] {
+			t.Fatalf("line %d: got %q, want %q", i, gotAt(got, i), exp[i])
+		}
+	}
+	if len(got) != len(exp) {
+		t.Fatalf("got %d lines, want %d", len(got), len(exp))
+	}
+}
