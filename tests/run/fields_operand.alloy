@@ -3,11 +3,11 @@ package main
 
 import "fmt"
 
-type In struct { N int; S string }
-type U struct { A string; B string; C int; In In }
-type D struct { A string }
+type In struct{ N int; S string }
+type U struct{ A string; B string; C int; In In }
+type D struct{ A string }
 func (d mut D) drop() { fmt.Println("drop", d.A) }
-type H struct { xs []U }
+type H struct{ xs []U }
 
 func next(c mut int) int { c++; return c - 1 }
 func mk() U { fmt.Println("mk"); return U{A: "a", B: "b", C: 1} }
