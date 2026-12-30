@@ -36,8 +36,11 @@ type prover struct {
 	muts    map[mir.LocalID][]mir.Place
 	defs    []int
 	exposed []bool // address taken: nothing about it is tracked
-	places  []mir.Place
-	ids     map[string]int
+	// lent locals are borrowed somewhere: a write through a mut borrow is no
+	// definition that scan counts, so evenProduct leaves them alone.
+	lent   []bool
+	places []mir.Place
+	ids    map[string]int
 	// home is the only block that mentions an unnamed temporary; its facts
 	// are dropped on leaving so that the sets stay small.
 	home []*mir.Block
@@ -53,7 +56,7 @@ type stmtPos struct {
 func prove(f *mir.Func, o Options) {
 	p := &prover{f: f, g: flow.NewGraph(f), src: map[mir.LocalID]mir.Place{}, muts: map[mir.LocalID][]mir.Place{}, same: map[mir.LocalID]mir.LocalID{},
 		defn: map[mir.LocalID]mir.Rvalue{}, defAt: map[mir.LocalID]stmtPos{},
-		defs: make([]int, len(f.Locals)), exposed: make([]bool, len(f.Locals)), ids: map[string]int{}}
+		defs: make([]int, len(f.Locals)), exposed: make([]bool, len(f.Locals)), lent: make([]bool, len(f.Locals)), ids: map[string]int{}}
 	p.scan()
 	p.homes()
 	in := map[*mir.Block]facts{p.g.Order[0]: {}}
@@ -123,6 +126,11 @@ func prove(f *mir.Func, o Options) {
 func (p *prover) scan() {
 	for _, b := range p.g.Order {
 		for i, s := range b.Stmts {
+			flow.Stmt(s, func(q mir.Place, a flow.Acc, _ *mir.Operand) {
+				if a == flow.Borrow || a == flow.BorrowMut {
+					p.lent[q.Local] = true
+				}
+			})
 			switch s := s.(type) {
 			case *mir.Assign:
 				if len(s.Dst.Proj) == 0 {
@@ -726,10 +734,13 @@ func (p *prover) midpoint(s facts, x *mir.Binary) (term, term, bool, []term, boo
 	return term{}, term{}, false, nil, false
 }
 
-// wholeSigned names a local held whole, unexposed and signed, as term does.
+// wholeSigned names a signed local held whole that only assignments and calls
+// write: it is never borrowed, and defs counts every value it has, so not a
+// parameter that is assigned to.
 func (p *prover) wholeSigned(o mir.Operand) (mir.LocalID, bool) {
 	l := o.Place.Local
-	return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && signed(p.f.Locals[l].Type)
+	return l, o.Kind != mir.OpConst && len(o.Place.Proj) == 0 && !p.exposed[l] && !p.lent[l] &&
+		(int(l) > p.f.NParams || p.defs[l] == 0) && signed(p.f.Locals[l].Type)
 }
 
 // chase follows single-definition copies (t = u) from l and returns the
@@ -844,13 +855,19 @@ func (p *prover) consecutive(fa, fb mir.Operand, pr mir.LocalID) bool {
 	if !okP || !okM || pp.block != p.cur.block || mp.block != p.cur.block || mp.idx >= pp.idx || pp.idx >= p.cur.idx {
 		return false
 	}
-	// Every copy the shape reads through was defined in this block before
+	// The product reads the t+1 itself or copies made of it since.
+	for _, c := range mchain[:len(mchain)-1] {
+		if d, ok := p.defAt[c]; !ok || d.block != p.cur.block || d.idx <= mp.idx || d.idx >= pp.idx {
+			return false
+		}
+	}
+	// Every copy of t was defined in this block before
 	// the t+1, and t was not written after the earliest of them: the
 	// product still holds t*(t+1) for one t. The final t itself may have
 	// no single definition (a parameter, or written more than once); the
 	// scan below covers its writes inside the window.
 	start := mp.idx
-	chain := append(append(append([]mir.LocalID{}, lchain...), bchain...), mchain[:len(mchain)-1]...)
+	chain := append(append([]mir.LocalID{}, lchain...), bchain...)
 	for _, c := range chain {
 		d, ok := p.defAt[c]
 		if !ok {

@@ -1,0 +1,64 @@
+package main
+
+import "fmt"
+
+// x * (x + 1) and 2 * x are even, and halving them is a shift. That must not
+// be said of a variable that changed behind a borrow.
+func set(h mut int, v int) { h = v }
+
+type Box struct {
+	n int
+}
+
+func (b mut Box) put(v int) { b.n = v }
+
+func constant(v int) int {
+	x := 4
+	set(x, v)
+	return x / 2
+}
+
+func product(a int, v int) int {
+	x := a * 2
+	set(x, v)
+	return x / 2
+}
+
+func between(a int, v int) int {
+	t := a
+	u := t + 1
+	set(t, v)
+	return t * u / 2
+}
+
+func loop(v int) int {
+	x := 4
+	s := 0
+	for i := 0; i < 3; i++ {
+		s = s * 10 + x / 2
+		set(x, v)
+	}
+	return s
+}
+
+func closure(v int) int {
+	x := 4
+	f := func() { x = v }
+	f()
+	return x / 2
+}
+
+func field(v int) int {
+	b := Box{n: 4}
+	b.put(v)
+	return b.n / 2
+}
+
+func small(x int8) int8 { return x * (x + 1) / 2 }
+
+func main() {
+	fmt.Println(constant(-3), product(3, -5), between(4, -3), loop(-3), closure(-7), field(-9))
+	for _, x := range []int{-7, -1, 0, 3, 3037000500, 9223372036854775807} {
+		fmt.Println(x * (x + 1) / 2, (1 + x) * x / 2, small(int8(x % 128)))
+	}
+}
