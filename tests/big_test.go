@@ -413,3 +413,71 @@ func argsAt(args []string, line int) []string {
 	}
 	return nil
 }
+
+// Text takes off many digits with each division, so compare numbers with
+// zeros and edge limbs at every chunk boundary, in every base, and Floats
+// whose decimal form has thousands of digits.
+func TestBigTextAgainstGo(t *testing.T) {
+	bin := buildAlloy(t, `package main
+
+import (
+	"fmt"
+	"math/big"
+	"os"
+)
+
+func main() {
+	for i := 1; i < len(os.Args); i++ {
+		if os.Args[i][0] == '@' {
+			var f big.Float
+			_ = f.SetString(os.Args[i][1:])
+			fmt.Println(f.String())
+			fmt.Println(f.Text('f', 30))
+			continue
+		}
+		x := big.SetString(os.Args[i], 16).unwrap()
+		for base := 2; base <= 36; base++ {
+			fmt.Println(x.Text(base))
+		}
+	}
+}
+`)
+	var args []string
+	var want strings.Builder
+	number := func(x *big.Int) {
+		args = append(args, x.Text(16))
+		for base := 2; base <= 36; base++ {
+			fmt.Fprintln(&want, x.Text(base))
+		}
+	}
+	for _, base := range []int64{10, 3, 7, 36} {
+		for _, k := range []int64{19, 38, 190, 1000} {
+			p := new(big.Int).Exp(big.NewInt(base), big.NewInt(k), nil)
+			number(new(big.Int).Sub(p, big.NewInt(1)))
+			number(p)
+			number(new(big.Int).Neg(new(big.Int).Add(p, big.NewInt(1))))
+		}
+	}
+	rng := rand.New(rand.NewSource(5))
+	for i := 0; i < 50; i++ {
+		number(edgeInt(rng, 40))
+	}
+	for _, s := range []string{"1e100000", "-3e-20000", "0x1.fffffffffffffffp20000", "0x3p-20000", "12345678901234567890e1000"} {
+		args = append(args, "@"+s)
+		var f big.Float
+		if _, ok := f.SetString(s); !ok {
+			t.Fatalf("Go SetString %q", s)
+		}
+		fmt.Fprintf(&want, "%s\n%s\n", f.String(), f.Text('f', 30))
+	}
+	out, err := exec.Command(bin, args...).Output()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	got, exp := strings.Split(string(out), "\n"), strings.Split(want.String(), "\n")
+	for i := range exp {
+		if i >= len(got) || got[i] != exp[i] {
+			t.Fatalf("line %d: got %.100q, want %.100q", i, gotAt(got, i), exp[i])
+		}
+	}
+}

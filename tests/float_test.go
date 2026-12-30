@@ -640,21 +640,23 @@ func flt(m string, prec int, exp int) big.Float {
 }
 
 func main() {
-	for i := 1; i < len(os.Args); {
+	// os.Args makes a new list at each use.
+	args := os.Args
+	for i := 1; i < len(args); {
 		var z big.Float
-		z.SetPrec(num(os.Args[i+1]))
-		z.SetMode(modeOf(os.Args[i+2]))
-		if os.Args[i] == "parse" {
-			ok := z.Parse(os.Args[i+4], num(os.Args[i+3])).is_ok()
+		z.SetPrec(num(args[i+1]))
+		z.SetMode(modeOf(args[i+2]))
+		if args[i] == "parse" {
+			ok := z.Parse(args[i+4], num(args[i+3])).is_ok()
 			i += 5
 			if !ok {
 				fmt.Println("err")
 				continue
 			}
 		} else {
-			x := flt(os.Args[i+3], num(os.Args[i+4]), num(os.Args[i+5]))
-			y := flt(os.Args[i+6], num(os.Args[i+7]), num(os.Args[i+8]))
-			op := os.Args[i]
+			x := flt(args[i+3], num(args[i+4]), num(args[i+5]))
+			y := flt(args[i+6], num(args[i+7]), num(args[i+8]))
+			op := args[i]
 			if op == "add" { z.Add(x.clone(), y.clone()) }
 			if op == "mul" { z.Mul(x.clone(), y.clone()) }
 			if op == "quo" { z.Quo(x.clone(), y.clone()) }

@@ -168,13 +168,7 @@ func (x Int) BitLen() int {
 	if n == 0 {
 		return 0
 	}
-	top := x.limbs[n-1]
-	bits := 0
-	for top != 0 {
-		top >>= 1
-		bits++
-	}
-	return 64*(n-1) + bits
+	return 64*(n-1) + __len64(x.limbs[n-1])
 }
 
 // Int64 returns x as an int64, and whether it fits.
@@ -224,15 +218,29 @@ func (x Int) Text(base int) string {
 	if base < 2 || base > 36 {
 		panic("math/big: Text: base out of range")
 	}
+	// One long division takes off as many digits as fit in a uint64:
+	// 19 of them in decimal.
+	b := uint64(base)
+	chunk := b
+	width := 1
+	for chunk <= ^uint64(0)/b {
+		chunk *= b
+		width++
+	}
 	mag := __copyMag(x.limbs)
 	digits := []byte{}
 	for len(mag) > 0 {
-		q, d := __divModSmall(mag, uint64(base))
+		q, r := __divModSmall(mag, chunk)
 		mag = q
-		if d < 10 {
-			digits.append(byte('0' + d))
-		} else {
-			digits.append(byte('a' + d - 10))
+		// The chunk at the top has no leading zeros.
+		for i := 0; i < width && (len(mag) > 0 || r > 0); i++ {
+			d := r % b
+			r /= b
+			if d < 10 {
+				digits.append(byte('0' + d))
+			} else {
+				digits.append(byte('a' + d - 10))
+			}
 		}
 	}
 	if len(digits) == 0 {
@@ -393,14 +401,13 @@ func (z mut Int) ExpMod(x Int, y Int, m Int) {
 	result.Mod(result.clone(), m.clone())
 	base := __zero()
 	base.Mod(x.clone(), m.clone())
-	exp := y.clone()
-	for exp.Sign() > 0 {
-		if exp.limbs[0]&1 == 1 {
+	n := y.BitLen()
+	for i := 0; i < n; i++ {
+		if __fBit(y.limbs, i) == 1 {
 			result.Mul(result.clone(), base.clone())
 			result.Mod(result.clone(), m.clone())
 		}
-		exp.Quo(exp.clone(), __two())
-		if exp.Sign() > 0 {
+		if i+1 < n {
 			base.Mul(base.clone(), base.clone())
 			base.Mod(base.clone(), m.clone())
 		}
@@ -2035,7 +2042,7 @@ func __divModSmall(a []uint64, d uint64) ([]uint64, uint64) {
 			out[i] = a[i] / d
 			rem = a[i] % d
 		} else {
-			q, r, _ := __divmod128(rem, a[i], d)
+			q, r := __divmod128(rem, a[i], d)
 			out[i] = q
 			rem = r
 		}
@@ -2048,40 +2055,58 @@ func __modSmall(x Int, d uint64) uint64 {
 	return r
 }
 
-// __divmod128 divides (hi, lo) by d, by binary long division. The
-// quotient fits in a uint64 unless over is set, in which case the
-// quotient is 2^64 or more and q holds its low 64 bits; r is exact
-// either way.
-func __divmod128(hi uint64, lo uint64, d uint64) (uint64, uint64, bool) {
-	rem_hi := uint64(0)
-	rem_lo := uint64(0)
-	q := uint64(0)
-	over := false
-	for bit := 127; bit >= 0; bit-- {
-		var b uint64
-		if bit >= 64 {
-			b = (hi >> uint64(bit-64)) & 1
-		} else {
-			b = (lo >> uint64(bit)) & 1
-		}
-		carry := rem_lo >> 63
-		rem_lo = rem_lo<<1 | b
-		rem_hi = rem_hi<<1 | carry
-		if rem_hi != 0 || rem_lo >= d {
-			borrow := uint64(0)
-			if rem_lo < d {
-				borrow = 1
-			}
-			rem_lo -= d
-			rem_hi -= borrow
-			if bit >= 64 {
-				over = true
-			} else {
-				q |= uint64(1) << uint64(bit)
-			}
+// __len64 is the number of bits in x: 0 for zero.
+func __len64(x uint64) int {
+	v := x
+	n := 0
+	for s := 32; s > 0; s >>= 1 {
+		if v>>uint(s) != 0 {
+			v >>= uint(s)
+			n += s
 		}
 	}
-	return q, rem_lo, over
+	if v != 0 {
+		n++
+	}
+	return n
+}
+
+// __divmod128 divides (hi, lo) by d and returns the quotient and the
+// remainder. hi must be less than d, so that the quotient fits in a
+// uint64. It is Knuth's Algorithm D with two digits of 32 bits, as in
+// Go's bits.Div64.
+func __divmod128(hi uint64, lo uint64, d uint64) (uint64, uint64) {
+	// Shift until the top bit of the divisor is set.
+	s := 64 - __len64(d)
+	v := d << uint(s)
+	top := hi
+	if s > 0 {
+		top = hi<<uint(s) | lo>>uint(64-s)
+	}
+	low := lo << uint(s)
+	q1, mid := __divHalf(top, low>>32, v)
+	q0, r := __divHalf(mid, low&0xffffffff, v)
+	return q1<<32 | q0, r >> uint(s)
+}
+
+// __divHalf divides top*2^32 + next by v, where v has its top bit set,
+// top is less than v and next is less than 2^32. It returns the
+// quotient, which is less than 2^32, and the remainder.
+func __divHalf(top uint64, next uint64, v uint64) (uint64, uint64) {
+	vh := v >> 32
+	vl := v & 0xffffffff
+	q := top / vh
+	rhat := top - q*vh
+	// The estimate from the high half is at most two too large.
+	for q >= (uint64(1)<<32) || q*vl > (rhat<<32 | next) {
+		q--
+		rhat += vh
+		if rhat >= (uint64(1) << 32) {
+			break
+		}
+	}
+	// The true value is below v, so the wrapping arithmetic gives it.
+	return q, (top<<32 | next) - q*v
 }
 
 // __divModMag divides magnitudes, Knuth Algorithm D. It panics if v is zero.
@@ -2099,12 +2124,7 @@ func __divModMag(u []uint64, v []uint64) ([]uint64, []uint64) {
 	n := len(v)
 	m := len(u) - n
 	// Normalise: shift until the top limb of v has its top bit set.
-	shift := 0
-	top := v[n-1]
-	for top&(1<<63) == 0 {
-		top <<= 1
-		shift++
-	}
+	shift := 64 - __len64(v[n-1])
 	var uu []uint64
 	var vv []uint64
 	if shift > 0 {
@@ -2124,17 +2144,21 @@ func __divModMag(u []uint64, v []uint64) ([]uint64, []uint64) {
 		if j+n < len(uu) {
 			num_hi = uu[j+n]
 		}
-		qhat, rhat, over := __divmod128(num_hi, uu[j+n-1], vv[n-1])
-		// Correct qhat: it can be out by one, or two when it overflowed.
-		if over {
-			// The estimate was 2^64 or more: cap it, and credit the
-			// divisor back to rhat, as the estimate's remainder lost it.
-			qhat = ^uint64(0)
+		// Estimate the digit from the top limbs. num_hi is at most
+		// vv[n-1]; when they are equal the estimate would be 2^64 or
+		// more, so take 2^64-1.
+		qhat := ^uint64(0)
+		rhat := uint64(0)
+		capped := num_hi >= vv[n-1]
+		if capped {
+			// The remainder that goes with the capped digit. If it
+			// wraps, the loop below is skipped: the digit is right.
 			rhat = uu[j+n-1] + vv[n-1]
-			// If rhat wrapped, the loop below is skipped: the
-			// product check surely passes.
+		} else {
+			qhat, rhat = __divmod128(num_hi, uu[j+n-1], vv[n-1])
 		}
-		for !over || rhat >= vv[n-1] {
+		// Correct qhat: it can be out by two.
+		for !capped || rhat >= vv[n-1] {
 			ph := mul_hi(qhat, vv[n-2])
 			pl := qhat * vv[n-2]
 			if ph > rhat || (ph == rhat && pl > uu[j+n-2]) {
@@ -2266,13 +2290,7 @@ func __fBitLen(a []uint64) int {
 	if n == 0 {
 		return 0
 	}
-	top := a[n-1]
-	bits := 0
-	for top != 0 {
-		top >>= 1
-		bits++
-	}
-	return 64*(n-1) + bits
+	return 64*(n-1) + __len64(a[n-1])
 }
 
 // __fTrailingZeros counts zero bits at the low end of a magnitude.
@@ -2333,12 +2351,17 @@ func __fShiftRightBits(a []uint64, s int) ([]uint64, bool) {
 	if s == 0 {
 		return __copyMag(a), false
 	}
+	// sticky is whether any of bits 0 to s-2 is set.
 	sticky := false
-	for pos := 0; pos < s-1 && pos < __fBitLen(a); pos++ {
-		if __fBit(a, pos) != 0 {
+	whole := (s - 1) / 64
+	for i := 0; i < whole && i < len(a); i++ {
+		if a[i] != 0 {
 			sticky = true
 			break
 		}
+	}
+	if whole < len(a) && a[whole]&((uint64(1)<<uint((s-1)%64))-1) != 0 {
+		sticky = true
 	}
 	if s >= __fBitLen(a) {
 		return []uint64{}, sticky
@@ -3084,30 +3107,17 @@ func __fExpSign(e int) string {
 // nonzero Float: digits (no trailing zeros) and decExp, such that
 // the value is digits * 10**decExp.
 func __fDecimalDigits(x Float) ([]byte, int) {
-	shift := x.exp - x.prec // value = mag * 2**shift
-	var mag []uint64
-	if shift >= 0 {
-		mag = __fShiftLeftBits(x.mag, shift)
-		return __fTrimZeros([]byte(__fIntOfMag(mag).Text(10)), 0)
-	}
-	// value = mag * 5**(-shift) * 10**shift
-	mag = __copyMag(x.mag)
-	for j := 0; j < -shift; j++ {
-		mag = __mulMagSmall(mag, 5)
-	}
-	return __fTrimZeros([]byte(__fIntOfMag(mag).Text(10)), shift)
+	return __fDecimalDigitsFromMag(x.mag, x.exp-x.prec)
 }
 
 // __fTrimZeros drops trailing zeros from a digit string,
 // increasing decExp per zero dropped so the value is unchanged.
 func __fTrimZeros(digits []byte, decExp int) ([]byte, int) {
-	d := digits.clone()
-	e := decExp
-	for len(d) > 1 && d[len(d)-1] == '0' {
-		d = d[:len(d)-1].clone()
-		e++
+	n := len(digits)
+	for n > 1 && digits[n-1] == '0' {
+		n--
 	}
-	return d, e
+	return digits[:n].clone(), decExp + len(digits) - n
 }
 
 // __fDecimalDigitsFromMag returns the exact decimal digits of
@@ -3117,9 +3127,15 @@ func __fDecimalDigitsFromMag(mag []uint64, shift int) ([]byte, int) {
 	if shift >= 0 {
 		return __fTrimZeros([]byte(__fIntOfMag(__fShiftLeftBits(mag, shift)).Text(10)), 0)
 	}
+	// value = mag * 5**(-shift) * 10**shift, and 5**27 is the largest
+	// power of five in a uint64.
 	m := __copyMag(mag)
-	for j := 0; j < -shift; j++ {
-		m = __mulMagSmall(m, 5)
+	for left := -shift; left > 0; left -= 27 {
+		p := uint64(1)
+		for j := 0; j < 27 && j < left; j++ {
+			p *= 5
+		}
+		m = __mulMagSmall(m, p)
 	}
 	return __fTrimZeros([]byte(__fIntOfMag(m).Text(10)), shift)
 }
