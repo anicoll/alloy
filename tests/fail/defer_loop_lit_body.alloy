@@ -1,0 +1,11 @@
+// error: cannot change "i" after a deferred func copied it: the call would not see the change
+package main
+
+import "fmt"
+
+func main() {
+	for i := 0; i < 3; i++ {
+		defer func() { fmt.Println(i) }()
+		i++
+	}
+}

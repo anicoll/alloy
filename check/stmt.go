@@ -1012,6 +1012,13 @@ func (f *fn) forStmt(s *ast.ForStmt) bool {
 	f.withInit(s.Init, func() {
 		f.countRoom(s)
 		loop := &hir.Loop{}
+		if s.Init != nil {
+			for _, st := range *f.out {
+				if let, ok := st.(*hir.Let); ok {
+					loop.Vars = append(loop.Vars, let.Local)
+				}
+			}
+		}
 		j = f.jump(s.Label, true, func() {
 			loop.Label = f.jumps[len(f.jumps)-1].hl
 			if s.Pat != nil {

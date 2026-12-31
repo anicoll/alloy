@@ -443,6 +443,10 @@ type (
 		Label      *Label
 		Cond       Expr
 		Body, Post *Block
+		// Vars are those the loop's init statement declares: each round has
+		// its own, so what a deferred call copied in one is free to change
+		// from Post on.
+		Vars []*Local
 	}
 	Break    struct{ Label *Label }
 	Continue struct{ Label *Label }
@@ -473,6 +477,20 @@ type (
 	Repoint struct {
 		Local *Local
 		Pos   ast.Pos
+	}
+	// Hold says that the func made of a deferred literal is kept for later
+	// with copies of variables, Captured being what it was made with. What it
+	// reads of them may not change while the variable still lives: the call
+	// would see the old value, and not the one at exit.
+	Hold struct {
+		Fn       *Func
+		Captured []Expr
+		// Args: the literal only makes the call the defer statement named,
+		// and the own funcs written there take their values when it runs.
+		Args bool
+		// Loop: the defer is in a loop. If not, the function has one that is.
+		Loop bool
+		Pos  ast.Pos
 	}
 )
 

@@ -24,6 +24,7 @@ type fn struct {
 	// Where defers that go through references stand, and where references are
 	// pointed elsewhere, see checkPoints.
 	through, points []point
+	held            []held
 	pos             ast.Pos
 	early           map[*hir.Index]mir.Operand // indexes evaluated before their place
 	cold            map[*mir.Block]bool        // rarely entered
@@ -74,6 +75,7 @@ func (l *lowerer) body(hf *hir.Func) {
 	} else {
 		c.term(&mir.Unreachable{})
 	}
+	c.keepHeld()
 	c.finish()
 }
 

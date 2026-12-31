@@ -9,6 +9,11 @@ promises.
 
 ### Changed
 
+- In a function that has a `defer` in a loop, a deferred func literal, in the loop or
+  not, copies the variables it captures at the `defer`, and changing what it reads of
+  them afterwards is now an error: the call used the old value without saying so. In a
+  loop, copy the value in the loop body (`c := k`); outside one, move the loop into a
+  function of its own; or write `own func` if the value at the `defer` is wanted.
 - `alloyc test` uses every CPU: it builds packages side by side and runs as many
   tests at once as there are CPUs. The tests of `examples` take 2.3 s in place of
   14.4 s after a change. Tests that need the ones before them, or that use the same
@@ -131,6 +136,9 @@ promises.
 
 ### Fixed
 
+- A capturing func literal built or called among the arguments of a deferred call, as in
+  `defer fmt.Println(func() string { return str(i) }())`, no longer causes an internal
+  compiler error, and `defer run(own func() { .. })` in a loop compiles.
 - `go` or `defer` of a builtin that changes its argument, as in `go delete(m, k)`,
   made the compiler drop all errors in the function and build it, data races
   included. Code with such a line can now have errors that it always had.

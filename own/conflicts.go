@@ -2,6 +2,7 @@ package own
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/diag"
@@ -272,6 +273,15 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 		b.report(l.pos, fmt.Sprintf("%q does not live long enough: %s still refers to it after it is gone", src, ref), help)
 		return
 	}
+	if holder > 0 && b.sticky[holder] && strings.HasPrefix(b.f.Locals[holder].Name, "defers.copy") && a != flow.Read {
+		advice := "it is in a loop: copy the value in the loop body for the func to read, or write own func if the value at the defer is wanted"
+		if b.f.Locals[holder].Name == "defers.copy.outside" {
+			advice = "this function has a defer in a loop: move the loop into a function of its own, or write own func if the value at the defer is wanted"
+		}
+		b.onLine(where.pos, fmt.Sprintf("cannot change %q after a deferred func copied it: the call would not see the change", name),
+			fmt.Sprintf("the func deferred on line %d reads %q when the function returns, from a copy made at the defer; %s", l.pos.Line, src, advice))
+		return
+	}
 	var msg string
 	switch {
 	case a == flow.Move:
@@ -295,6 +305,16 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 		help = fmt.Sprintf("a running task borrows %q until its scope ends; move it into the task with go own func() { .. }(), give the task a copy, share it through an Atomic, Mutex or channel, or use it after a scope { } around the go statement", src)
 	}
 	b.report(where.pos, msg, help)
+}
+
+// onLine reports once for a line what passing a variable to a mut parameter
+// would say twice, as it both borrows and changes it.
+func (b *borrows) onLine(pos ast.Pos, msg, help string) {
+	key := fmt.Sprintf("line %s:%d:%s", pos.File, pos.Line, msg)
+	if !b.seen[key] {
+		b.seen[key] = true
+		b.report(pos, msg, help)
+	}
 }
 
 // checkView: the slot of loan i is about to be filled again, so nothing may

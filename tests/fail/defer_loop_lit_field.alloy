@@ -1,0 +1,16 @@
+// error: cannot change "p.a" after a deferred func copied it: the call would not see the change
+package main
+
+import "fmt"
+
+type P struct {
+	a, b int
+}
+
+func main() {
+	p := P{1, 2}
+	for range 1 {
+		defer func() { fmt.Println(p.a) }()
+	}
+	p.a = 9
+}

@@ -94,6 +94,9 @@ func (c *fn) stmt(s hir.Stmt) {
 	case *hir.Defer:
 		c.pos = s.Pos
 		c.deferStmt(s)
+	case *hir.Hold:
+		c.pos = s.Pos
+		c.hold(s)
 	case *hir.Repoint:
 		c.points = append(c.points, point{s.Local, c.b, len(c.b.Stmts), s.Pos})
 	default:
@@ -177,6 +180,11 @@ func (c *fn) loop(s *hir.Loop) {
 	c.block(s.Body)
 	c.goTo(post)
 	c.b = post
+	for _, v := range s.Vars {
+		if p, ok := c.locals[v]; ok {
+			c.newRound(p.Local)
+		}
+	}
 	c.block(s.Post)
 	c.goTo(header)
 	c.pop()

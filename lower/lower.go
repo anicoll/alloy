@@ -29,7 +29,12 @@ func LowerDiag(p *hir.Program, d *diag.List) *mir.Program {
 	}
 	l.findClosures(p)
 	for _, f := range p.Funcs {
-		l.declare(f)
+		// The checker may look at a func literal more than once, and only
+		// one of the copies is made a closure of. The others have captures
+		// and no environment to find them in.
+		if len(f.Captures) == 0 || l.closures[f] {
+			l.declare(f)
+		}
 	}
 	if p.Main != nil {
 		l.declare(p.Main)
@@ -130,7 +135,7 @@ func (l *lowerer) findClosures(p *hir.Program) {
 			return
 		}
 		seen[f] = true
-		walk(f.Body, func(n any) {
+		walk(f.Body, func(n any) bool {
 			switch n := n.(type) {
 			case *hir.Closure:
 				l.closures[n.Fn] = true
@@ -142,6 +147,7 @@ func (l *lowerer) findClosures(p *hir.Program) {
 			case *hir.Go:
 				visit(n.Fn)
 			}
+			return true
 		})
 	}
 	for _, f := range p.Funcs {
@@ -158,8 +164,8 @@ var (
 )
 
 // walk calls f on every node below n, in source order, without entering other
-// functions.
-func walk(n any, f func(any)) {
+// functions. Where f returns false, it doesn't go below that node.
+func walk(n any, f func(any) bool) {
 	var rec func(v reflect.Value)
 	rec = func(v reflect.Value) {
 		switch v.Kind() {
@@ -175,8 +181,9 @@ func walk(n any, f func(any)) {
 			case funcType, localType, typeType, labelType:
 				return
 			}
-			f(v.Interface())
-			rec(v.Elem())
+			if f(v.Interface()) {
+				rec(v.Elem())
+			}
 		case reflect.Struct:
 			for i := range v.NumField() {
 				if v.Type().Field(i).IsExported() {

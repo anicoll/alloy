@@ -1,0 +1,18 @@
+// error: cannot change "s.count" after a deferred func copied it: the call would not see the change
+package main
+
+import "fmt"
+
+type S struct {
+	id, count int
+}
+
+func (s S) show() { fmt.Println(s.id) }
+
+func main() {
+	s := S{7, 0}
+	for range 1 {
+		defer func() { s.show() }()
+	}
+	s.count++
+}

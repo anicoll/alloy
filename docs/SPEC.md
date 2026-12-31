@@ -540,7 +540,15 @@ as a `mut *T` parameter can still point it elsewhere, as can an assignment to a
 `*T` field on the way, and the call then finds its place in the new value. A
 place that the call reaches through a method call, as in
 `defer w.first().inc()`, borrows the method's whole receiver until the function
-returns. A trailing comma may follow the last match arm.
+returns. In a function that has a `defer` in a loop, every deferred func literal, in the
+loop or not, is kept until the function returns and copies the variables it
+captures at the `defer`. So that it never sees an older value than it would when
+reading at the end, what it reads of them can't be changed after the `defer` for
+as long as the variable lives: the fields it reads, or the whole variable where
+it uses it as a whole, as a method call does, and the whole of an array. The
+variables that a `for` statement declares are new in each round. An `own func`
+is not held to this: it takes its values where it is written, here at the
+`defer`. A trailing comma may follow the last match arm.
 
 Out-of-range index, slice bounds, integer division by zero, and unwrapping
 `None`/`Err` panic. **A panic prints `panic: msg` and `file:line` to stderr and
