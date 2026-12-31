@@ -93,6 +93,12 @@ staticDir = "website/static"
   weight = 60
 
 [[menu.main]]
+  name = "M4 Max gaps"
+  url = "/language/m4-gaps/"
+  parent = "Language"
+  weight = 61
+
+[[menu.main]]
   name = "Compiler internals"
   url = "/language/contracts/"
   weight = 60
