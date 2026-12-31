@@ -254,10 +254,11 @@ func (mt *matcher) bind(id mir.LocalID, b binding) {
 
 func moves(pat hir.Pat) bool {
 	found := false
-	walk(pat, func(n any) {
+	walk(pat, func(n any) bool {
 		if b, ok := n.(*hir.BindPat); ok && b.Mode == hir.BindMove {
 			found = true
 		}
+		return true
 	})
 	return found
 }

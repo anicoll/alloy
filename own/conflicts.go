@@ -2,6 +2,7 @@ package own
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/anicoll/alloy/ast"
 	"github.com/anicoll/alloy/diag"
@@ -272,9 +273,13 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 		b.report(l.pos, fmt.Sprintf("%q does not live long enough: %s still refers to it after it is gone", src, ref), help)
 		return
 	}
-	if holder > 0 && b.sticky[holder] && b.f.Locals[holder].Name == "defers.copy" && a != flow.Read {
-		b.report(where.pos, fmt.Sprintf("cannot change %q after a func deferred in a loop copied it: the call would not see the change", name),
-			fmt.Sprintf("the defer on line %d copies %q, and its call runs when the function returns; make the change before the defer, or give the func a copy of its own, declared in the loop body", l.pos.Line, src))
+	if holder > 0 && b.sticky[holder] && strings.HasPrefix(b.f.Locals[holder].Name, "defers.copy") && a != flow.Read {
+		advice := "it is in a loop: copy the value in the loop body for the func to read, or write own func if the value at the defer is wanted"
+		if b.f.Locals[holder].Name == "defers.copy.outside" {
+			advice = "this function has a defer in a loop: move the loop into a function of its own, or write own func if the value at the defer is wanted"
+		}
+		b.onLine(where.pos, fmt.Sprintf("cannot change %q after a deferred func copied it: the call would not see the change", name),
+			fmt.Sprintf("the func deferred on line %d reads %q when the function returns, from a copy made at the defer; %s", l.pos.Line, src, advice))
 		return
 	}
 	var msg string

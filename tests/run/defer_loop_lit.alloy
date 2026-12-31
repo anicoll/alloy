@@ -63,6 +63,9 @@ func g(n int) {
 }
 
 func main() {
+	parts()
+	owned()
+	outside()
 	binds()
 	_ = f(3, P{1, 2}, []int{4, 5})
 	g(0)
@@ -130,4 +133,54 @@ func binds() {
 			defer func() { fmt.Println("select", s) }()
 		}
 	}
+}
+
+type Parts struct {
+	id, count int
+	at        Pair
+}
+
+type Pair struct {
+	x, y int
+}
+
+// Only what the literal reads is held: the rest can change.
+func parts() {
+	s := Parts{7, 0, Pair{1, 2}}
+	t := (1, 2)
+	ar := [2]int{5, 6}
+	for i := range 3 {
+		defer func() { fmt.Println("part", s.id, s.at.x, i, len(ar)) }()
+		defer func() {
+			func() { fmt.Println("inner", s.id) }()
+		}()
+		(a, b) := t
+		defer func() { fmt.Println("tuple", a, b) }()
+		s.count++
+		s.at.y++
+		ar[1]++
+	}
+	fmt.Println(s.count, s.at.y, ar[1])
+}
+
+// An own func takes its values where it is written, which is what is asked for.
+func owned() {
+	k := 1
+	for i := range 2 {
+		defer own func() { fmt.Println("own", i, k) }()
+		defer own func(a int) { fmt.Println("own with", a, k) }(k)
+		defer func(f func()) { f() }(own func() { fmt.Println("own arg", k) })
+		k += 10
+	}
+}
+
+// The same outside the loop, where a function has a defer in one.
+func outside() {
+	total := 0
+	defer own func() { fmt.Println("before", total) }()
+	for i := range 3 {
+		defer fmt.Println("close", i)
+		total += i
+	}
+	fmt.Println("total", total)
 }

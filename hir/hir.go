@@ -478,12 +478,19 @@ type (
 		Local *Local
 		Pos   ast.Pos
 	}
-	// Hold says that a func literal deferred in a loop has copies of what
-	// Places name, so none may change while that variable still lives: the
-	// call would see the old value, and not the one at exit.
+	// Hold says that the func made of a deferred literal is kept for later
+	// with copies of variables, Captured being what it was made with. What it
+	// reads of them may not change while the variable still lives: the call
+	// would see the old value, and not the one at exit.
 	Hold struct {
-		Places []Expr
-		Pos    ast.Pos
+		Fn       *Func
+		Captured []Expr
+		// Args: the literal only makes the call the defer statement named,
+		// and the own funcs written there take their values when it runs.
+		Args bool
+		// Loop: the defer is in a loop. If not, the function has one that is.
+		Loop bool
+		Pos  ast.Pos
 	}
 )
 

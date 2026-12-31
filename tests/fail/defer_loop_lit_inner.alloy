@@ -1,0 +1,18 @@
+// error: cannot change "s.id" after a deferred func copied it: the call would not see the change
+package main
+
+import "fmt"
+
+type S struct {
+	id, count int
+}
+
+func main() {
+	s := S{7, 0}
+	for range 1 {
+		defer func() {
+			func() { fmt.Println(s.id) }()
+		}()
+	}
+	s.id = 8
+}

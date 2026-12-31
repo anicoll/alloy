@@ -9,10 +9,11 @@ promises.
 
 ### Changed
 
-- A func literal deferred in a loop copies the variables it captures at the `defer`, and
-  changing one of them afterwards is now an error: the call used the old value without
-  saying so. Make the change before the `defer`, or give the func a copy declared in the
-  loop body (`c := k`).
+- In a function that has a `defer` in a loop, a deferred func literal, in the loop or
+  not, copies the variables it captures at the `defer`, and changing what it reads of
+  them afterwards is now an error: the call used the old value without saying so. In a
+  loop, copy the value in the loop body (`c := k`); outside one, move the loop into a
+  function of its own; or write `own func` if the value at the `defer` is wanted.
 - `alloyc test` uses every CPU: it builds packages side by side and runs as many
   tests at once as there are CPUs. The tests of `examples` take 2.3 s in place of
   14.4 s after a change. Tests that need the ones before them, or that use the same

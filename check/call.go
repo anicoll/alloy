@@ -1554,6 +1554,7 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		f.info.loopDefer, f.info.again = true, true
 	}
 	lit, isLit := s.Call.Fun.(*ast.FuncLit)
+	called := lit
 	call := f.deferPlaces(s.Call)
 	changed := 0 // the leading arguments that a builtin changes in place
 	if !isLit {
@@ -1596,18 +1597,10 @@ func (f *fn) deferStmt(s *ast.DeferStmt) {
 		}
 		o.borrows = false
 		f.emitCall(s.Pos, f.callMethod(home.defers, "append", []arg{{o: o}}, nil, s.Pos))
-		// A literal outside a loop reads its variables when it runs. One in
-		// the list copies them now.
-		if cl, ok := o.x.(*hir.Closure); ok && isLit {
-			hold := &hir.Hold{Pos: s.Pos}
-			for _, x := range cl.Captured {
-				if x, ok := x.(*hir.Copy); ok {
-					hold.Places = append(hold.Places, x.Place)
-				}
-			}
-			if len(hold.Places) > 0 {
-				f.emit(hold)
-			}
+		// A deferred literal reads its variables when it runs, but one in
+		// the list copies them now, as an own func is meant to.
+		if cl, ok := o.x.(*hir.Closure); ok && isLit && (len(call.Args) > 0 || !called.Own) {
+			f.emit(&hir.Hold{Fn: cl.Fn, Captured: cl.Captured, Args: len(call.Args) > 0, Loop: f.inLoop > 0, Pos: s.Pos})
 		}
 		return
 	}

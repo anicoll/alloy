@@ -1,4 +1,4 @@
-// error: cannot change "k" after a func deferred in a loop copied it: the call would not see the change
+// error: cannot change "k" after a deferred func copied it: the call would not see the change
 package main
 
 import "fmt"

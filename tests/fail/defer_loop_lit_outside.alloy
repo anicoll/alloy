@@ -1,0 +1,13 @@
+// error: cannot change "total" after a deferred func copied it: the call would not see the change
+package main
+
+import "fmt"
+
+func main() {
+	total := 0
+	defer func() { fmt.Println("total", total) }()
+	for i := range 3 {
+		defer fmt.Println("close", i)
+		total += i
+	}
+}

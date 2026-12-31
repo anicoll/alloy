@@ -278,19 +278,85 @@ func postorder(roots []*mir.Block) (order []*mir.Block) {
 type held struct{ by, of mir.LocalID }
 
 func (c *fn) hold(s *hir.Hold) {
-	for _, e := range s.Places {
+	name := "defers.copy"
+	if !s.Loop {
+		name = "defers.copy.outside"
+	}
+	for _, e := range readPlaces(s.Fn, captured(s.Fn, s.Captured), s.Args) {
 		if isVoid(e.Type()) {
 			continue
 		}
 		p := c.place(e)
 		t := c.u.Ref(e.Type())
-		by := c.f.NewLocal("defers.copy", t, s.Pos)
+		by := c.f.NewLocal(name, t, s.Pos)
 		c.init = append(c.init, &mir.Assign{Dst: mir.L(by), X: &mir.Use{X: constant(t, nil)}})
 		ref := c.temp(t)
 		c.assign(mir.L(ref), &mir.Ref{Place: p})
 		c.emit(&mir.Hold{Holder: by, Args: []mir.Operand{use(ref, t)}, Pos: s.Pos})
 		c.held = append(c.held, held{by, p.Local})
 	}
+}
+
+// captured maps the captures of fn that are copies to what they are copies of.
+func captured(fn *hir.Func, with []hir.Expr) map[*hir.Local]hir.Expr {
+	of := map[*hir.Local]hir.Expr{}
+	for i, x := range with {
+		if x, ok := x.(*hir.Copy); ok {
+			of[fn.Captures[i]] = x.Place
+		}
+	}
+	return of
+}
+
+// readPlaces lists what fn reads of the variables it has copies of, in terms of
+// the function around it: a field where only that is read, else the whole.
+// With skipOwn, the own funcs that fn makes don't count.
+func readPlaces(fn *hir.Func, of map[*hir.Local]hir.Expr, skipOwn bool) (read []hir.Expr) {
+	// place is e in the function around fn, if it is a copy or a field of one.
+	var place func(e hir.Expr) (hir.Expr, bool)
+	place = func(e hir.Expr) (hir.Expr, bool) {
+		switch e := e.(type) {
+		case *hir.Var:
+			p, ok := of[e.Local]
+			return p, ok
+		case *hir.Field:
+			if x, ok := place(e.X); ok {
+				return &hir.Field{T: e.T, X: x, Index: e.Index}, true
+			}
+		}
+		return nil, false
+	}
+	var visit func(n any) bool
+	visit = func(n any) bool {
+		switch n := n.(type) {
+		case *hir.Var, *hir.Field:
+			p, ok := place(n.(hir.Expr))
+			if ok {
+				read = append(read, p)
+			}
+			return !ok
+		case *hir.Closure:
+			if skipOwn && n.Heap {
+				return false
+			}
+			// What a literal inside copies of a copy is read where it does.
+			inner := map[*hir.Local]hir.Expr{}
+			for i, x := range n.Captured {
+				if cp, ok := x.(*hir.Copy); ok {
+					if p, ok := place(cp.Place); ok {
+						inner[n.Fn.Captures[i]] = p
+						continue
+					}
+				}
+				walk(x, visit)
+			}
+			read = append(read, readPlaces(n.Fn, inner, false)...)
+			return false
+		}
+		return true
+	}
+	walk(fn.Body, visit)
+	return read
 }
 
 // newRound lets go of what is held of the variable in of.
