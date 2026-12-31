@@ -304,11 +304,11 @@ func (b *borrows) conflict(l *loan, holder int, p mir.Place, a flow.Acc, where a
 	if ref == "a running task" {
 		help = fmt.Sprintf("a running task borrows %q until its scope ends; move it into the task with go own func() { .. }(), give the task a copy, share it through an Atomic, Mutex or channel, or use it after a scope { } around the go statement", src)
 	}
-	b.onLine(where.pos, msg, help)
+	b.report(where.pos, msg, help)
 }
 
-// onLine reports a conflict once for a line: passing a variable to a mut
-// parameter both borrows it and changes it.
+// onLine reports once for a line what passing a variable to a mut parameter
+// would say twice, as it both borrows and changes it.
 func (b *borrows) onLine(pos ast.Pos, msg, help string) {
 	key := fmt.Sprintf("line %s:%d:%s", pos.File, pos.Line, msg)
 	if !b.seen[key] {
